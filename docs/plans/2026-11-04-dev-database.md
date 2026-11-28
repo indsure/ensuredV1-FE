@@ -2,6 +2,21 @@
 
 Status: CRITIQUED, see section 12, which overrides anything above it. Branch `devdb-phase1-2026-11-03`, worktree `E:/_wtdevdb`.
 
+**BUILT 2026-11-28 (after the DB password was rotated). How-to: `scripts/dev-db/README.md`.** Differences from this plan:
+- Scripts are Node (`scripts/dev-db/*.mjs`), not `.sh`. No `.env.dev.example` (the launcher takes every value from
+  `supabase status`), no `rollbacks/` yet. Supabase CLI 3.4.0 is pinned in `scripts/dev-db/package.json`, never
+  in the root package.json that EC2 installs. Config is `supabase/config.jsonc` (CLI v3).
+- Privileges: pg_dump emits only grants, so the extras migration revokes all from the API roles and replays prod's
+  exact grants. `db:diff` then reported "matches prod exactly" for the `public` schema. Storage policies and
+  buckets are copied but not part of that comparison.
+- Seed: two local auth logins plus the portal playground's invented demo book, re-keyed onto them.
+  `calculator_reports` are not seeded (demo rows lack `result_data`). Reference tables (`policy_catalog`,
+  `reserved_slugs`) are copied to `E:/Indsurefi/dev-db-data`, outside git, because the repo is public.
+- Verified: rebuild from zero, login, dashboard/customers/policies/leads/corporate pages load with only
+  127.0.0.1 hosts, 0 backend connections off the laptop, prod vite build carries no trace of the dev switch,
+  data survives db:stop/db:start.
+- Not pushed: pushing makes the full schema public (decision 10.2).
+
 ## 1. Goal
 
 A developer can run one command and get a local Supabase with prod's schema and only fake data,
