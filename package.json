@@ -15,7 +15,14 @@
     "guard": "node checks/guard.mjs",
     "check:teams": "node checks/teams-sql-smoke.mjs",
     "check:pending-email": "node checks/pending-upload-email-smoke.mjs",
-    "test": "tsx --test backend/server/tests/*.test.ts"
+    "test": "tsx --test backend/server/tests/*.test.ts",
+    "db:start": "node scripts/dev-db/cli.mjs start",
+    "db:stop": "node scripts/dev-db/cli.mjs stop",
+    "db:reset": "node scripts/dev-db/cli.mjs reset",
+    "db:seed": "node scripts/dev-db/seed.mjs",
+    "db:diff": "node scripts/dev-db/diff.mjs",
+    "db:baseline": "node scripts/dev-db/dump-baseline.mjs",
+    "dev:local": "node scripts/dev-db/launch.mjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

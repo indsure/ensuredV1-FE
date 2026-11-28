@@ -3,8 +3,29 @@ import { isPlaygroundMode } from './playground/mode'
 import { getPlayground } from './playground/registry'
 
 // Supabase configuration - Updated 2026-04-27
-const SUPABASE_URL = 'https://khxbabotbvnyjwvqtumt.supabase.co'
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtoeGJhYm90YnZueWp3dnF0dW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyMDc1OTIsImV4cCI6MjA4ODc4MzU5Mn0.H7mVu4EUWLTzzUN4DhA_xWk2bi4LR8vFFN2NT1jIs08'
+const PROD_SUPABASE_URL = 'https://khxbabotbvnyjwvqtumt.supabase.co'
+const PROD_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtoeGJhYm90YnZueWp3dnF0dW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyMDc1OTIsImV4cCI6MjA4ODc4MzU5Mn0.H7mVu4EUWLTzzUN4DhA_xWk2bi4LR8vFFN2NT1jIs08'
+
+// Local dev database (scripts/dev-db). Only a Vite DEV server can switch, and
+// only to a loopback address. In a production build `import.meta.env.DEV` is the
+// constant false, so this branch is removed and the URL above is the only one,
+// whatever VITE_DEV_SUPABASE_URL a host happens to set.
+function devOverride(): { url: string; key: string } | null {
+  if (!import.meta.env.DEV) return null
+  const url = import.meta.env.VITE_DEV_SUPABASE_URL as string | undefined
+  const key = import.meta.env.VITE_DEV_SUPABASE_ANON_KEY as string | undefined
+  if (!url) return null
+  const host = new URL(url).hostname
+  if (host !== '127.0.0.1' && host !== 'localhost') {
+    throw new Error(`VITE_DEV_SUPABASE_URL must be a local address, got ${host}`)
+  }
+  if (!key) throw new Error('VITE_DEV_SUPABASE_URL is set but VITE_DEV_SUPABASE_ANON_KEY is missing')
+  return { url, key }
+}
+
+const dev = devOverride()
+const SUPABASE_URL = dev ? dev.url : PROD_SUPABASE_URL
+const SUPABASE_ANON_KEY = dev ? dev.key : PROD_SUPABASE_ANON_KEY
 
 const realClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
 

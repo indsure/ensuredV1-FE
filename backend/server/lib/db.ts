@@ -29,7 +29,19 @@ export function pgPoolConfig() {
   const url = (process.env.DATABASE_URL || "")
     .replace(/([?&])sslmode=[^&]*/gi, "$1")
     .replace(/[?&]+$/, "");
+  // The local dev database (scripts/dev-db, Supabase CLI) has no TLS. Only a
+  // loopback host gets ssl off; every other host keeps the config above.
+  if (isLoopbackDbUrl(url)) return { connectionString: url, ssl: false as const };
   return { connectionString: url, ssl: { rejectUnauthorized: false } };
+}
+
+function isLoopbackDbUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch {
+    return false;
+  }
 }
 
 export const pool = new Pool(pgPoolConfig());
