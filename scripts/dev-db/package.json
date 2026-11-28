@@ -1,0 +1,9 @@
+{
+  "name": "indsure-dev-db",
+  "private": true,
+  "type": "module",
+  "description": "Local-only Supabase CLI for the dev database. Never installed on servers.",
+  "devDependencies": {
+    "supabase": "3.4.0"
+  }
+}
