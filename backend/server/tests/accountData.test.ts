@@ -27,8 +27,8 @@ import {
 } from "../services/accountData";
 
 describe("the table map covers what the database actually holds", () => {
-  it("carries all 28 advisor tables (agent_preferred_plans from 034, LIC sheets from 043, families from 044)", () => {
-    assert.equal(AGENT_TABLES.length, 28);
+  it("carries all 29 advisor tables (agent_preferred_plans from 034, LIC sheets from 043, families from 044, LIC links from 045)", () => {
+    assert.equal(AGENT_TABLES.length, 29);
   });
 
   it("carries all four consumer tables (individual_check_log from 030, calculator_reports.user_id from 033)", () => {
@@ -57,6 +57,7 @@ describe("deletion order is foreign-key safe", () => {
     ["lead_policies", "agent_leads"],
     ["public_reports", "clients"],
     ["family_dismissals", "customers"],
+    ["lic_policy_customers", "customers"],
     ["customers", "families"],
   ];
 

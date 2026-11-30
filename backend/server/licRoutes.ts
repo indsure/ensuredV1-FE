@@ -48,6 +48,20 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
     return r.rows[0] ?? null;
   }
 
+  /** policy number -> customer id (migration 045). Before 045 is run there are simply no links. */
+  async function customerLinks(agentId: string): Promise<Map<string, string>> {
+    try {
+      const r = await pool.query(
+        `SELECT policy_no, customer_id FROM lic_policy_customers WHERE agent_id = $1`,
+        [agentId],
+      );
+      return new Map(r.rows.map((x: any) => [x.policy_no as string, x.customer_id as string]));
+    } catch (e: any) {
+      if (e?.code === "42P01") return new Map();
+      throw e;
+    }
+  }
+
   async function allPaid(agentId: string): Promise<MatchPaidRow[]> {
     const r = await pool.query(`SELECT ${PAID_COLS} FROM lic_paid_rows WHERE agent_id = $1`, [agentId]);
     return r.rows;
@@ -73,12 +87,14 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
         res.json({ dueList: null, latestCommission, uploads: uploads.rows, rows: [], totals: null });
         return;
       }
-      const [dueRows, paid] = await Promise.all([
+      const [dueRows, paid, links] = await Promise.all([
         pool.query(`SELECT ${DUE_COLS} FROM lic_due_rows WHERE upload_id = $1 AND agent_id = $2`, [due.id, agentId]),
         allPaid(agentId),
+        customerLinks(agentId),
       ]);
       const m = matchDueList(dueRows.rows as MatchDueRow[], due.period, paid, todayIST());
-      res.json({ dueList: due, latestCommission, uploads: uploads.rows, rows: m.rows, totals: m.totals, today: todayIST() });
+      const rows = m.rows.map((r) => ({ ...r, customerId: links.get(r.policyNo) ?? null }));
+      res.json({ dueList: due, latestCommission, uploads: uploads.rows, rows, totals: m.totals, today: todayIST() });
     } catch (e: any) {
       console.error("[lic] overview failed:", e?.message);
       res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load your LIC list. Please try again." });
@@ -122,10 +138,95 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
         res.status(404).json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." });
         return;
       }
-      res.json({ policy: row, dueList: due, payments: payments.rows, today: todayIST() });
+      const customerId = (await customerLinks(agentId)).get(policyNo) ?? null;
+      res.json({ policy: row, dueList: due, payments: payments.rows, customerId, today: todayIST() });
     } catch (e: any) {
       console.error("[lic] policy read failed:", e?.message);
       res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load this policy. Please try again." });
+    }
+  });
+
+  /* ── Read: every LIC policy in the advisor's sheets, with its customer ── */
+
+  // For the customer page: its linked LIC policies, and the unlinked ones it can take. One row
+  // per policy number, named as on the newest sheet that carries it.
+  app.get("/api/lic/policy-index", async (req, res) => {
+    const agentId = await requireAgent(req, res);
+    if (!agentId) return;
+    try {
+      const [r, links] = await Promise.all([
+        pool.query(
+          `SELECT DISTINCT ON (x.policy_no) x.policy_no AS "policyNo", x.holder_name AS "holderName", x.plan_no AS "planNo"
+             FROM (
+               SELECT d.policy_no, d.holder_name, d.plan_no, u.created_at
+                 FROM lic_due_rows d JOIN lic_uploads u ON u.id = d.upload_id WHERE d.agent_id = $1
+               UNION ALL
+               SELECT p.policy_no, p.holder_name, p.plan_no, u.created_at
+                 FROM lic_paid_rows p JOIN lic_uploads u ON u.id = p.upload_id WHERE p.agent_id = $1
+             ) x
+            ORDER BY x.policy_no, x.created_at DESC`,
+          [agentId],
+        ),
+        customerLinks(agentId),
+      ]);
+      res.json({ policies: r.rows.map((p: any) => ({ ...p, customerId: links.get(p.policyNo) ?? null })) });
+    } catch (e: any) {
+      console.error("[lic] policy index failed:", e?.message);
+      res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load your LIC policies. Please try again." });
+    }
+  });
+
+  /* ── Write: link one policy to a customer (or clear it) ─────────────── */
+
+  app.put("/api/lic/policies/:policyNo/customer", async (req, res) => {
+    const agentId = await requireAgent(req, res);
+    if (!agentId) return;
+    const policyNo = String(req.params.policyNo || "");
+    if (!/^\d{6,12}$/.test(policyNo)) {
+      res.status(400).json({ error: "BAD_POLICY_NO" });
+      return;
+    }
+    const raw = req.body?.customerId;
+    const customerId = raw == null || raw === "" ? null : String(raw);
+    if (customerId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+      res.status(400).json({ error: "BAD_CUSTOMER_ID" });
+      return;
+    }
+    try {
+      // Both must be this advisor's own: someone else's policy or customer answers 404, exactly
+      // like a missing one.
+      const own = await pool.query(
+        `SELECT EXISTS (SELECT 1 FROM lic_due_rows WHERE agent_id = $1 AND policy_no = $2)
+             OR EXISTS (SELECT 1 FROM lic_paid_rows WHERE agent_id = $1 AND policy_no = $2) AS ok`,
+        [agentId, policyNo],
+      );
+      if (!own.rows[0]?.ok) {
+        res.status(404).json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." });
+        return;
+      }
+      if (customerId === null) {
+        await pool.query(`DELETE FROM lic_policy_customers WHERE agent_id = $1 AND policy_no = $2`, [agentId, policyNo]);
+        res.json({ ok: true, customerId: null });
+        return;
+      }
+      const c = await pool.query(`SELECT 1 FROM customers WHERE id = $1 AND agent_id = $2`, [customerId, agentId]);
+      if (c.rows.length === 0) {
+        res.status(404).json({ error: "CUSTOMER_NOT_FOUND", message: "That customer is not in your account." });
+        return;
+      }
+      await pool.query(
+        `INSERT INTO lic_policy_customers (agent_id, policy_no, customer_id) VALUES ($1, $2, $3)
+         ON CONFLICT (agent_id, policy_no) DO UPDATE SET customer_id = EXCLUDED.customer_id, created_at = now()`,
+        [agentId, policyNo, customerId],
+      );
+      res.json({ ok: true, customerId });
+    } catch (e: any) {
+      if (e?.code === "42P01") {
+        res.status(503).json({ error: "LIC_LINKS_NOT_READY", message: "Linking LIC policies to customers is not switched on yet. Please try again later." });
+        return;
+      }
+      console.error("[lic] customer link failed:", e?.message);
+      res.status(500).json({ error: "LIC_LINK_FAILED", message: "Could not save the customer. Please try again." });
     }
   });
 

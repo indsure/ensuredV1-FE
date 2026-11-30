@@ -37,14 +37,20 @@ export default function CustomerTagCard({
   customerId,
   hint,
   read = null,
+  link,
   onChanged,
 }: {
+  /** The `clients` row being tagged. Unused when `link` is given. */
   clientId: string;
   customerId: string | null;
   hint: { name?: string | null; phone?: string | null; email?: string | null };
   read?: HolderDetails | null;
+  /** Saves the choice somewhere else than `clients.customer_id`: an LIC policy, which lives in
+   *  LIC's own sheets (migration 045). Defaults to tagging the `clients` row. */
+  link?: (customerId: string | null) => Promise<void>;
   onChanged: () => void;
 }) {
+  const save = link ?? ((id: string | null) => tagPolicyToCustomer(clientId, id));
   const { agent } = useAgent();
   const [, setLocation] = useLocation();
   const { t, locale } = useLanguage();
@@ -131,7 +137,7 @@ export default function CustomerTagCard({
   async function tag(targetCustomerId: string | null) {
     setBusy(true);
     try {
-      await tagPolicyToCustomer(clientId, targetCustomerId);
+      await save(targetCustomerId);
       toast({ variant: "success", title: targetCustomerId ? t("customer_detail.tagged") : t("customer_detail.untagged") });
       setSearch("");
       onChanged();
@@ -157,7 +163,7 @@ export default function CustomerTagCard({
         email: hint.email || read?.email || null,
         dob: read?.dob ?? null,
       });
-      await tagPolicyToCustomer(clientId, created.id);
+      await save(created.id);
       toast({ variant: "success", title: t("tag_card.created"), description: t("tag_card.created_desc", { name }) });
       onChanged();
     } catch (e: unknown) {
