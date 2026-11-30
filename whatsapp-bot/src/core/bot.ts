@@ -560,7 +560,10 @@ export class Bot {
     }
     if (existing) {
       await this.setState(agentId, to, "AWAITING_DUP_CONFIRM", conv.currentClientId, { file, type, existing });
-      return this.say(to, agentId, T.duplicate(portalPolicyUrl(this.d.links, existing)), "duplicate");
+      // Known type here is never health (health is handled above): a re-read uses data entry.
+      // Unknown type (a scan, or not policy-like) may still become a health check, so it keeps
+      // the policy-check wording.
+      return this.say(to, agentId, T.duplicate(portalPolicyUrl(this.d.links, existing), !!type), "duplicate");
     }
     if (!type) {
       await this.setState(agentId, to, "AWAITING_TYPE", conv.currentClientId, { file, item: this.heldItem(file, insp, null) });
@@ -1355,7 +1358,7 @@ export class Bot {
           await this.say(to, agentId, T.dupNo(), "dup_no");
           return true;
         }
-        await this.say(to, agentId, "Reply YES to run a fresh check (it uses 1 policy check), or NO to keep the existing report.", "dup_ask");
+        await this.say(to, agentId, T.dupAsk(!!p.type && p.type !== "health"), "dup_ask");
         return true;
       }
       case "AWAITING_CUSTOMER": {

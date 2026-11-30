@@ -139,8 +139,15 @@ export const T = {
     "What kind of policy is this? Reply with a number:\n1) Health\n2) Motor\n3) Life\n4) Term\n5) Travel\n6) Property\n7) Fire\n8) Marine\n9) Contractor all risk\n10) Other",
   notAPolicy: () =>
     "This doesn't look like an insurance policy to me, so I haven't saved it and nothing was used.\nIf it is a policy, tell me what kind and I'll save it.\n" + T.pickType(),
-  duplicate: (url: string) =>
-    `You've already checked this exact file. Here's the report: ${url}\nRun a fresh check? It uses 1 policy check. Reply YES or NO.`,
+  /** dataEntry: a non-health file, read again with data entry rather than a policy check. */
+  duplicate: (url: string, dataEntry = false) =>
+    dataEntry
+      ? `You've already sent this exact file. Here it is: ${url}\nRead it again? It uses 1 data entry. Reply YES or NO.`
+      : `You've already checked this exact file. Here's the report: ${url}\nRun a fresh check? It uses 1 policy check. Reply YES or NO.`,
+  dupAsk: (dataEntry = false) =>
+    dataEntry
+      ? "Reply YES to read it again (it uses 1 data entry), or NO to keep the saved copy."
+      : "Reply YES to run a fresh check (it uses 1 policy check), or NO to keep the existing report.",
   dupNo: () => "Okay, no new check. Ask me anything about it, or reply SHARE.",
   whoseIsIt: () => "Whose policy is this? Reply with the customer's name or phone number, or SKIP to leave it unassigned.",
   pickCustomer: (names: string[]) =>
@@ -223,7 +230,11 @@ export function failureReasonFix(error: string | null | undefined): { reason: st
   // The health check's own answer for a document that is not a health policy. Checked before
   // the "readable" scan rule below, which it would otherwise match. No check is charged.
   if (/does not appear to be a readable health/.test(e))
-    return { reason: "it doesn't look like a health policy", fix: 'If it is another kind of policy, open it in the portal and use "Change policy type". No policy check was used' };
+    return {
+      // The engine gives this same answer for a health policy it could barely read, so say both.
+      reason: "it doesn't look like a health policy, or too little of it could be read",
+      fix: 'If it is another kind of policy, open it in the portal and use "Change policy type". If it is a scan, ask for the insurer\'s original PDF. No policy check was used',
+    };
   if (/scan|blurr|readable|no text|could not find a policy|image/.test(e))
     return { reason: "the scan is too unclear to read", fix: "Ask the customer for the insurer's original PDF" };
   if (/timeout|timed out/.test(e)) return { reason: "it took too long to read", fix: "Try sending it again in a few minutes" };

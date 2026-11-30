@@ -187,9 +187,11 @@ export function guessType(textRaw: string): { guess: PolicyType | null; scores: 
 /* ── Is it an insurance policy at all? ─────────────────────────────────
  * A PDF that fits no type is filed under Other without a question, which spends a data entry
  * and leaves a row WhatsApp never deletes. So it must first look like a policy. Measured
- * 2026-11-30: every real policy in E:/Policiestotest (health, motor, life, term and 30+
- * commercial lines) shows 5 to 7 of these; a GST certificate, LIC premium-due / commission /
- * register statements, a pitch deck and a budget sheet show 0 to 3. */
+ * 2026-11-30 on E:/Policiestotest: the real policies there (about nine untyped ones, plus the
+ * health/motor/term sets) and the made-up commercial specimens show 5 to 7 of these; a GST
+ * certificate, LIC premium-due / commission / register statements, a pitch deck and a budget
+ * sheet show 0 to 3. 520 of the 565 health wordings in corpus/ show 6 or 7. Not measured:
+ * premium receipts and renewal notices, which name a policy and will likely pass. */
 const POLICY_MARKERS: RegExp[] = [
   /policy (no|number|#)|certificate (no|number)|cover ?note (no|number)/,
   /\binsured\b|policy ?holder|proposer|life assured/,

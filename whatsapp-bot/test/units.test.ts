@@ -153,7 +153,7 @@ test("a caption that is just the file name is not a customer", () => {
 test("failure reason: 'not a readable health policy' says so, not 'the scan is unclear'", async () => {
   const { failureReasonFix } = await import("../src/core/templates.js");
   const r = failureReasonFix("Document does not appear to be a readable health insurance policy.");
-  assert.equal(r.reason, "it doesn't look like a health policy");
-  assert.match(r.fix, /Change policy type.*No policy check was used/);
+  assert.equal(r.reason, "it doesn't look like a health policy, or too little of it could be read");
+  assert.match(r.fix, /Change policy type.*original PDF.*No policy check was used/);
   assert.equal(failureReasonFix("scanned image, no text").reason, "the scan is too unclear to read");
 });

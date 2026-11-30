@@ -150,7 +150,7 @@ test("coverage: menus, PDF replies and every calculator question have Hindi and 
   const texts = [
     T.help(), T.more(), T.welcome(), T.received(), T.stillWorking(), T.notPdf(), T.tooLarge(), T.cancelled(), T.whoseIsIt(),
     T.leftUnassigned(), T.noReport(), T.dupNo(), T.genericError(), T.stillChecking(), T.resendFile(), T.hindiPolicy(), T.locked(),
-    T.pickLang(), T.didNotCatch(), T.filedAsOther(), T.notAPolicy().split("\n").slice(0, 3).join("\n"), T.filedUnder("Ramesh"), T.outOfChecks("https://x"), T.takingLong("https://x"),
+    T.pickLang(), T.didNotCatch(), T.filedAsOther(), T.duplicate("https://x", true), T.dupAsk(true), T.notAPolicy().split("\n").slice(0, 3).join("\n"), T.filedUnder("Ramesh"), T.outOfChecks("https://x"), T.takingLong("https://x"),
     ...(["city", "travel", "family", "age", "income", "spouseAge", "kids", "parents", "employer", "risk", "hospital", "recurring"] as const)
       .map((s) => question(s, { inputs: {}, customer: null, prefilled: [] } as any)),
   ];
