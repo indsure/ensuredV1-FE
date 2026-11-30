@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { guessType, devanagariShare, looksLikePdf, looksLikePolicy, inspectPdf } from "../src/core/pdfInspect.js";
+import { guessType, commercialTitle, devanagariShare, looksLikePdf, looksLikePolicy, inspectPdf } from "../src/core/pdfInspect.js";
 import { parseCaption, ruleIntent, namedPerson, linkCode } from "../src/core/intents.js";
 import { redact } from "../src/log.js";
 import { captionIsFileName } from "../src/core/bot.js";
@@ -46,6 +46,21 @@ test("type guess: a travel policy that ties with health on medical words is trav
   // A health plan with a few travel words (global cover) stays health.
   const health = "Health insurance policy. Hospitalisation, room rent, pre-existing, cashless, day care, co-pay, restoration, " +
     "no claim bonus, ayush, domiciliary, sub-limit, ICU, network hospital. Overseas emergency cover, international travel.";
+  assert.equal(guessType(health).guess, "health");
+});
+
+test("type guess: a WC, EC or group personal accident title files under Other; a motor citing the WC Act stays motor", () => {
+  const borrowed = " Paid driver, vehicle, registration no, chassis no, engine no, third party liability, own damage." +
+    " Hospitalisation, room rent, cashless at network hospital, ICU, day care, co-payment, pre-existing.";
+  for (const title of ["Workmen's Compensation Policy Schedule", "WORKMENS COMPENSATION INSURANCE", "Employees’ Compensation and Public Liability Endorsement", "Group Personal Accident Policy - Employee Benefits"]) {
+    assert.equal(guessType(title + borrowed).guess, null, title);
+    assert.equal(commercialTitle(title + borrowed), true, title);
+  }
+  const motor = "Private car package policy. IDV 6,40,000. Registration No MH12AB1234, chassis no, engine no, own damage premium, " +
+    "third party liability, NCB 20%. Legal liability to paid driver under the Workmen's Compensation Act, 1923.";
+  assert.equal(guessType(motor).guess, "motor");
+  // Only the title counts: a health wording that mentions group personal accident far down stays health.
+  const health = "Health insurance policy. Hospitalisation, room rent, pre-existing, cashless, day care, co-pay, ICU, network hospital. " + "x ".repeat(2500) + "Group personal accident cover is not part of this policy.";
   assert.equal(guessType(health).guess, "health");
 });
 

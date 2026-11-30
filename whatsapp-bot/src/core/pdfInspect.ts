@@ -160,10 +160,27 @@ export function sameInsured(a: string[], b: string[]): "match" | "mismatch" | "u
 }
 
 /** Score text against the families; a winner needs at least 3 hits and a clear lead. */
+/* ── Commercial covers named in the title ────────────────────────────────
+ * A Workmen's / Employees' Compensation or Group Personal Accident policy borrows words from
+ * motor (paid driver, vehicle) or health (hospital, accident), so the keyword families file it
+ * as motor or run a health check on it. Its title says what it is, so the title wins: no
+ * guess, and a readable policy is filed under Other. Only the top of the document counts,
+ * (4000 characters: a real Bajaj WC schedule names itself after a 3000-character cover letter),
+ * and "... Compensation Act" never does: motor wordings cite the Act (the same rule as the
+ * commercial portal's type picker). */
+const TITLE_CHARS = 4000;
+const COMMERCIAL_TITLE = /workm[ae]n'?s? ?compensation(?! act)|employees?'?s? ?compensation(?! act)|group personal accident/;
+
+export function commercialTitle(textRaw: string): boolean {
+  const top = textRaw.slice(0, TITLE_CHARS * 2).toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, " ").slice(0, TITLE_CHARS);
+  return COMMERCIAL_TITLE.test(top);
+}
+
 export function guessType(textRaw: string): { guess: PolicyType | null; scores: Record<string, number> } {
   const text = textRaw.toLowerCase().replace(/\s+/g, " ");
   const scores: Record<string, number> = {};
   for (const t of POLICY_TYPES) scores[t] = FAMILIES[t].filter((re) => re.test(text)).length;
+  if (commercialTitle(textRaw)) return { guess: null, scores };
 
   // Term is a kind of life policy; a term document also scores on life. Fold them: if term
   // shows real evidence, prefer term over life.
@@ -245,7 +262,7 @@ export async function inspectPdf(buf: Buffer): Promise<Inspection> {
     return { kind: "ok", text, hindi: false, guess: null, scores: {}, topUp: false, names: [] };
   }
   const { guess, scores } = guessType(text);
-  return { kind: "ok", text, hindi: devanagariShare(text) > 0.4, guess, scores, topUp: looksLikeTopUp(text), names: extractNames(text) };
+  return { kind: "ok", text, hindi: devanagariShare(text) > 0.4, guess, scores, topUp: !commercialTitle(text) && looksLikeTopUp(text), names: extractNames(text) };
 }
 
 /** Is this file a PDF? Checks the magic bytes, not just the name. */
