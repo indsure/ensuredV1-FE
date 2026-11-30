@@ -964,6 +964,7 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "Sharing a report with your client is free on every plan.",
               "Comparing plans from our list is free on every plan.",
+              "LIC premium due and the LIC Plan Directory are free on every plan, including Free.",
               "Customers, leads, renewals, the Cover Calculator, WhatsApp drafts and every other tool are on the paid plan.",
             ],
           },
@@ -1025,7 +1026,7 @@ export const DOC_SECTIONS: DocSection[] = [
           {
             t: "faq",
             items: [
-              { q: "Is IndSure free?", a: "There is a Free plan that is free forever, with no card needed. It includes 3 health policy checks and 20 policy scans. Customers, leads, renewals and the other tools are on the paid plan. See [Plans and policy checks](/docs/plans)." },
+              { q: "Is IndSure free?", a: "There is a Free plan that is free forever, with no card needed. It includes 3 health policy checks and 20 policy scans. LIC premium due and the LIC Plan Directory are free too. Customers, leads, renewals and the other tools are on the paid plan. See [Plans and policy checks](/docs/plans)." },
               { q: "Does IndSure take a commission on policies I sell?", a: "No. IndSure charges a flat subscription. We are not an IRDAI-registered broker or agent and do not earn commission." },
               { q: "Does IndSure sell insurance to my customers?", a: "No. We do not sell insurance. Your customers are yours." },
               { q: "Do I need to install an app?", a: "No. IndSure works in the browser on your phone and computer. On a phone, the main screens are in tabs at the bottom." },
@@ -1050,6 +1051,7 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "faq",
             items: [
               { q: "I am an LIC agent. How does IndSure help?", a: "Upload the Premium due list and Commission sheet LIC gives you, and IndSure shows which customers have not paid yet, who is past the grace period, and lets you remind them on WhatsApp. See [LIC premium due](/docs/lic)." },
+              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks." },
               { q: "Does reading LIC sheets use a policy check?", a: "No. LIC sheets do not use a policy check." },
               { q: "Can I upload a photo of the sheet?", a: "No. Upload the PDF from the LIC agent portal. A photo or a scan cannot be read, and the sheet is not saved." },
               { q: "A customer paid, but shows as not paid. Why?", a: "LIC sends commission sheets in batches. Upload the next batch and the payment shows. See [LIC premium due](/docs/lic#provisional)." },
