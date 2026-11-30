@@ -66,6 +66,12 @@ export const T = {
     `Saved ${type === "other" ? "this policy under Other" : `${TYPE_LABEL[type]} policy`}${customer ? ` for ${customer}` : ""} to your book. Scores are for health policies only right now, so this one has its key details filled in, no score. This used data entry, not a policy check.`,
   couldNotRead: (reason: string, fix: string) =>
     `I couldn't read this policy: ${reason}. ${fix}. It's waiting in Needs Attention in the portal.`,
+  /** After a failed check: what the advisor can reply. A "not a health policy" answer would only
+   *  fail again as health, so that one points at the type instead. Its own line (i18n is per line). */
+  retryHint: (error: string) =>
+    /does not appear to be a readable health/i.test(error)
+      ? "\nIf it is another kind of policy, tell me, for example: this is a motor policy."
+      : "\nReply RETRY to try again.",
   outOfChecks: (url: string) => `You've used all your policy checks for now. Message the IndSure team to get more: ${url}`,
   outOfDataEntry: (url: string) =>
     `You've used all your data entry for now, so I couldn't save this policy. Message the IndSure team to get more: ${url}`,
@@ -89,6 +95,12 @@ export const T = {
       "• \"Share the report with Ramesh\"",
       "• \"Send me Ramesh's policy PDF\"",
       "• \"Premium is 14,500\" to fix a detail",
+      "• \"This is a motor policy\" to change its type · RETRY after a failed check",
+      "• \"Find P/123456/2026\" to find a policy by its number",
+      "",
+      "*LIC*",
+      "• Send your LIC Premium Due list or Commission sheet PDF and I'll save it",
+      "• \"LIC due\" · \"LIC policy 912345678\" · \"LIC plan 936\"",
       "",
       "*Customers and leads*",
       "• \"Find Sunita\"",
@@ -98,6 +110,8 @@ export const T = {
       "• \"Who should I call today?\" · \"Renewals\"",
       "• \"Who opened my report?\"",
       "• \"Diwali message for Ramesh in Hindi\"",
+      "• \"Birthdays\" · \"Sunita's family\"",
+      "• \"Critical illness riders\" · \"Riders from Care\"",
       "",
       "*Claims*",
       "• \"Open a claim for Sunita\"",
@@ -233,7 +247,7 @@ export function failureReasonFix(error: string | null | undefined): { reason: st
     return {
       // The engine gives this same answer for a health policy it could barely read, so say both.
       reason: "it doesn't look like a health policy, or too little of it could be read",
-      fix: 'If it is another kind of policy, open it in the portal and use "Change policy type". If it is a scan, ask for the insurer\'s original PDF. No policy check was used',
+      fix: "If it is a scan, ask for the insurer's original PDF. No policy check was used",
     };
   if (/scan|blurr|readable|no text|could not find a policy|image/.test(e))
     return { reason: "the scan is too unclear to read", fix: "Ask the customer for the insurer's original PDF" };

@@ -36,6 +36,7 @@ import { RESPONSE_SCHEMA, normalise, systemPrompt, userPrompt, type Context } fr
 import { claimView, insightsView, pageStatsView, policyView, portfolioView, queueView } from "./bookViews";
 import { loadPolicyValueRows } from "../services/policyValueStore";
 import { cleanInterests, cleanLeadSet, freshUntouchedLeadDelete, registerWaEdits } from "./edits";
+import { registerWaMore } from "./more";
 
 type VerifyJwt = (req: any, res: any) => Promise<string | null>;
 
@@ -49,7 +50,45 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const BOT_ROUTES = new Set([
   "POST /api/agent/analyze",
   "GET /api/agent/analyze/status/:jobId",
+  // 2026-11-30 (plan docs/plans/2026-11-30-wa-bot-gaps.md section 4). LIC sheets: append-only,
+  // duplicates refused; DELETE /api/lic/uploads/:id stays off this list (WhatsApp never deletes).
+  "POST /api/lic/uploads",
+  "GET /api/lic/overview",
+  "GET /api/lic/policies/:policyNo",
+  // Re-read / change type: only what rerunAllowed() below lets through.
+  "POST /api/agent/clients/:id/rerun",
+  // Life <-> term, no re-read (the route's own rule allows nothing else).
+  "PATCH /api/agent/clients/:id/insurance-type",
 ]);
+
+const RERUN_KEY = "POST /api/agent/clients/:id/rerun";
+const LIFE_LANE = new Set(["life", "term"]);
+
+/**
+ * The bot may re-read a policy only where nothing the advisor saved can be lost (critic
+ * 2026-11-30, blockers 1-2):
+ *   - a FAILED row with no report on it: retried as the same type (a health retry spends a
+ *     policy check only if it succeeds), or read as another non-health type;
+ *   - a DONE data-entry row read as another data-entry type (life <-> term excluded: that is
+ *     the free PATCH). Never to health: the health lane clears extracted_data, which holds
+ *     the advisor's payment, loan and quote records.
+ * Same-type re-reads of a done row (a re-check, which overwrites) and any re-read of a done
+ * health row (which drops its report) are refused.
+ */
+export function rerunAllowed(row: { status: string; insurance_type: string | null; has_report: boolean } | null, wantedRaw: unknown): boolean {
+  if (!row || typeof wantedRaw !== "string" || !/^[a-z_]{3,30}$/.test(wantedRaw)) return false;
+  const stored = (row.insurance_type || "health").toLowerCase();
+  const wanted = wantedRaw.toLowerCase();
+  if (row.status === "error") {
+    if (row.has_report) return false;
+    if (wanted === "health") return stored === "health";
+    return true;
+  }
+  if (row.status !== "done") return false;
+  if (stored === "health" || wanted === "health" || wanted === stored) return false;
+  if (LIFE_LANE.has(stored) && LIFE_LANE.has(wanted)) return false;
+  return true;
+}
 
 /* ── Key guard ──────────────────────────────────────────────────────────── */
 
@@ -101,6 +140,15 @@ export async function resolveWaBotAgent(req: any): Promise<string | null | undef
   if (!botKeyOk(req)) return null;
   const agentId = String(req.headers["x-wa-agent-id"] || "");
   if (!(await agentServable(agentId))) return null;
+  if (routeKey === RERUN_KEY) {
+    const id = String(req.params?.id || "");
+    if (!UUID_RE.test(id)) return null;
+    const r = await pool.query(
+      "SELECT status, insurance_type, (report_data IS NOT NULL) AS has_report FROM clients WHERE id = $1 AND agent_id = $2",
+      [id, agentId]
+    );
+    if (!rerunAllowed(r.rows[0] ?? null, req.body?.insurance_type)) return null;
+  }
   return agentId;
 }
 
@@ -1214,19 +1262,34 @@ FACTS: ${JSON.stringify(facts)}`,
     try {
       const agentId = await scopedAgent(req, res);
       if (!agentId) return;
+      // ?insurer= (2026-11-30): "my Star policies". Its own parameter, so a name lookup never
+      // matches insurers ("find Ali" must not return every Allied policy).
+      const insurer = String(req.query.insurer || "").trim();
+      if (insurer.length >= 3) {
+        const ins = await pool.query(
+          `${CLIENT_SELECT} WHERE c.agent_id = $1 AND c.status = 'done' AND c.insurer ILIKE $2 ORDER BY c.created_at DESC LIMIT 10`,
+          [agentId, `%${insurer.replace(/[%_\\]/g, "\\$&")}%`]
+        );
+        return res.json({ policies: ins.rows.map(reportSummary), leads: [] });
+      }
       const q = String(req.query.q || "").trim();
       const digits = q.replace(/\D/g, "");
       if (q.length < 2) return res.json({ policies: [], leads: [] });
       const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
       const phone = digits.length >= 10 ? digits.slice(-10) : "";
+      // A policy number (2026-11-30): 6+ characters with a digit and no spaces, matched on the
+      // saved detail (data entry) or anywhere in the health report.
+      const polNo = /^[A-Za-z0-9/-]{6,40}$/.test(q) && /\d/.test(q) ? q.toLowerCase() : "";
       const p = await pool.query(
         `${CLIENT_SELECT}
           WHERE c.agent_id = $1
             AND (c.policyholder_name ILIKE $2 OR cu.name ILIKE $2
                  OR ($3 <> '' AND (right(regexp_replace(coalesce(c.client_phone, ''), '\\D', '', 'g'), 10) = $3
-                                OR right(regexp_replace(coalesce(cu.phone, ''), '\\D', '', 'g'), 10) = $3)))
+                                OR right(regexp_replace(coalesce(cu.phone, ''), '\\D', '', 'g'), 10) = $3))
+                 OR ($4 <> '' AND (lower(coalesce(c.extracted_data->>'policy_number', '')) = $4
+                                OR strpos(lower(coalesce(c.report_data::text, '')), $4) > 0)))
           ORDER BY c.created_at DESC LIMIT 10`,
-        [agentId, like, phone]
+        [agentId, like, phone, polNo]
       );
       const l = await pool.query(
         `SELECT ${LEAD_COLS} FROM agent_leads
@@ -1489,6 +1552,9 @@ FACTS: ${JSON.stringify(facts)}`,
 
   /* ── Stage 2: edits from the chat (whatsapp/edits.ts; every limit enforced there) ── */
   registerWaEdits(app, { pool, log, scopedAgent });
+
+  /* ── 2026-11-30 gap list: birthdays, family, lead policies, top plans (whatsapp/more.ts, read-only) ── */
+  registerWaMore(app, { pool, log, scopedAgent });
 
   /* ── Understanding a free-form message (model fills a fixed form; code does the rest) ──
      Model: WA_UNDERSTAND_MODEL (default gemini-3.1-flash-lite, the bake-off winner of

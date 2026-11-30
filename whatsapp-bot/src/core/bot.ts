@@ -17,6 +17,9 @@ import path from "node:path";
 import type { Engine, ClaimEditRow, ClientSummary, PolicyFields, RenewalRow } from "../engine.js";
 import type { InboundMessage, Transport } from "../transport/types.js";
 import { MIN_TEXT, inspectPdf, looksLikePdf, looksLikePolicy, POLICY_TYPES, sameInsured, type Inspection, type PolicyType } from "./pdfInspect.js";
+import { insurerWord, parseExtra, licPlanReply, ridersReply, typeWord } from "./extras.js";
+import { birthdaysReply, familyReply, leadPolicyLines, licDueReply, licPolicyReply, licRefusedReply, licSavedReply, licSheetKind, planPickLines, typeName } from "./extrasReplies.js";
+import { resolvePartnerCompanies } from "../shared/data/insurer-aliases.js";
 import {
   bookAsk, isAlone, isCourtesy, isNo, isReportQuestion, isSkip, isYes, langIn, linkCode, namedPerson, parseCaption, parsePair, pickNumber, portfolioName, ruleIntent, statusName,
 } from "./intents.js";
@@ -147,7 +150,9 @@ type Op =
   | { kind: "claimDocSend"; claimId: string; name: string; docIds: string[]; count: number; to: string }
   /* Stage 4 */
   | { kind: "acctEdit"; what: "page" | "profile"; key: string; from: unknown; to: unknown }
-  | { kind: "teamMove"; memberId: string; name: string; count: number; left: number };
+  | { kind: "teamMove"; memberId: string; name: string; count: number; left: number }
+  /* 2026-11-30: change a policy's type, or retry a failed check (no undo: another change of type is the way back) */
+  | { kind: "retype"; clientId: string; policy: string; from: string; to: PolicyType; mode: "rerun" | "patch"; cost: string; note: string | null; retry: boolean };
 
 type LeadBits = { status: string | null; next_follow_up: string | null; notes: string | null };
 /** What the last saved change was, so UNDO can put things back (15 minutes). */
@@ -183,7 +188,9 @@ const GREETING = /^(?:hi+|hello+|hey+|helo|namaste|namaskar|namaskaar|ram ram|ja
 
 /** Read-only views whose rules match a whole question, at any length. The model's form has
  *  no action for them, so sending these to it (paid plans) would lose the answer. */
-const ALWAYS_RULE = new Set(["queue", "status", "book", "portfolio", "values", "insights", "pagestats", "edit", "convert", "addcustomer", "file", "policyfix", "unshare", "claimedit", "liferecord", "claimdocs", "docsend", "policypdf", "account"]);
+const ALWAYS_RULE = new Set(["queue", "status", "book", "portfolio", "values", "insights", "pagestats", "edit", "convert", "addcustomer", "file", "policyfix", "unshare", "claimedit", "liferecord", "claimdocs", "docsend", "policypdf", "account", "extra"]);
+// States that hold a PDF on a question: a type or retry reply answers it (see the intent rules).
+const HOLDING_STATES = new Set(["AWAITING_TYPE", "AWAITING_TOPUP", "AWAITING_DUP_CONFIRM", "AWAITING_CUSTOMER"]);
 
 const FAST_RULE = new Set(["help", "howcheck", "howfind", "leadlist", "queue", "status", "book", "portfolio", "values", "insights", "pagestats", "more", "website", "renewals", "followups", "checks", "views", "claims", "clients", "calc", "compare", "share", "remind", "lookup", "draft", "surrender", "balance", "today", "morning_off", "morning_on"]);
 
@@ -504,6 +511,9 @@ export class Bot {
     if (insp.kind === "unreadable") {
       return this.say(to, agentId, "I couldn't open this PDF. Please send the insurer's original PDF. No policy check was used.", "unreadable");
     }
+    // An LIC Premium Due list or Commission sheet is not a policy: it goes to Policies > LIC.
+    const lic = licSheetKind(insp.text);
+    if (lic && (await this.licSheetIn(agentId, to, buf, msg.fileName || "lic-sheet.pdf", lic))) return;
     if (insp.hindi) return this.say(to, agentId, T.hindiPolicy(), "hindi");
 
     await fs.mkdir(this.d.tmpDir, { recursive: true });
@@ -783,7 +793,9 @@ export class Bot {
         const c = await e.getClient(agentId, clientId).catch(() => null);
         const { reason, fix } = failureReasonFix(c?.errorMessage || (st.status === "error" ? st.error : ""));
         await e.updateJob(agentId, jobRowId, { status: "needs_attention", failureReason: c?.errorMessage || "error" });
-        return this.say(to, agentId, T.couldNotRead(reason, fix), "failed");
+        // RETRY and "this is a motor policy" act on the policy we are on: this one.
+        this.setLast(agentId, { kind: "policy", clientId });
+        return this.say(to, agentId, T.couldNotRead(reason, fix) + T.retryHint(c?.errorMessage || ""), "failed");
       }
       if (!saidStill && elapsed >= this.t.stillWorkingMs) {
         saidStill = true;
@@ -931,6 +943,10 @@ export class Bot {
     // While the bot waits for a new value, the reply IS the value ("Website" as a lead's source),
     // never a command; only CANCEL gets out.
     if (conv.state === "AWAITING_EDIT_VALUE" && intent !== "cancel") intent = null;
+    // While a PDF is held on a question ("What kind of policy is this?", the top-up question,
+    // "whose policy?"), "this is a motor policy" and RETRY are answers to it, never a change to
+    // another policy (2026-11-30).
+    if (intent === "extra" && HOLDING_STATES.has(conv.state) && /^(retype|retry)$/.test(parseExtra(text)?.kind ?? "")) intent = null;
 
     if (intent === "cancel") {
       await this.dropHeldFile(conv);
@@ -1139,6 +1155,9 @@ export class Bot {
       /* Stage 4: My Page, profile, team, help pages */
       case "account":
         return this.accountStart(agentId, conv, to, text);
+      /* 2026-11-30 gap list (extras.ts) */
+      case "extra":
+        return this.extra(agentId, conv, to, text);
       case "lookup": {
         const q = text.replace(/^(find|search|lookup|look up|who is|details (of|for))\s+/i, "").trim();
         const r = await this.d.engine.lookup(agentId, q);
@@ -1149,7 +1168,7 @@ export class Bot {
         }
         const person = r.policies[0]?.policyholderName || r.leads[0]?.name;
         if (person) this.lastPerson.set(agentId, person);
-        return this.say(to, agentId, lookupReply(this.d.links, q, r.policies, r.leads), "lookup");
+        return this.say(to, agentId, await this.withLeadPolicies(agentId, lookupReply(this.d.links, q, r.policies, r.leads), r.leads), "lookup");
       }
       case "surrender":
         return this.surrender(agentId, conv, to, text);
@@ -1157,6 +1176,12 @@ export class Bot {
         return this.draft(agentId, conv, to, text);
       case "clients": {
         const type = typeIn(text);
+        // "my Star policies", "show Care policies": an insurer, not a type (2026-11-30).
+        const ins = !type ? insurerWord(text) : null;
+        if (ins) {
+          const r = await this.d.engine.lookupInsurer(agentId, ins);
+          return this.say(to, agentId, lookupReply(this.d.links, ins, r.policies, []), "lookup");
+        }
         return this.say(to, agentId, clientsReply(this.d.links, type, await this.d.engine.policies(agentId, type)), "clients");
       }
     }
@@ -1320,7 +1345,10 @@ export class Bot {
       case "AWAITING_TOPUP":
         return this.onTopUpReply(agentId, conv, to, text);
       case "AWAITING_TYPE": {
-        const n = pickNumber(text, POLICY_TYPES.length);
+        // A number, or the type in words ("motor", "this is a term policy").
+        const said = parseExtra(text);
+        const word = said?.kind === "retype" ? said.to : typeWord(text);
+        const n = pickNumber(text, POLICY_TYPES.length) ?? (word ? POLICY_TYPES.indexOf(word) + 1 : null);
         if (!n) { await this.say(to, agentId, T.pickType(), "pick_type"); return true; }
         // Health goes through the super top-up question like any other health PDF.
         if (POLICY_TYPES[n - 1] === "health" && p.item) {
@@ -1761,7 +1789,15 @@ export class Bot {
     this.setLast(agentId, { kind: "calc", url, name: cs.customer?.name ?? null, phone: cs.customer?.phone ?? null, total: result.totalProtection, structure: structureLine(result) } as any);
     if (cs.customer) this.lastPerson.set(agentId, cs.customer.name);
     await this.rest(agentId, to, conv.currentClientId);
-    return this.say(to, agentId, calcResultReply(this.d.links, cs, result, uuid), "calc_done");
+    await this.say(to, agentId, calcResultReply(this.d.links, cs, result, uuid), "calc_done");
+    // The report's plan picks, from the same function as the portal (planMatchFor), on the
+    // cover the report ranks by (AgentCalculator: coverageBreakdown.finalOptimal, in lakhs).
+    const optimal = (result as any)?.coverageBreakdown?.finalOptimal;
+    if (Number.isFinite(optimal) && optimal > 0) {
+      const picks = await this.d.engine.planMatch(agentId, cs.inputs, Math.round(optimal / 1e5)).catch(() => null);
+      const text = picks ? planPickLines(picks) : "";
+      if (text) await this.say(to, agentId, text, "calc_plans");
+    }
   }
 
   /* ══ Compare (phase 1b, catalogue only: no model cost) ════════════════ */
@@ -2114,6 +2150,11 @@ export class Bot {
       if (op.key === "published") return op.to ? `Make your page live. Anyone with the link can see it` : `Take your page offline. Visitors see that it is not active`;
       return `${op.what === "page" ? "Your page" : "Your profile"}: ${ACCT_LABEL[op.key]} ${showAcct(op.key, op.from)} → ${showAcct(op.key, op.to)}`;
     }
+    if (op.kind === "retype") {
+      return op.retry
+        ? `Try ${op.policy} again. ${op.cost}`
+        : `Read ${op.policy} again as ${typeName(op.to)}. ${op.cost}${op.note ? `. ${op.note}` : ""}`;
+    }
     if (op.kind === "teamMove") return `Move ${op.count} policy ${op.count === 1 ? "check" : "checks"} from you to ${b(op.name)}. You will have ${op.left} left`;
     if (op.kind === "claimDocs") return `Add ${op.labels.length === 1 ? op.labels[0] : `${op.labels.length} files (${op.labels.join(", ")})`} to ${op.name}.${op.purgeOn ? ` Kept until ${prettyDate(op.purgeOn)}, then deleted.` : " Kept 30 days from today, then deleted."}`;
     if (op.kind === "claimDocSession") return `Files you send in the next 15 minutes go into ${op.name}. Name each one in its caption, like "final bill". Any other message ends it.${op.purgeOn ? ` Kept until ${prettyDate(op.purgeOn)}, then deleted.` : " Kept 30 days from the first file, then deleted."}`;
@@ -2189,6 +2230,8 @@ export class Bot {
             : c.kind === "lifeRecord" ? `Undone: the record on ${c.name} is removed. The policy's history keeps it, marked removed.`
             : c.kind === "convert" ? `Undone: ${b(c.name)} is a lead again.${this.takeUndoNote(agentId)}`
             : `Undone: ${b(c.name)} is back as it was.`);
+        } else if (op.kind === "retype") {
+          out.push(await this.runRetype(agentId, to, op));
         } else {
           const r = await this.applyEdit(agentId, op);
           out.push(r.text);
@@ -2208,11 +2251,172 @@ export class Bot {
       );
     }
     // A change with no undo (a logged query, an extension) is now the latest: UNDO must not reach past it.
-    if (ops.some((o) => ["claimQuery", "claimExtend", "claimDocSession", "claimDocSend"].includes(o.kind))) this.lastChange.delete(agentId);
+    if (ops.some((o) => ["claimQuery", "claimExtend", "claimDocSession", "claimDocSend", "retype"].includes(o.kind))) this.lastChange.delete(agentId);
     if (changes.length === 1) this.lastChange.set(agentId, changes[0]);
     else if (changes.length > 1) this.lastChange.set(agentId, { kind: "bulk", items: changes, name: `${changes.length} leads`, at: this.now() });
     await this.saveConv(agentId, { state: conv.currentClientId ? "REPORT_READY" : "IDLE", currentClientId: conv.currentClientId, pending: { to }, updatedAt: null });
-    return this.say(to, agentId, out.join("\n\n") + (ops.some((o) => !["undo", "claimQuery", "claimExtend", "claimDocSession", "claimDocSend"].includes(o.kind)) ? "\n\nMade a mistake? Just reply UNDO within 15 minutes." : ""), "confirm_saved");
+    return this.say(to, agentId, out.join("\n\n") + (ops.some((o) => !["undo", "claimQuery", "claimExtend", "claimDocSession", "claimDocSend", "retype"].includes(o.kind)) ? "\n\nMade a mistake? Just reply UNDO within 15 minutes." : ""), "confirm_saved");
+  }
+
+  /* ══ 2026-11-30 gap list (extras.ts, extrasReplies.ts; plan docs/plans/2026-11-30-wa-bot-gaps.md) ══ */
+
+  /** One lead found: add the policies they hold today (lead_policies) under its line. */
+  private async withLeadPolicies(agentId: string, reply: string, leads: LeadRow[]): Promise<string> {
+    if (leads.length !== 1) return reply;
+    const rows = await this.d.engine.leadPolicies(agentId, leads[0].id).catch(() => []);
+    const extra = leadPolicyLines(rows);
+    if (!extra.length) return reply;
+    const lines = reply.split("\n");
+    const at = lines.findIndex((l) => l.startsWith("• Lead:"));
+    if (at < 0) return reply;
+    let end = at + 1;
+    while (end < lines.length && lines[end].startsWith("   ")) end++;
+    lines.splice(end, 0, ...extra);
+    return lines.join("\n");
+  }
+
+  private async extra(agentId: string, conv: Conv, to: string, text: string) {
+    const x = parseExtra(text);
+    const e = this.d.engine;
+    if (!x) return this.menu(agentId, to, null, "help");
+    switch (x.kind) {
+      case "lic_plan":
+        return this.say(to, agentId, licPlanReply(x.no), "lic_plan");
+      case "riders": {
+        const partners = await e.profile(agentId).then((p: any) => (p?.partneredCompanies ?? []) as string[]).catch(() => [] as string[]);
+        return this.say(to, agentId, ridersReply(x, resolvePartnerCompanies(partners)), "riders");
+      }
+      case "lic_due":
+        return this.say(to, agentId, licDueReply(this.d.links, await e.licOverview(agentId)), "lic_due");
+      case "lic_policy":
+        return this.say(to, agentId, licPolicyReply(this.d.links, x.policyNo, await e.licPolicy(agentId, x.policyNo)), "lic_policy");
+      case "birthdays":
+        return this.say(to, agentId, birthdaysReply(await e.birthdays(agentId, /\bmonth\b|30/i.test(text) ? 30 : 7)), "birthdays");
+      case "family": {
+        const found = (await e.searchCustomers(agentId, x.name)).filter((c: any) => nameMatches(x.name, c.name));
+        if (!found.length) return this.say(to, agentId, `I couldn't find a customer called "${x.name}". Try: find ${x.name}`, "family");
+        if (found.length > 1) return this.say(to, agentId, `I found ${found.length} customers called "${x.name}": ${found.slice(0, 5).map((c: any) => c.name).join(", ")}. Please use the full name, for example: ${found[0].name}'s family`, "family");
+        const f = await e.family(agentId, found[0].id);
+        if (!f) return this.say(to, agentId, `I couldn't find a customer called "${x.name}".`, "family");
+        this.lastPerson.set(agentId, found[0].name);
+        return this.say(to, agentId, familyReply(this.d.links, found[0].name, f), "family");
+      }
+      case "retype":
+      case "retry":
+        return this.retypeStart(agentId, conv, to, x);
+    }
+  }
+
+  /** Change the type of the policy we are on, or retry it after a failed check. Asks YES first,
+   *  and never offers what the backend guard refuses (whatsapp/routes.ts rerunAllowed). */
+  private async retypeStart(agentId: string, conv: Conv, to: string, x: { kind: "retype"; to: PolicyType } | { kind: "retry" }) {
+    const clientId = this.currentPolicy(agentId, conv);
+    const portal = (id: string) => portalPolicyUrl(this.d.links, id);
+    if (!clientId) {
+      return this.say(to, agentId, x.kind === "retry"
+        ? "Which policy should I try again? Find it first, for example: find Ramesh. Then reply RETRY."
+        : "Which policy? Find it first, for example: find Ramesh. Then tell me its type, for example: this is a motor policy.", "retype");
+    }
+    const c = await this.d.engine.getClient(agentId, clientId);
+    if (!c) return this.say(to, agentId, T.noReport(), "retype");
+    if (c.status === "processing" || c.status === "pending") return this.say(to, agentId, T.stillChecking(), "retype");
+    const stored = (c.insuranceType || "health") as PolicyType;
+    const label = `${c.policyholderName ? `${c.policyholderName}'s ` : ""}${typeName(stored)} policy`;
+    const hasReport = !!(c as any).report;
+    const failed = c.status === "error";
+
+    let target: PolicyType;
+    if (x.kind === "retry") {
+      if (!failed) {
+        return this.say(to, agentId, stored === "health"
+          ? `${label} is already checked. I can't check a finished policy again from WhatsApp, because that would replace its report. You can do it in the portal: ${portal(clientId)}`
+          : `${label} is already saved. To read it again, open it in the portal: ${portal(clientId)}`, "retype");
+      }
+      target = stored;
+    } else {
+      target = x.to;
+      if (target === stored) return this.say(to, agentId, `${label} is already saved as ${typeName(stored)}.`, "retype");
+    }
+    if (hasReport) return this.say(to, agentId, `${label} has a report on it, so I won't change it from WhatsApp. Please use "Change policy type" in the portal: ${portal(clientId)}`, "retype");
+
+    const lifeLane = (t: string) => t === "life" || t === "term";
+    let mode: "rerun" | "patch" = "rerun";
+    let cost: string;
+    let note: string | null = null;
+    if (!failed && lifeLane(stored) && lifeLane(target)) {
+      mode = "patch";
+      cost = "It doesn't read the PDF again and uses nothing";
+    } else if (!failed && stored === "health") {
+      return this.say(to, agentId, `${label} has its check on it, so I won't change it from WhatsApp. Please use "Change policy type" in the portal: ${portal(clientId)}`, "retype");
+    } else if (target === "health" && stored !== "health") {
+      return this.say(to, agentId, `Reading ${label} as health would clear the details saved on it (payments, loans, quotes). Please do it in the portal, where you can check first: ${portal(clientId)}`, "retype");
+    } else if (target === "health") {
+      cost = "It uses 1 policy check, only if the check works";
+    } else {
+      cost = "It uses 1 data entry, only if the reading works";
+      if (!failed) note = "Details you corrected by hand will be read again from the PDF";
+    }
+    return this.confirm(agentId, conv, to, [{ kind: "retype", clientId, policy: label, from: stored, to: target, mode, cost, note, retry: x.kind === "retry" }]);
+  }
+
+  /** After YES: start the re-read (or the free life <-> term switch) and report back. */
+  private async runRetype(agentId: string, to: string, op: Extract<Op, { kind: "retype" }>): Promise<string> {
+    const e = this.d.engine;
+    if (op.mode === "patch") {
+      const r = await e.lifeTermType(agentId, op.clientId, op.to as "life" | "term");
+      if (!r.ok) return r.message ? `I couldn't change it: ${r.message}` : "I couldn't change it from here. Please use Change policy type in the portal.";
+      return `Done: ${op.policy.replace(/ policy$/, "")} is now saved as ${typeName(op.to)}. ${portalPolicyUrl(this.d.links, op.clientId)}`;
+    }
+    const r = await e.rerun(agentId, op.clientId, op.to);
+    if (!r.ok) {
+      if (r.error === "NO_CREDITS") return T.outOfChecks(this.d.teamLink);
+      if (r.error === "NO_OCR_CREDITS") return T.outOfDataEntry(this.d.teamLink);
+      if (r.error === "NO_PDF") return "The original PDF isn't stored for this policy, so I can't read it again. Please send the PDF again.";
+      if (r.error === "BUSY") return T.stillChecking();
+      return `I can't do that from WhatsApp for this policy. Please use Change policy type in the portal: ${portalPolicyUrl(this.d.links, op.clientId)}`;
+    }
+    void this.followClient(agentId, to, op.clientId, this.now(), op.to, op.from).catch((err) => log.error("retype follow failed", { error: err?.message }));
+    return op.retry ? "Trying it again now. I'll message you when it's done." : `Reading it again as ${typeName(op.to)} now. I'll message you when it's done.`;
+  }
+
+  /** Poll a re-read to the end (the rerun route has no job id), then report like a new check. */
+  private async followClient(agentId: string, to: string, clientId: string, startedAt: number, want: string, was: string) {
+    const e = this.d.engine;
+    for (;;) {
+      await this.sleep(this.t.pollMs);
+      const c = await e.getClient(agentId, clientId).catch(() => null);
+      // A failed read of a saved policy as another type puts it back exactly as it was (the
+      // rerun route), so "done" with the old type means it did not work: never call that saved.
+      if (c?.status === "done" && (c.insuranceType || "health") !== want) {
+        return this.say(to, agentId, `I couldn't read it as ${typeName(want)}, so it's still saved as ${typeName(c.insuranceType || was)}, exactly as before. Nothing was used. ${portalPolicyUrl(this.d.links, clientId)}`, "retype_failed");
+      }
+      if (c?.status === "done") return this.withLock(agentId, () => this.reportDone(agentId, to, c, clientId, { name: null, phone: null }));
+      if (c?.status === "error") {
+        const { reason, fix } = failureReasonFix(c.errorMessage || "");
+        this.setLast(agentId, { kind: "policy", clientId });
+        return this.say(to, agentId, T.couldNotRead(reason, fix) + T.retryHint(c.errorMessage || ""), "failed");
+      }
+      if (this.now() - startedAt >= this.t.giveUpMs) return this.say(to, agentId, T.gaveUp(portalPolicyUrl(this.d.links, clientId)), "gave_up");
+    }
+  }
+
+  /** An LIC Premium Due list or Commission sheet sent as a PDF: saved through the portal's own
+   *  upload route. False when the portal says it is not an LIC sheet after all (the PDF then goes
+   *  on as a policy). */
+  private async licSheetIn(agentId: string, to: string, buf: Buffer, fileName: string, kind: "due" | "commission"): Promise<boolean> {
+    const r = await this.d.engine.licUpload(agentId, buf, fileName, kind);
+    if (r.ok) {
+      await this.say(to, agentId, licSavedReply(this.d.links, r.body), "lic_saved");
+      return true;
+    }
+    if (r.error === "NOT_LIC_SHEET" || r.error === "WRONG_KIND") return false;
+    let text = licRefusedReply(r.error, r.message);
+    if (r.error === "ALREADY_UPLOADED") {
+      const ov = await this.d.engine.licOverview(agentId).catch(() => null);
+      if (ov?.totals) text += "\n\n" + licDueReply(this.d.links, ov);
+    }
+    await this.say(to, agentId, text, "lic_refused");
+    return true;
   }
 
   /** The follow-up list, remembered so "sabke reminders 1st November" means these leads. */

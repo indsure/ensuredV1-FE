@@ -188,6 +188,8 @@ export interface Engine {
   leadUpdate(agentId: string, id: string, u: { status?: string; nextFollowUp?: string; note?: string }): Promise<{ lead: LeadRow; before: LeadRow }>;
   followups(agentId: string): Promise<LeadRow[]>;
   lookup(agentId: string, q: string): Promise<{ policies: ClientSummary[]; leads: LeadRow[] }>;
+  /** "my Star policies": policies whose insurer matches (its own query, never a name match). */
+  lookupInsurer(agentId: string, insurer: string): Promise<{ policies: ClientSummary[]; leads: LeadRow[] }>;
   views(agentId: string): Promise<{ name: string | null; insurer: string | null; policyName: string | null; views: number; lastViewed: string; clientId: string }[]>;
   claims(agentId: string, q: string | null): Promise<ClaimRow[]>;
   /* Stage 1: read-only views of the book (backend whatsapp/bookViews.ts). */
@@ -199,7 +201,37 @@ export interface Engine {
   insights(agentId: string): Promise<InsightsData>;
   pageStats(agentId: string): Promise<PageStatsData>;
   llmPhrase(agentId: string, clientId: string, question: string): Promise<{ answer: string | null; notInReport?: boolean; guardFired?: boolean }>;
+  /* 2026-11-30 gap list (docs/plans/2026-11-30-wa-bot-gaps.md) */
+  birthdays(agentId: string, days: 7 | 30): Promise<{ days: number; birthdays: Birthday[] }>;
+  family(agentId: string, customerId: string): Promise<{ family: string | null; members: FamilyMember[] } | null>;
+  leadPolicies(agentId: string, leadId: string): Promise<LeadPolicyRow[]>;
+  /** The calculator report's plan picks (backend planMatchFor, same as the portal). */
+  planMatch(agentId: string, answers: unknown, lakhs: number): Promise<{ source: string; blocked: boolean; picks: PlanPick[] }>;
+  /** The portal's own LIC routes (BOT_ROUTES). Never throws on a 4xx: the bot shows the message. */
+  licUpload(agentId: string, buffer: Buffer, fileName: string, kind: "due" | "commission"): Promise<PortalResult<LicUploadResult>>;
+  licOverview(agentId: string): Promise<LicOverview>;
+  licPolicy(agentId: string, policyNo: string): Promise<LicPolicyView | null>;
+  /** The portal's re-read route (BOT_ROUTES, guarded): retry a failed check, or read as another type. */
+  rerun(agentId: string, clientId: string, type: string): Promise<PortalResult<{ clientId: string }>>;
+  /** The portal's life <-> term switch (no re-read). */
+  lifeTermType(agentId: string, clientId: string, to: "life" | "term"): Promise<PortalResult<{ changed: boolean }>>;
 }
+
+/* ── 2026-11-30 shapes ─────────────────────────────────────────────── */
+
+export type PortalResult<T> = { ok: true; body: T } | { ok: false; status: number; error: string; message: string; body?: any };
+export type Birthday = { name: string; holder: string | null; relation: string | null; phone: string | null; date: string; days: number };
+export type FamilyMember = { id: string; name: string; phone: string | null; relation: string | null; self: boolean };
+export type LeadPolicyRow = { id: string; insurance_type: string | null; insurer: string | null; policy_name: string | null; policyholder_name: string | null; premium: number | string | null; due_date: string | null; spoken_to: boolean };
+export type PlanPick = { insurer: string; plan_name: string; variant: string | null; met: number; needs: number };
+type LicTotalsShape = Record<"due" | "paid" | "notPaid" | "pastGrace" | "inGrace" | "notYetDue", { count: number; amount: number }>;
+export type LicUploadResult = {
+  upload: { kind: "due" | "commission"; period: string; batch: number | null; rowCount: number; totals: Record<string, number> };
+  totals?: LicTotalsShape; dueList?: { period: string }; thisSheet?: { paidOnList: { count: number; amount: number } } & Record<string, any>;
+};
+export type LicDueRowView = { policyNo: string; holderName: string; planNo: number | null; mode: string; status: string; stillDue: number; totalPrem: number; dueDate: string; graceEnds: string };
+export type LicOverview = { dueList: { period: string } | null; latestCommission: { period: string; batch: number | null } | null; rows: LicDueRowView[]; totals: LicTotalsShape | null; today?: string };
+export type LicPolicyView = { policy: LicDueRowView | null; payments: { dueDate: string; adjDate: string | null; premium: number; period: string; batch: number | null }[] };
 
 export class HttpEngine implements Engine {
   constructor(private readonly base: string, private readonly key: string) {}
@@ -439,6 +471,7 @@ export class HttpEngine implements Engine {
   }
   async followups(agentId: string) { return (await this.call("/api/internal/wa/followups", { agentId })).leads; }
   lookup(agentId: string, q: string) { return this.call(`/api/internal/wa/lookup?q=${encodeURIComponent(q)}`, { agentId }); }
+  lookupInsurer(agentId: string, insurer: string) { return this.call(`/api/internal/wa/lookup?insurer=${encodeURIComponent(insurer)}`, { agentId }); }
   async views(agentId: string) { return (await this.call("/api/internal/wa/views", { agentId })).views; }
   async claims(agentId: string, q: string | null) {
     return (await this.call(`/api/internal/wa/claims${q ? `?q=${encodeURIComponent(q)}` : ""}`, { agentId })).claims;
@@ -460,6 +493,56 @@ export class HttpEngine implements Engine {
   }
   llmPhrase(agentId: string, clientId: string, question: string) {
     return this.call("/api/internal/wa/llm/phrase", { method: "POST", agentId, body: { clientId, question } });
+  }
+
+  /* ── 2026-11-30 gap list ── */
+  birthdays(agentId: string, days: 7 | 30) { return this.call(`/api/internal/wa/birthdays?days=${days}`, { agentId }); }
+  async family(agentId: string, customerId: string) {
+    try { return await this.call(`/api/internal/wa/customers/${encodeURIComponent(customerId)}/family`, { agentId }); }
+    catch (e: any) { if (e.status === 404) return null; throw e; }
+  }
+  async leadPolicies(agentId: string, leadId: string) {
+    return (await this.call(`/api/internal/wa/leads/${encodeURIComponent(leadId)}/policies`, { agentId })).policies;
+  }
+  planMatch(agentId: string, answers: unknown, lakhs: number) {
+    return this.call("/api/internal/wa/plan-match", { method: "POST", agentId, body: { answers, min_si_lakhs: lakhs } });
+  }
+
+  /** A portal route called as the advisor (bot headers; the route must be in BOT_ROUTES). */
+  private async portal<T>(path: string, init: { method?: string; body?: BodyInit; json?: unknown }, agentId: string): Promise<PortalResult<T>> {
+    const headers: Record<string, string> = { "x-wa-bot-key": this.key, "x-wa-agent-id": agentId };
+    if (init.json !== undefined) headers["content-type"] = "application/json";
+    const res = await fetch(this.base + path, {
+      method: init.method || "GET", headers,
+      body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+    });
+    const json: any = await res.json().catch(() => ({}));
+    if (res.ok) return { ok: true, body: json as T };
+    if (res.status >= 500) throw Object.assign(new Error(`portal ${path} -> ${res.status}`), { status: res.status, body: json });
+    return { ok: false, status: res.status, error: String(json.error || `HTTP_${res.status}`), message: String(json.message || ""), body: json };
+  }
+  licUpload(agentId: string, buffer: Buffer, fileName: string, kind: "due" | "commission") {
+    const form = new FormData();
+    form.append("kind", kind); // before the file: multer fills req.body as fields arrive
+    form.append("file", new Blob([new Uint8Array(buffer)], { type: "application/pdf" }), fileName || "lic-sheet.pdf");
+    return this.portal<LicUploadResult>("/api/lic/uploads", { method: "POST", body: form }, agentId);
+  }
+  async licOverview(agentId: string) {
+    const r = await this.portal<LicOverview>("/api/lic/overview", {}, agentId);
+    if (!r.ok) throw Object.assign(new Error(`lic overview ${r.status}`), { status: r.status });
+    return r.body;
+  }
+  async licPolicy(agentId: string, policyNo: string) {
+    const r = await this.portal<LicPolicyView>(`/api/lic/policies/${encodeURIComponent(policyNo)}`, {}, agentId);
+    if (r.ok) return r.body;
+    if (r.status === 404) return null;
+    throw Object.assign(new Error(`lic policy ${r.status}`), { status: r.status });
+  }
+  rerun(agentId: string, clientId: string, type: string) {
+    return this.portal<{ clientId: string }>(`/api/agent/clients/${encodeURIComponent(clientId)}/rerun`, { method: "POST", json: { insurance_type: type } }, agentId);
+  }
+  lifeTermType(agentId: string, clientId: string, to: "life" | "term") {
+    return this.portal<{ changed: boolean }>(`/api/agent/clients/${encodeURIComponent(clientId)}/insurance-type`, { method: "PATCH", json: { to } }, agentId);
   }
 }
 

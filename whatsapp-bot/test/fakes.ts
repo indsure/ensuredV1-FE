@@ -625,6 +625,9 @@ export class FakeEngine implements Engine {
   async lookup(_a: string, q: string) {
     return { policies: [...this.clients.values()].filter((c) => (c.policyholderName || "").toLowerCase().includes(q.toLowerCase())), leads: await this.leadSearch(_a, q) };
   }
+  async lookupInsurer(_a: string, ins: string) {
+    return { policies: [...this.clients.values()].filter((c) => (c.insurer || "").toLowerCase().includes(ins.toLowerCase())), leads: [] };
+  }
   async views() { return this.viewRows; }
   async claims(_a: string, q: string | null) {
     this.claimQueries.push(q);
@@ -678,6 +681,43 @@ export class FakeEngine implements Engine {
   }
   async insights() { return BV.insightsView(this.insightRows, this.people, this.now); }
   async pageStats() { return this.pageRow ? { page: this.pageRow, stats: BV.pageStatsView(this.pageViewRows, this.pageLeads) } : { page: null }; }
+
+  /* ── 2026-11-30 gap list ── */
+  birthdayRows: any[] = [];
+  birthdayDays: number[] = [];
+  async birthdays(_a: string, days: 7 | 30) { this.birthdayDays.push(days); return { days, birthdays: this.birthdayRows }; }
+  families = new Map<string, { family: string | null; members: any[] }>();
+  async family(_a: string, id: string) { return this.families.get(id) ?? null; }
+  leadPolicyRows = new Map<string, any[]>();
+  async leadPolicies(_a: string, id: string) { return this.leadPolicyRows.get(id) ?? []; }
+  planMatchCalls: { answers: unknown; lakhs: number }[] = [];
+  planMatchResult: any = { source: "catalog", blocked: false, picks: [] };
+  async planMatch(_a: string, answers: unknown, lakhs: number) { this.planMatchCalls.push({ answers, lakhs }); return this.planMatchResult; }
+  /** Set per test: what the portal's LIC upload route answers. */
+  licUploadAnswer: any = { ok: false, status: 422, error: "NOT_LIC_SHEET", message: "" };
+  licUploads: { kind: string; name: string }[] = [];
+  async licUpload(_a: string, _b: Buffer, name: string, kind: "due" | "commission") { this.licUploads.push({ kind, name }); return this.licUploadAnswer; }
+  licOverviewAnswer: any = { dueList: null, latestCommission: null, rows: [], totals: null };
+  async licOverview() { return this.licOverviewAnswer; }
+  licPolicies = new Map<string, any>();
+  async licPolicy(_a: string, no: string) { return this.licPolicies.get(no) ?? null; }
+  reruns: { clientId: string; type: string }[] = [];
+  rerunAnswer: any = { ok: true, body: { clientId: "x" } };
+  rerunReadFails = false;
+  async rerun(_a: string, clientId: string, type: string) {
+    this.reruns.push({ clientId, type });
+    const c = this.clients.get(clientId);
+    // rerunReadFails: the route accepted it but the read failed, so the row went back as it was.
+    if (this.rerunAnswer.ok && c && !this.rerunReadFails) { c.status = "done"; c.insuranceType = type; c.errorMessage = null; }
+    return this.rerunAnswer;
+  }
+  lifeTermCalls: { clientId: string; to: string }[] = [];
+  async lifeTermType(_a: string, clientId: string, to: "life" | "term") {
+    this.lifeTermCalls.push({ clientId, to });
+    const c = this.clients.get(clientId);
+    if (c) c.insuranceType = to;
+    return { ok: true as const, body: { changed: true } };
+  }
 }
 
 /** A fake clock: sleeping advances time instantly. */

@@ -142,8 +142,8 @@ test("the real classifier: cattle policy -> Other, travel -> travel, GST certifi
     const text = buf.toString("latin1").replace(/^%PDF-\S*\s*/, "");
     return { kind: "ok", text, hindi: false, ...guessType(text), topUp: false, names: [] };
   };
-  const cattle = "Cattle and livestock insurance product policy schedule. Policy No OG-27-1201. Period of insurance from 26-Oct-26 " +
-    "to 25-Oct-27. Insured name Sushil Kumar Joshi. Description: 2 cows with tag numbers. Sum insured 1,00,000. Premium 4,200. " +
+  const cattle = "Cattle and livestock insurance product policy schedule. Policy No OG-00-0000. Period of insurance from 26-Oct-26 " +
+    "to 25-Oct-27. Insured name Ravi Kumar Mehta. Description: 2 cows with tag numbers. Sum insured 1,00,000. Premium 4,200. " +
     "Bajaj General Insurance Limited. Exclusions and claims procedure as per the attached wording. ".repeat(2);
   const travel = "Travel insurance policy schedule. Policy No T-1. Trip from Mumbai, destination Dubai, passport no Z123. Baggage loss, " +
     "flight delay, trip cancellation, overseas medical expenses. Hospitalisation, cashless at network hospital, ICU, pre-existing " +

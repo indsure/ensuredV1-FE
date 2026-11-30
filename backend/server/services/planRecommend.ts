@@ -248,46 +248,52 @@ export function registerPlanRecommendRoutes(
       if (!Number.isFinite(lakhs) || lakhs < 0 || lakhs > 100000) {
         return res.status(400).json({ error: "Invalid cover amount" });
       }
-      const answers = cleanAnswers(req.body?.answers);
-      const catalog = await scoredCatalog();
-
-      const stars = new Set(await preferredKeys(agentId).catch(() => [] as string[]));
-      const prof = await pool.query("SELECT partnered_companies FROM agents WHERE id = $1", [agentId]);
-      const partners: string[] = Array.isArray(prof.rows[0]?.partnered_companies) ? prof.rows[0].partnered_companies : [];
-
-      let source: "stars" | "insurers" | "catalog";
-      let inPool: (p: ScoredPlan) => boolean;
-      if (stars.size > 0) {
-        source = "stars";
-        inPool = (p) => stars.has(p.plan_key);
-      } else if (partners.length > 0) {
-        source = "insurers";
-        inPool = (p) => partners.some((n) => sameInsurer(n, p.insurer));
-      } else {
-        source = "catalog";
-        inPool = () => true;
-      }
-      const toMatch = (p: ScoredPlan): MatchPlan => ({
-        plan_key: p.plan_key, insurer: p.insurer, plan_name: p.plan_name, variant: p.variant,
-        max_si: p.max_si, score: p.score, profile: p.profile, entry_age: p.entry_age,
-      });
-      const poolPlans = catalog.filter(inPool);
-      const result = matchPlans(answers, Math.round(lakhs * 1e5), poolPlans.map(toMatch), catalog.filter((p) => !inPool(p)).map(toMatch));
-
-      return res.json({
-        source,
-        stars: stars.size,
-        insurers: [...new Set(poolPlans.map((p) => p.insurer))],
-        // Profile insurers with no plan in the catalogue, so the advisor knows
-        // why one of theirs is missing.
-        unmatched: source === "insurers" ? partners.filter((n) => !catalog.some((p) => sameInsurer(n, p.insurer))) : [],
-        ...result,
-      });
+      return res.json(await planMatchFor(agentId, req.body?.answers, lakhs));
     } catch (err: any) {
       console.error("ERROR matching plans:", err?.message ?? err);
       return res.status(500).json({ error: "Could not match plans." });
     }
   });
+}
+
+/** The calculator report's Plan Match for an advisor (POST /api/agent/plan-match), also
+ *  used by the WhatsApp bot (whatsapp/more.ts) so both show the same picks. */
+export async function planMatchFor(agentId: string, rawAnswers: unknown, lakhs: number) {
+  const answers = cleanAnswers(rawAnswers);
+  const catalog = await scoredCatalog();
+
+  const stars = new Set(await preferredKeys(agentId).catch(() => [] as string[]));
+  const prof = await pool.query("SELECT partnered_companies FROM agents WHERE id = $1", [agentId]);
+  const partners: string[] = Array.isArray(prof.rows[0]?.partnered_companies) ? prof.rows[0].partnered_companies : [];
+
+  let source: "stars" | "insurers" | "catalog";
+  let inPool: (p: ScoredPlan) => boolean;
+  if (stars.size > 0) {
+    source = "stars";
+    inPool = (p) => stars.has(p.plan_key);
+  } else if (partners.length > 0) {
+    source = "insurers";
+    inPool = (p) => partners.some((n) => sameInsurer(n, p.insurer));
+  } else {
+    source = "catalog";
+    inPool = () => true;
+  }
+  const toMatch = (p: ScoredPlan): MatchPlan => ({
+    plan_key: p.plan_key, insurer: p.insurer, plan_name: p.plan_name, variant: p.variant,
+    max_si: p.max_si, score: p.score, profile: p.profile, entry_age: p.entry_age,
+  });
+  const poolPlans = catalog.filter(inPool);
+  const result = matchPlans(answers, Math.round(lakhs * 1e5), poolPlans.map(toMatch), catalog.filter((p) => !inPool(p)).map(toMatch));
+
+  return {
+    source,
+    stars: stars.size,
+    insurers: [...new Set(poolPlans.map((p) => p.insurer))],
+    // Profile insurers with no plan in the catalogue, so the advisor knows
+    // why one of theirs is missing.
+    unmatched: source === "insurers" ? partners.filter((n) => !catalog.some((p) => sameInsurer(n, p.insurer))) : [],
+    ...result,
+  };
 }
 
 /** Only the answers the match reads, each type-checked. */

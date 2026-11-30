@@ -9,6 +9,7 @@ import { parseDocSend, parseDocSession, parsePolicyPdf } from "./docParse.js";
 import { parseHowto, parsePageAsk, parseProfileAsk, parseTeamAsk } from "./accountParse.js";
 import { parseLifeAsk } from "./lifeParse.js";
 import { parseAddCustomer, parseConvert, parseEditAsk, parseFile, parsePolicyFix, parseUnshare } from "./editParse.js";
+import { parseExtra } from "./extras.js";
 
 export type Intent =
   | "link" | "unlink" | "cancel" | "help" | "renewals" | "remind" | "share" | "ask" | "unknown"
@@ -23,6 +24,8 @@ export type Intent =
   | "edit" | "convert" | "addcustomer" | "file"
   // Stage 2b: policies (fix a saved detail or client detail; stop sharing a report)
   | "policyfix" | "unshare"
+  // 2026-11-30 gap list (extras.ts): LIC, riders, birthdays, family, weakest, change type, retry
+  | "extra"
   // Stage 2c: claims (open, details, stage, insurer query, extend)
   | "claimedit"
   // Stage 2d: life records (premium paid, loan, insurer figures, status)
@@ -80,6 +83,9 @@ export function ruleIntent(textRaw: string): Intent | null {
   if (parseClaimAsk(t)) return "claimedit";
   // A life record states a figure ("Ramesh's surrender value is 1.2 lakh"); asking for one stays a lookup.
   if (parseLifeAsk(t)) return "liferecord";
+  // The 2026-11-30 additions (LIC sheets and plans, riders, birthdays, family, weakest policies,
+  // change type, retry). Before the Hindi and book rules, which read "LIC" as a life policy.
+  if (parseExtra(t)) return "extra";
   const hindi = hindiIntent(t);
   if (hindi) return hindi;
   if (/^(more|all commands|everything|full menu|help all|all features|what else)[.!?]*$/.test(t)) return "more";

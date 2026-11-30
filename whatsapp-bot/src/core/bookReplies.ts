@@ -62,7 +62,7 @@ export function queueReply(l: Links, q: QueueData): string {
   if (q.failed.length) {
     out.push(`⚠️ ${plural(q.failed.length, "check", "checks")} could not finish:`);
     q.failed.slice(0, 10).forEach((r, i) => out.push(`${i + 1}) ${b(r.name || "Unnamed")}${r.error ? ` · ${failureReasonFix(r.error).reason}` : ""}`));
-    out.push("Send the PDF again to retry, or fix it in My Queue:");
+    out.push("To try one again: find the name, then reply RETRY. Or send the PDF again, or fix it in My Queue:");
   }
   if (q.processing.length) {
     if (out.length) out.push("");
@@ -78,7 +78,7 @@ export function statusReply(l: Links, q: string, rows: { clientId: string; statu
   return rows.slice(0, 5).map((r) => {
     const who = `${b(r.policyholderName || q)}${plan(r.insurer, r.policyName) ? ` · ${plan(r.insurer, r.policyName)}` : ""}`;
     if (r.status === "done") return `✅ ${who}: ready.\n${l.origin}/agent/policies/${r.clientId}`;
-    if (r.status === "error") return `⚠️ ${who}: could not finish${r.errorMessage ? ` (${failureReasonFix(r.errorMessage).reason})` : ""}. Send the PDF again to retry.`;
+    if (r.status === "error") return `⚠️ ${who}: could not finish${r.errorMessage ? ` (${failureReasonFix(r.errorMessage).reason})` : ""}. Find it (find ${String(r.policyholderName || q).split(/\s+/)[0]}), then reply RETRY, or send the PDF again.`;
     return `⏳ ${who}: still being checked. It usually takes a minute or two.`;
   }).join("\n\n");
 }

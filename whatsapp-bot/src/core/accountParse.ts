@@ -118,6 +118,10 @@ const HELP: [RegExp, string, string][] = [
   [/\bcalculator\b|\bhow much cover\b/i, "cover-calculator", "Cover calculator"],
   [/\bsurrender\b/i, "surrender-value", "Surrender value"],
   [/\brider/i, "riders", "Riders"],
+  // 2026-11-30: the help pages behind the new chat commands.
+  [/\bretry\b|\bfailed\b|\bneeds attention\b|\btry again\b/i, "needs-attention", "Needs Attention"],
+  [/\b(?:change|wrong)\b.*\btype\b|\btype\b.*\bpolicy\b/i, "policies", "Policies"],
+  [/\bbirthdays?\b|\bfamil(?:y|ies)\b/i, "customers", "Customers"],
   [/\b(?:my page|website)\b/i, "my-website", "My website"],
   [/\bteam\b/i, "team", "Team"],
   [/\bwhatsapp\b/i, "whatsapp-assistant", "WhatsApp assistant"],

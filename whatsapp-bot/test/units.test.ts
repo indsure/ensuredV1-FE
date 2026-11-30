@@ -7,7 +7,7 @@ import { guessType, devanagariShare, looksLikePdf, looksLikePolicy, inspectPdf }
 import { parseCaption, ruleIntent, namedPerson, linkCode } from "../src/core/intents.js";
 import { redact } from "../src/log.js";
 import { captionIsFileName } from "../src/core/bot.js";
-import { waMeLink, inr } from "../src/core/templates.js";
+import { waMeLink, inr, T } from "../src/core/templates.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -23,6 +23,8 @@ test("the bot's copy of the backend's edit rules is identical (no runtime import
   const a = fs.readFileSync(path.resolve(here, "../src/shared/editRules.ts"), "utf8");
   const b = fs.readFileSync(path.resolve(here, "../../backend/server/whatsapp/editRules.ts"), "utf8");
   assert.equal(a, b, "editRules.ts drifted: run npm run sync");
+  const lic = fs.readFileSync(path.resolve(here, "../src/shared/licPlans.ts"), "utf8");
+  assert.equal(lic, fs.readFileSync(path.resolve(here, "../../shared/licPlans.ts"), "utf8"), "licPlans.ts drifted: run npm run sync");
   const bot = fs.readFileSync(path.resolve(here, "../src/core/bot.ts"), "utf8");
   assert.ok(!bot.includes("backend/server/whatsapp/edits"), "the bot must not import backend edits.ts");
 });
@@ -49,10 +51,10 @@ test("type guess: a travel policy that ties with health on medical words is trav
 
 test("looks like a policy: a schedule does, a GST certificate and an LIC premium-due list do not", () => {
   const schedule = "Cattle and livestock insurance product policy schedule. Policy No OG-27. Period of insurance from 26-Oct-26. " +
-    "Insured name Sushil Kumar. Sum insured 1,00,000. Premium 4,200. Bajaj General Insurance Limited. Exclusions apply.";
+    "Insured name Ravi Mehta. Sum insured 1,00,000. Premium 4,200. Bajaj General Insurance Limited. Exclusions apply.";
   assert.equal(looksLikePolicy(schedule), true);
   assert.equal(looksLikePolicy("Form GST REG-06 Registration Certificate. Legal name of business. Trade name. Address of principal place of business."), false);
-  assert.equal(looksLikePolicy("Premium due list. SrNo PolicyNo Name Due Date Plan/Term Mode Premium Agency 1 952299605 Milin 29-12-2025 SGL 1,75,000"), false);
+  assert.equal(looksLikePolicy("Premium due list. SrNo PolicyNo Name Due Date Plan/Term Mode Premium Agency 1 912345678 Asha 29-12-2025 SGL 1,75,000"), false);
 });
 
 test("Hindi share", () => {
@@ -154,6 +156,8 @@ test("failure reason: 'not a readable health policy' says so, not 'the scan is u
   const { failureReasonFix } = await import("../src/core/templates.js");
   const r = failureReasonFix("Document does not appear to be a readable health insurance policy.");
   assert.equal(r.reason, "it doesn't look like a health policy, or too little of it could be read");
-  assert.match(r.fix, /Change policy type.*original PDF.*No policy check was used/);
+  assert.match(r.fix, /original PDF.*No policy check was used/);
+  assert.match(T.retryHint("Document does not appear to be a readable health insurance policy."), /this is a motor policy/);
+  assert.match(T.retryHint("timeout"), /Reply RETRY/);
   assert.equal(failureReasonFix("scanned image, no text").reason, "the scan is too unclear to read");
 });
