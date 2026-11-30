@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useAgent } from "@/context/AgentContext";
 import { CustomerActions, CustomerClaims, MergeCustomer } from "@/components/agent/CustomerExtras";
+import FamilyCard from "@/components/agent/FamilyCard";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { BackLink } from "@/components/agent/BackLink";
 import { Button } from "@/components/ui/button";
@@ -101,6 +102,12 @@ export default function CustomerDetail() {
   useEffect(() => { void load(); }, [load]);
 
   const stats = useMemo(() => buildPortfolioStats(policies), [policies]);
+
+  /** Nominees named on this customer's own policies: a family suggestion signal. */
+  const nominees = useMemo(
+    () => policies.map((p) => p.extracted_data?.nominee_name).filter((n): n is string => typeof n === "string" && n.trim() !== ""),
+    [policies]
+  );
 
   /** Actual health cover (the calculator's recommendation is health-only). */
   const healthCover = useMemo(
@@ -232,6 +239,12 @@ export default function CustomerDetail() {
                   <p className="mt-2 text-sm text-slate-500">
                     {[customer.phone, customer.email, customer.city, customer.dob && t("book.born", { date: format(new Date(`${customer.dob.slice(0, 10)}T00:00:00`), "d MMM yyyy", dl) })].filter(Boolean).join(" · ") || t("customer_detail.no_contact")}
                   </p>
+                  {!customer.dob && (
+                    // No re-reading of old policies (founder, 2026-11-30), so old customers get a birthday by hand.
+                    <button type="button" className="mt-1 min-h-11 text-sm font-semibold text-[#0f766e] hover:underline" onClick={() => setEditOpen(true)}>
+                      {t("customer_detail.add_birthday")}
+                    </button>
+                  )}
                   {customer.notes && <p className="mt-2 text-sm text-slate-400 italic">{customer.notes}</p>}
                 </div>
                 <div className="flex gap-2 shrink-0">
@@ -273,6 +286,8 @@ export default function CustomerDetail() {
           </Card>
 
           <MergeCustomer customer={customer} onMerged={() => void load()} />
+
+          <FamilyCard customer={customer} nominees={nominees} onChanged={() => void load()} />
 
           {/* AGGREGATE STATS */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

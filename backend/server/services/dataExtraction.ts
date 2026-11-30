@@ -6,6 +6,7 @@
  */
 
 import { AIService } from "./aiService";
+import { holderFromDataEntry, type HolderDetails } from "../../../shared/holderDetails";
 import { AI_CONFIG } from "../config/ai_config";
 import type { GeminiCallMeta } from "./geminiUsage";
 import {
@@ -21,6 +22,9 @@ import { checkFieldSources, coerceLegacy, coerceStrict, fillNextPremiumDate } fr
 export interface ExtractionResult {
   status: "completed" | "failed";
   data?: Record<string, any>;
+  /** Life/term only: the customer's DOB / mobile / email, read but never put in `data`.
+   *  Only the advisor data-entry and analyze routes store it (clients.holder_details). */
+  holder?: HolderDetails | null;
   error?: string;
 }
 
@@ -103,5 +107,15 @@ export async function extractStructuredData(
 
   if (opts?.fromScan) data.read_from_scan = true;
 
-  return { status: "completed", data };
+  // Never stored in `data`: the four keys are not in `fields`, so the loop above dropped them.
+  let holder: HolderDetails | null = null;
+  if (type === "life" || type === "term") {
+    try {
+      holder = holderFromDataEntry(parsed, policyText, data);
+    } catch (err: any) {
+      console.warn("[holder] read failed, continuing without it:", err?.message);
+    }
+  }
+
+  return { status: "completed", data, holder };
 }

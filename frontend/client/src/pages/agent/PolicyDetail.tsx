@@ -4,6 +4,7 @@ import { Copy, ExternalLink, FileText, RefreshCw, Trash2 } from "lucide-react";
 
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { BackLink } from "@/components/agent/BackLink";
+import type { HolderDetails } from "@shared/holderDetails";
 import CustomerTagCard from "@/components/agent/CustomerTagCard";
 import HealthFactsForm from "@/components/agent/HealthFactsForm";
 import PolicyBookActions from "@/components/agent/PolicyBookActions";
@@ -169,6 +170,8 @@ export default function PolicyDetail() {
   const [extractedData, setExtractedData] = useState<Record<string, any> | null>(null);
   const [readFromScan, setReadFromScan] = useState(false);
   const [customerId, setCustomerId] = useState<string | null>(null);
+  /** DOB / mobile / email read from the document (migration 044). Best effort: absent before it. */
+  const [holderRead, setHolderRead] = useState<HolderDetails | null>(null);
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [shareEnabled, setShareEnabled] = useState(false);
   const [hasFile, setHasFile] = useState(true);
@@ -272,6 +275,9 @@ export default function PolicyDetail() {
       setInsuranceType((clientData as any).insurance_type || "health");
       setExtractedData((clientData as any).extracted_data ?? null);
       setCustomerId((clientData as any).customer_id ?? null);
+      // Separate, so a database without the column still loads the page.
+      void supabase.from("clients").select("holder_details").eq("id", id).maybeSingle()
+        .then(({ data, error }) => setHolderRead(error ? null : ((data as any)?.holder_details ?? null)));
       setReportData(
         clientData.report_data && validateForensicAuditReport(clientData.report_data)
           ? clientData.report_data
@@ -815,6 +821,7 @@ export default function PolicyDetail() {
                 clientId={policy.id}
                 customerId={customerId}
                 hint={{ name: policy.client_name, phone: clientMeta.phone, email: clientMeta.email }}
+                read={holderRead}
                 onChanged={() => void loadDetail()}
               />
               )}

@@ -1,4 +1,5 @@
 import fs from "fs";
+import { currentPeriodStart, takeHolderFromHealthIdentity, type HolderDetails } from "../../../shared/holderDetails";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { MASTER_AUDIT_PROMPT, PROMPT_VERSION } from "../promptTemplate";
 import { AIService } from "./aiService";
@@ -178,6 +179,10 @@ export function todayISO(): string {
 export interface AnalysisResult {
   status: "completed" | "failed";
   result?: any;
+  /** The customer's DOB / mobile / email and members' DOBs, taken OUT of `result` so the
+   *  stored report (clients.report_data, analysis_jobs.result, individual_policies.report_data)
+   *  never holds them. Only advisor routes store this, in clients.holder_details. */
+  holder?: HolderDetails | null;
   error?: string;
   metadata?: any;
   duration?: {
@@ -843,6 +848,22 @@ export async function runAnalysisPipeline(
       return { status: "failed", error: `AI response validation failed: ${validation.reason}` };
     }
 
+    // Customer details out of the report, before anything else touches `parsed`. Base policy
+    // text only: a companion document can carry someone else's number.
+    let holder: HolderDetails | null = null;
+    try {
+      holder = takeHolderFromHealthIdentity(
+        parsed?.identity,
+        policyText,
+        currentPeriodStart(parsed?.policy_timeline?.policy_expiry_date, parsed?.policy_timeline?.policy_tenure_years),
+      );
+    } catch (err: any) {
+      console.warn("[holder] read failed, continuing without it:", err?.message);
+      for (const k of ["members", "proposer_name", "proposer_dob", "proposer_mobile", "proposer_email"]) {
+        if (parsed?.identity) delete parsed.identity[k];
+      }
+    }
+
     // Cover first: enforceRequiredCover divides audit_score.nec by the RCT, so the
     // nec it reads has to be the reconciled single-event figure, not the model's.
     // HEALTH ONLY. "Single-event cover" is a health concept. The guard at the top
@@ -928,6 +949,7 @@ export async function runAnalysisPipeline(
       result: {
         ...parsed,
       },
+      holder,
       metadata: {
         ...metadata,
         // Resolve the plan name ONCE, here, where the document text is still in

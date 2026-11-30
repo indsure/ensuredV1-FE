@@ -15,6 +15,7 @@ import { getNextPremiumDate } from "@/lib/insuranceTypes";
 import { inForce, toMoney, type BusinessRow } from "@/lib/business";
 import { deriveCoverView } from "@shared/policy";
 import type { ForensicAuditReport } from "@shared/policy";
+import { nameTokens, phoneKey, sameName } from "@shared/personNames";
 
 export type Customer = {
   id: string;
@@ -26,6 +27,9 @@ export type Customer = {
   city: string | null;
   notes: string | null;
   created_at: string;
+  /** Migration 044. Absent on a database without it. */
+  family_id?: string | null;
+  relation?: string | null;
 };
 
 export type CustomerDraft = {
@@ -125,12 +129,27 @@ export async function deleteCustomer(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * The advisor's own choice, tagging or untagging. `customer_locked` tells the server never to
+ * re-file this policy on its own, not even when the document is read again.
+ */
 export async function tagPolicyToCustomer(clientId: string, customerId: string | null): Promise<void> {
   assertCrmWritable();
-  const { error } = await supabase
+  let { error } = await supabase
     .from("clients")
-    .update({ customer_id: customerId })
+    .update({ customer_id: customerId, customer_locked: true })
     .eq("id", clientId);
+  // Before migration 044 the column does not exist; the tag itself must still work.
+  if (error && /customer_locked/.test(error.message)) {
+    ({ error } = await supabase.from("clients").update({ customer_id: customerId }).eq("id", clientId));
+  }
+  if (error) throw new Error(error.message);
+}
+
+/** Fill only the given fields (updateCustomer rewrites every field). */
+export async function patchCustomer(id: string, patch: Partial<Pick<Customer, "phone" | "email" | "dob" | "family_id" | "relation">>): Promise<void> {
+  assertCrmWritable();
+  const { error } = await supabase.from("customers").update(patch).eq("id", id);
   if (error) throw new Error(error.message);
 }
 
@@ -151,21 +170,8 @@ function cleanDraft(draft: CustomerDraft) {
 
 /* ── Fuzzy auto-suggest ────────────────────────────────────────────────── */
 
-const HONORIFICS = new Set(["mr", "mrs", "ms", "miss", "shri", "smt", "dr", "kumari", "master"]);
-
-function nameTokens(s: string | null | undefined): string[] {
-  return (s ?? "")
-    .toLowerCase()
-    .replace(/[^a-z\s]/g, " ")
-    .split(/\s+/)
-    .filter((t) => t.length > 1 && !HONORIFICS.has(t));
-}
-
-/** Last 10 digits — normalizes +91 / 0-prefixed Indian numbers. */
-function phoneKey(s: string | null | undefined): string {
-  const d = (s ?? "").replace(/\D/g, "");
-  return d.length >= 10 ? d.slice(-10) : d;
-}
+// nameTokens / phoneKey / sameName live in shared/personNames.ts, so the server's
+// auto-filing and these suggestions read names the same way.
 
 export type CustomerSuggestion = { customer: Customer; score: number; reason: string };
 
@@ -176,9 +182,10 @@ export type CustomerSuggestion = { customer: Customer; score: number; reason: st
  */
 export function suggestCustomers(
   customers: Customer[],
-  hint: { name?: string | null; phone?: string | null; email?: string | null },
+  hint: { name?: string | null; phone?: string | null; email?: string | null; dob?: string | null },
   limit = 5
 ): CustomerSuggestion[] {
+  const hintDob = (hint.dob ?? "").slice(0, 10);
   const hintTokens = nameTokens(hint.name);
   const hintPhone = phoneKey(hint.phone);
   const hintEmail = (hint.email ?? "").trim().toLowerCase();
@@ -188,7 +195,10 @@ export function suggestCustomers(
     let score = 0;
     let reason = "";
 
-    if (hintPhone.length === 10 && phoneKey(c.phone) === hintPhone) {
+    if (hintDob && (c.dob ?? "").slice(0, 10) === hintDob && sameName(c.name, hint.name)) {
+      score = 110;
+      reason = "Same name and birthday";
+    } else if (hintPhone.length === 10 && phoneKey(c.phone) === hintPhone) {
       score = 100;
       reason = "Same phone number";
     } else if (hintEmail && (c.email ?? "").trim().toLowerCase() === hintEmail) {

@@ -1,3 +1,5 @@
+import { HOLDER_CONTACT_RULE } from "../../shared/holderDetails";
+
 /**
  * MASTER HEALTH AUDIT PROMPT
  *
@@ -71,8 +73,12 @@
  *
  * Because scores from 1.2.0 are NOT directly comparable with 1.1.0, every job
  * row stamps prompt_version — split any quality comparison on that column.
+ *
+ * 1.7.0 (2026-11-30): identity also reads members' DOB + relation and the proposer's DOB,
+ * mobile and email. Scoring is unchanged. The pipeline moves these into clients.holder_details
+ * and deletes them from the report before it is stored or shared.
  */
-export const PROMPT_VERSION = "1.6.0";
+export const PROMPT_VERSION = "1.7.0";
 
 export const MASTER_AUDIT_PROMPT = `
 🔐 SYSTEM PROMPT — IndSure Forensic Policy Intelligence Engine
@@ -613,6 +619,11 @@ If Repository Match Found is true:
 
 {{COMPANION_RULES}}
 
+### CUSTOMER DETAILS (MANDATORY)
+
+"identity.members": one entry per insured person, with their date of birth and relation to the proposer as printed.
+"identity.proposer_name", "identity.proposer_dob", "identity.proposer_mobile", "identity.proposer_email": ${HOLDER_CONTACT_RULE}
+
 ### FINAL JSON OUTPUT
 
 Output this exact structure:
@@ -620,6 +631,11 @@ Output this exact structure:
 {
   "identity": {
     "insured_names": ["string"],
+    "members": [{ "name": "string", "dob": "YYYY-MM-DD | null", "relation": "self | spouse | son | daughter | father | mother | other | null" }],
+    "proposer_name": "string | null",
+    "proposer_dob": "YYYY-MM-DD | null",
+    "proposer_mobile": "string | null",
+    "proposer_email": "string | null",
     "ages": ["number | string"],
     "genders": ["string"],
     "city": "string | null",

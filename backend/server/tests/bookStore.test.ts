@@ -108,6 +108,7 @@ test("merge: moves every table it finds, checks none is left, deletes last", asy
   const mk = (left: number) => db([
     [/FROM customers WHERE id = ANY/, () => [{ id: P }, { id: Q }]],
     [/pg_constraint/, () => cols],
+    [/to_regclass/, () => [{ ok: false }]],
     [/^UPDATE public\./, () => ({ rows: [], rowCount: 2 })],
     [/^SELECT count/, () => [{ n: left }]],
     [/^UPDATE customers k/, () => ({ rows: [], rowCount: 1 })],
@@ -121,6 +122,26 @@ test("merge: moves every table it finds, checks none is left, deletes last", asy
   const bad = mk(1);
   await assert.rejects(mergeCustomers(tx(bad), A, P, Q));
   assert.ok(!bad.calls.some((c) => c.sql.startsWith("DELETE")));
+});
+
+test("merge: 'Not family' choices of the dropped customer are removed, never moved", async () => {
+  const cols = [{ tbl: "clients", col: "customer_id" }, { tbl: "family_dismissals", col: "customer_a" }, { tbl: "family_dismissals", col: "customer_b" }];
+  const d = db([
+    [/FROM customers WHERE id = ANY/, () => [{ id: P }, { id: Q }]],
+    [/pg_constraint/, () => cols],
+    [/^UPDATE public\./, () => ({ rows: [], rowCount: 1 })],
+    [/^SELECT count/, () => [{ n: 0 }]],
+    [/to_regclass/, () => [{ ok: true }]],
+    [/^DELETE FROM family_dismissals/, () => ({ rows: [], rowCount: 1 })],
+    [/^UPDATE customers k SET family_id/, () => ({ rows: [], rowCount: 1 })],
+    [/^UPDATE customers k/, () => ({ rows: [], rowCount: 1 })],
+    [/^DELETE FROM customers/, () => ({ rows: [], rowCount: 1 })],
+  ]);
+  const r = await mergeCustomers(tx(d), A, P, Q);
+  assert.deepEqual(r.body.moved, { clients: 1 });
+  assert.ok(!d.calls.some((c) => /^UPDATE public\.family_dismissals/.test(c.sql)));
+  const del = d.calls.find((c) => c.sql.startsWith("DELETE FROM family_dismissals"))!;
+  assert.deepEqual(del.params, [A, Q]);
 });
 
 test("carry: needs a converted lead; a file that cannot move undoes the rest", async () => {

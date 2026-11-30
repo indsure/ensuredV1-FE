@@ -263,15 +263,33 @@ export async function mergeCustomers(runTx: RunTx, agentId: string, keepId: stri
           WHERE c.table_schema = 'public' AND c.column_name = 'customer_id' AND c.data_type = 'uuid'`,
         []
       );
+      // family_dismissals is handled below, not moved (see there).
+      const refs = cols.rows.filter((r: { tbl: string }) => r.tbl !== "family_dismissals");
       const moved: Record<string, number> = {};
-      for (const { tbl, col } of cols.rows) {
+      for (const { tbl, col } of refs) {
         if (!IDENT.test(tbl) || !IDENT.test(col)) throw new Error(`unexpected name ${tbl}.${col}`);
         const u = await tx.query(`UPDATE public.${tbl} SET ${col} = $1 WHERE ${col} = $2`, [keepId, dropId]);
         if (u.rowCount) moved[tbl] = u.rowCount;
       }
-      for (const { tbl, col } of cols.rows) {
+      for (const { tbl, col } of refs) {
         const left = await tx.query(`SELECT count(*)::int AS n FROM public.${tbl} WHERE ${col} = $1`, [dropId]);
         if (left.rows[0]?.n) throw new Error(`rows left on ${tbl}`);
+      }
+      // Families (migration 044). "Not family" choices for the dropped customer are removed, not
+      // moved: moving them could break the (customer_a < customer_b) rule or duplicate a pair.
+      // The kept customer joins the dropped one's family only when it has none of its own.
+      const fam = await tx.query("SELECT to_regclass('public.family_dismissals') IS NOT NULL AS ok");
+      if (fam.rows[0]?.ok) {
+        await tx.query(
+          "DELETE FROM family_dismissals WHERE agent_id = $1 AND (customer_a = $2 OR customer_b = $2)",
+          [agentId, dropId]
+        );
+        await tx.query(
+          `UPDATE customers k SET family_id = d.family_id
+             FROM customers d WHERE k.id = $1 AND d.id = $2 AND k.agent_id = $3 AND d.agent_id = $3
+              AND k.family_id IS NULL AND d.family_id IS NOT NULL`,
+          [keepId, dropId, agentId]
+        );
       }
       await tx.query(
         `UPDATE customers k SET phone = COALESCE(k.phone, d.phone), email = COALESCE(k.email, d.email),

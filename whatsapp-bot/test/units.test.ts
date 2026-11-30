@@ -90,6 +90,11 @@ test("logs mask phone numbers", () => {
   assert.equal(redact("from 919812345678 and 9812345678"), "from …5678 and …5678");
 });
 
+test("logs mask emails and birthdays", () => {
+  assert.equal(redact("mail ramesh.k@example.com"), "mail [email]@example.com");
+  assert.equal(redact("born 1990-03-05 or 05/03/1990"), "born [date] or [date]");
+});
+
 test("wa.me and rupee formatting", () => {
   assert.equal(waMeLink("98123 45678", "hi"), "https://wa.me/919812345678?text=hi");
   assert.equal(waMeLink(null, "hi"), "https://wa.me/?text=hi");
