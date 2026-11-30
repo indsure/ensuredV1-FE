@@ -61,8 +61,9 @@ export const T = {
     `This is taking longer than usual. I'll message you when it's ready. You can also check it in the portal: ${url}`,
   notPdf: () => "I can only read PDF files. Could you send me the insurer's original PDF?",
   tooLarge: () => "This file is over 25MB, which is too big to read. The insurer's original PDF is usually much smaller.",
+  filedAsOther: () => "I couldn't tell what kind of policy this is, so I'm saving it under Other. You can change the type in the portal.",
   nonHealth: (type: PolicyType, customer: string | null) =>
-    `Saved ${TYPE_LABEL[type]} policy${customer ? ` for ${customer}` : ""} to your book. Scores are for health policies only right now, so this one has its key details filled in, no score. This used data entry, not a policy check.`,
+    `Saved ${type === "other" ? "this policy under Other" : `${TYPE_LABEL[type]} policy`}${customer ? ` for ${customer}` : ""} to your book. Scores are for health policies only right now, so this one has its key details filled in, no score. This used data entry, not a policy check.`,
   couldNotRead: (reason: string, fix: string) =>
     `I couldn't read this policy: ${reason}. ${fix}. It's waiting in Needs Attention in the portal.`,
   outOfChecks: (url: string) => `You've used all your policy checks for now. Message the IndSure team to get more: ${url}`,

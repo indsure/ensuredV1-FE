@@ -100,9 +100,31 @@ test("password-protected and Hindi PDFs are refused before any check", async () 
   assert.equal(engine.analyzeCalls.length, 0);
 });
 
-test("unknown type: numbered pick, then the check runs as the picked type", async () => {
+test("unknown type with readable text: filed under Other, no question", async () => {
   const { bot, transport, engine } = makeBot();
   await bot.handle(pdf(transport, "UNKNOWN"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 1);
+  assert.equal(engine.analyzeCalls[0].type, "other");
+  const all = transport.texts().join("\n");
+  assert.doesNotMatch(all, /What kind of policy is this\?/);
+  assert.match(all, /couldn't tell what kind of policy this is, so I'm saving it under Other/);
+});
+
+test("unknown type while a top-up question is open: filed under Other, the question stays", async () => {
+  const { bot, transport, engine } = makeBot();
+  await bot.handle(pdf(transport, "HEALTH base"));
+  assert.equal(engine.conv?.state, "AWAITING_TOPUP");
+  await bot.handle(pdf(transport, "UNKNOWN other"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 1);
+  assert.equal(engine.analyzeCalls[0].type, "other");
+  assert.equal(engine.conv?.state, "AWAITING_TOPUP");
+});
+
+test("unknown type on a scan (no text): still asks, then runs as the picked type", async () => {
+  const { bot, transport, engine } = makeBot();
+  await bot.handle(pdf(transport, "UNKNOWN SCAN"));
   assert.match(transport.last(), /What kind of policy is this\?/);
   await bot.handle(text("5"));
   await settle(bot);

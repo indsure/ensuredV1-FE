@@ -520,17 +520,24 @@ export class Bot {
 
     const isHealth = insp.guess === "health" || !!insp.topUp;
     const existing = await this.d.engine.jobByHash(agentId, sha);
+    // A readable policy that fits none of the keyword families is filed under Other, with
+    // no question (founder, 2026-11-30). Only a scan, where nothing could be read, still asks:
+    // a scanned health policy filed as Other would lose its score.
+    const unsure = !insp.guess && !isHealth;
+    const scanned = insp.text.replace(/\s/g, "").length < MIN_TEXT;
+    const type: PolicyType | null = insp.guess ?? (unsure && !scanned ? "other" : null);
+    const lead = insp.guess ? null : T.filedAsOther();
 
     if (holding) {
       // Another health PDF: maybe the super top-up, maybe another customer. Ask, never guess.
       if (isHealth) return this.addHeld(agentId, to, conv, holding, this.heldItem(file, insp, existing));
-      // A motor or life policy has nothing to pair with: it runs, and the question stays.
-      if (insp.guess) {
+      // A motor, life or Other policy has nothing to pair with: it runs, and the question stays.
+      if (type) {
         if (existing) {
           await fs.rm(file.path, { force: true }).catch(() => {});
           return this.say(to, agentId, T.alreadyChecked(file.name.replace(/\.pdf$/i, ""), portalPolicyUrl(this.d.links, existing)), "duplicate");
         }
-        return this.enqueue(agentId, to, file, insp.guess);
+        return this.enqueue(agentId, to, file, type, null, lead);
       }
       await fs.rm(file.path, { force: true }).catch(() => {});
       return this.say(to, agentId, T.answerFirst(holding[0].label), "answer_first");
@@ -549,14 +556,14 @@ export class Bot {
       return this.addHeld(agentId, to, conv, [], item);
     }
     if (existing) {
-      await this.setState(agentId, to, "AWAITING_DUP_CONFIRM", conv.currentClientId, { file, type: insp.guess, existing });
+      await this.setState(agentId, to, "AWAITING_DUP_CONFIRM", conv.currentClientId, { file, type, existing });
       return this.say(to, agentId, T.duplicate(portalPolicyUrl(this.d.links, existing)), "duplicate");
     }
-    if (!insp.guess) {
+    if (!type) {
       await this.setState(agentId, to, "AWAITING_TYPE", conv.currentClientId, { file, item: this.heldItem(file, insp, null) });
       return this.say(to, agentId, T.pickType(), "pick_type");
     }
-    await this.enqueue(agentId, to, file, insp.guess);
+    await this.enqueue(agentId, to, file, type, null, lead);
   }
 
   /* ══ Base policy + super top-up (one check for both) ══════════════════ */
