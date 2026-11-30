@@ -357,7 +357,8 @@ flowchart LR
 ## C6. Beta shares production (decision: keep for now)
 
 Beta testers use the same backend and database as customers. They see different frontend
-features (Vercel preview builds), but every backend release reaches both at once.
+features (a separate Vercel preview deploy, see C8), but every backend release reaches both at
+once.
 
 | Pros | Cons |
 |---|---|
@@ -377,11 +378,70 @@ and workflows stay the same; only another env file is added.
 | What | Where | Who can read it |
 |---|---|---|
 | Server settings (DB URL, Gemini key, salts) | `/etc/indsure/backend.env` and `bot.env` on EC2, mode 600 | root on EC2 |
-| Deploy credentials (SSH key, `VERCEL_TOKEN`, `PROD_DB_URL` for migrations) | GitHub → Settings → Environments → `production` | Workflows only, after approval |
-| Frontend settings (`VITE_*`) | Vercel dashboard | Vercel project members |
+| Deploy credentials (SSH key, `PROD_DB_URL` for migrations, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`) | GitHub → Settings → Environments → `production` | Workflows only, after approval |
+| Frontend settings (`VITE_*`) | Vercel dashboard, fetched at build time by `vercel pull` | Vercel project members |
 | Registry read token for EC2 | `docker login ghcr.io` on EC2 once | root on EC2 |
 
 Never in the image, never in the repo. `.dockerignore` excludes every `.env*` file.
+
+## C8. Frontend on Vercel Hobby, without auto-deploy
+
+**Decision:** stay on the free Hobby plan, switch off Vercel's Git auto-deploy for every branch,
+and deploy only through the Vercel CLI from GitHub Actions.
+
+**How Vercel deploys today.** Nothing in the code triggers it. The Vercel project is connected to
+the GitHub repo in the Vercel dashboard. GitHub notifies Vercel of every push. A push to `main`
+becomes a production deploy, and any other branch becomes a preview. `frontend/vercel.json` only
+says how to build (command, output folder, redirects), not when.
+
+**Why change it.** Hobby cannot build from Git when the repo is **private** and owned by an
+organisation (`indsure`). The repo had to be made public for beta to build again. The CLI does not
+have this limit: it uploads the site directly, so the repo can be private on any plan. It also
+puts the frontend under the same release and approval process as the backend.
+
+```mermaid
+flowchart LR
+  rel[GitHub Release v1.5.0] --> a1["release.yml<br/>vercel pull / build / deploy --prod"]
+  a1 -->|upload built site| prod[Vercel production<br/>indsure.in]
+  beta[Push to the beta branch<br/>or Run workflow] --> a2["beta.yml<br/>vercel build / deploy"]
+  a2 -->|upload built site| prev[Vercel preview]
+  prev -->|alias| bdom[beta domain]
+  push[Any git push] -. no longer deploys .-> prod
+```
+
+What each command does:
+
+| Command | What it does |
+|---|---|
+| `vercel pull --yes --environment=production` | Downloads the project settings and the `VITE_*` values from Vercel |
+| `vercel build --prod` | Builds the site on the GitHub runner into `.vercel/output` |
+| `vercel deploy --prebuilt --prod` | Uploads only the built site and makes it live |
+
+Settings that stay in the Vercel dashboard and must not change:
+
+- **Root Directory = `frontend`.** The CLI reads it from the project.
+- **"Include files outside the root directory in the Build Step" = on.** The frontend build imports
+  `shared/`, `whatsapp-bot/src` and `backend/server/whatsapp` (`vite.config.ts`). The CLI must be
+  run from the **repo root** for the same reason.
+
+**Manual deploy from a laptop** (fallback if GitHub Actions is down):
+
+```bash
+git checkout v1.5.0                            # never deploy uncommitted work
+vercel pull --yes --environment=production
+vercel build --prod
+vercel deploy --prebuilt --prod
+```
+
+Avoid plain `vercel deploy --prod`: it uploads the working folder as it is, including uncommitted
+changes and local files.
+
+**Rollback:** in the Vercel dashboard, open an earlier production deploy and choose **Promote**
+(or run `vercel rollback`). No rebuild is needed.
+
+**Hobby caveat.** Vercel's Hobby terms are for personal, non-commercial use, and IndSure is
+commercial. Vercel can pause such projects. Moving to Pro later needs no change to this setup:
+the same workflows keep working.
 
 ---
 
@@ -401,11 +461,13 @@ Reference for whoever implements this. Facts below were checked against the code
 | `compose.dev.yaml` | Local-only overrides: source mounts, watch mode |
 | `deploy/compose.prod.yaml` | Production overrides, copied to EC2 as `/opt/indsure/compose.yaml` |
 | `.github/workflows/ci.yml`, `build.yml`, `release.yml` | C3 |
+| `.github/workflows/beta.yml` | Beta frontend deploy via the Vercel CLI (C8) |
 | `checks/env-contract.mjs` | Fails if code reads an env var missing from `.env.example` |
 | `backend/server/loadEnv.ts` | Required-variable check when `APP_ENV=production` |
 | `.env.example` | Complete list, grouped required/optional, correct ports |
 | `scripts/dev-db/launch.mjs` | Start containers via compose, not `tsx` on the host |
-| `frontend/vercel.json` | Turn off automatic production deploys |
+| `frontend/vercel.json` | Turn off Git auto-deploy for every branch |
+| `.gitignore` | Add `.vercel/` (created by `vercel link` / `vercel pull`, holds project ids and pulled env values) |
 | `package.json` | `dev` becomes the safe local path; prod-DB dev renamed `dev:against-prod` |
 
 ## D2. Facts that shape the images
@@ -530,12 +592,22 @@ Local gotchas:
    Restrict the EC2 security group, or use AWS SSM Run Command instead of SSH to avoid opening
    port 22.
 6. Poll `https://api.indsure.in/api/health` until `commit` matches; fail otherwise
-7. Frontend: `vercel pull --yes --environment=production`, `vercel build --prod`,
-   `vercel deploy --prebuilt --prod`, with `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`
-   secrets, checked out at the release tag
+7. Frontend, checked out at the release tag, run from the repo root:
+   `npx vercel pull --yes --environment=production --token "$VERCEL_TOKEN"`,
+   `npx vercel build --prod --token ...`, `npx vercel deploy --prebuilt --prod --token ...`.
+   Job env: `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (from `.vercel/project.json` after a local
+   `vercel link`). Pin the CLI version (`npx vercel@<version>`).
 
-**`frontend/vercel.json`**: add `"git": { "deploymentEnabled": { "main": false } }` so pushes to
-`main` stop auto-deploying production. Preview deploys for other branches (beta) continue.
+**`beta.yml`**, on push to the beta branch (today `pr-6`) and on `workflow_dispatch`:
+- `npx vercel pull --yes --environment=preview`, `npx vercel build`, then
+  `url=$(npx vercel deploy --prebuilt)` and `npx vercel alias set "$url" <beta-domain>`
+- Set `VERCEL_ENV=preview` explicitly in the job env: `vite.config.ts` switches the corporate
+  portal on only when `VERCEL_ENV` is `preview`, and Git-triggered builds used to set it for us
+- No approval gate. Uses a `beta` GitHub Environment holding the same three Vercel secrets
+- The beta domain is the one currently attached to `pr-6` in the Vercel dashboard (check it there)
+
+**`frontend/vercel.json`**: add `"git": { "deploymentEnabled": false }`. Pushes to any branch stop
+deploying. Every deploy then comes from `release.yml`, `beta.yml` or a manual CLI run.
 
 The dev-db scripts keep their ban on `supabase push`, `link` and `--db-url`. Only `release.yml`
 holds the prod database URL.
@@ -557,9 +629,17 @@ holds the prod database URL.
 3. Run `npm run db:diff` and confirm prod matches the baseline. Then mark the baseline as applied
    in prod, once:
    `npx supabase migration repair --status applied 20261128000000 20261128000001 --db-url "$PROD_DB_URL"`
-4. Merge the files from D1. Let `build.yml` produce the first images.
-5. On EC2: install Docker and the compose plugin, `docker login ghcr.io` with a read-only token,
+4. **Vercel.** Locally, from the repo root: `vercel link` to the production project, copy the ids
+   from `.vercel/project.json` into the `production` and `beta` GitHub Environments, and create a
+   `VERCEL_TOKEN` (Vercel → Account Settings → Tokens). In the dashboard, confirm Root Directory is
+   `frontend`, the "include files outside the root directory" setting is on, and note the beta
+   domain. Remove the stale projects (`ensured-fe`, `ensured-v1-fe`, `ensured-v1-fe-ykha`,
+   `extraordinary-surprise`) if they still exist.
+5. Merge the files from D1. Let `build.yml` produce the first images. From this merge on, pushes
+   no longer deploy the frontend; production stays on its last deploy until the first release.
+6. On EC2: install Docker and the compose plugin, `docker login ghcr.io` with a read-only token,
    create `/etc/indsure/*.env`, place `/opt/indsure/compose.yaml`.
-6. Cut over during a quiet hour: `pm2 stop all`, `docker compose up -d`, check `/api/health`, test
+7. Cut over during a quiet hour: `pm2 stop all`, `docker compose up -d`, check `/api/health`, test
    a login and an upload, check the bot replies. Keep pm2 installed for a week as the fallback.
-7. Publish the first release (`v1.0.0`) to prove the pipeline end to end.
+8. Run `beta.yml` once by hand and check the beta domain shows the new deploy.
+9. Publish the first release (`v1.0.0`) to prove the pipeline end to end.
