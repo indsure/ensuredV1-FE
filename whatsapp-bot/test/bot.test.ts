@@ -102,24 +102,38 @@ test("password-protected and Hindi PDFs are refused before any check", async () 
 
 test("unknown type with readable text: filed under Other, no question", async () => {
   const { bot, transport, engine } = makeBot();
-  await bot.handle(pdf(transport, "UNKNOWN"));
+  await bot.handle(pdf(transport, "UNKNOWN cattle Policy No 12 insured premium period of insurance sum insured insurance company exclusions"));
   await settle(bot);
   assert.equal(engine.analyzeCalls.length, 1);
   assert.equal(engine.analyzeCalls[0].type, "other");
   const all = transport.texts().join("\n");
   assert.doesNotMatch(all, /What kind of policy is this\?/);
-  assert.match(all, /couldn't tell what kind of policy this is, so I'm saving it under Other/);
+  assert.match(all, /couldn't tell what kind of policy this is, so I'll read it as Other/);
+  assert.match(all, /Saved this policy under Other to your book/);
 });
 
 test("unknown type while a top-up question is open: filed under Other, the question stays", async () => {
   const { bot, transport, engine } = makeBot();
   await bot.handle(pdf(transport, "HEALTH base"));
   assert.equal(engine.conv?.state, "AWAITING_TOPUP");
-  await bot.handle(pdf(transport, "UNKNOWN other"));
+  await bot.handle(pdf(transport, "UNKNOWN other Policy No 12 insured premium period of insurance sum insured insurance company exclusions"));
   await settle(bot);
   assert.equal(engine.analyzeCalls.length, 1);
   assert.equal(engine.analyzeCalls[0].type, "other");
   assert.equal(engine.conv?.state, "AWAITING_TOPUP");
+});
+
+test("unknown type that doesn't look like a policy: asks, nothing runs, a picked type still runs", async () => {
+  const { bot, transport, engine } = makeBot();
+  await bot.handle(pdf(transport, "UNKNOWN GST registration certificate"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 0);
+  assert.match(transport.last(), /doesn't look like an insurance policy to me, so I haven't saved it and nothing was used/);
+  assert.match(transport.last(), /What kind of policy is this\? Reply with a number:\n1\) Health/);
+  assert.equal(engine.conv.state, "AWAITING_TYPE");
+  await bot.handle(text("10"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls[0].type, "other");
 });
 
 test("unknown type on a scan (no text): still asks, then runs as the picked type", async () => {

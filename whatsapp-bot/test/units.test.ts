@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { guessType, devanagariShare, looksLikePdf, inspectPdf } from "../src/core/pdfInspect.js";
+import { guessType, devanagariShare, looksLikePdf, looksLikePolicy, inspectPdf } from "../src/core/pdfInspect.js";
 import { parseCaption, ruleIntent, namedPerson, linkCode } from "../src/core/intents.js";
 import { redact } from "../src/log.js";
 import { captionIsFileName } from "../src/core/bot.js";
@@ -33,6 +33,26 @@ test("type guess: clear health and motor texts, ambiguous text asks", () => {
   assert.equal(guessType(health).guess, "health");
   assert.equal(guessType(motor).guess, "motor");
   assert.equal(guessType("Premium receipt. Thank you for your payment.").guess, null);
+});
+
+test("type guess: a travel policy that ties with health on medical words is travel; a health plan is not", () => {
+  const travel = "Travel insurance policy. Trip cancellation, flight delay, baggage loss, passport loss, overseas medical " +
+    "expenses, destination country. Hospitalisation, cashless at network hospital, ICU, pre-existing, day care, room rent.";
+  const r = guessType(travel);
+  assert.ok(r.scores.travel >= 6 && r.scores.health >= r.scores.travel - 1, JSON.stringify(r.scores));
+  assert.equal(r.guess, "travel");
+  // A health plan with a few travel words (global cover) stays health.
+  const health = "Health insurance policy. Hospitalisation, room rent, pre-existing, cashless, day care, co-pay, restoration, " +
+    "no claim bonus, ayush, domiciliary, sub-limit, ICU, network hospital. Overseas emergency cover, international travel.";
+  assert.equal(guessType(health).guess, "health");
+});
+
+test("looks like a policy: a schedule does, a GST certificate and an LIC premium-due list do not", () => {
+  const schedule = "Cattle and livestock insurance product policy schedule. Policy No OG-27. Period of insurance from 26-Oct-26. " +
+    "Insured name Sushil Kumar. Sum insured 1,00,000. Premium 4,200. Bajaj General Insurance Limited. Exclusions apply.";
+  assert.equal(looksLikePolicy(schedule), true);
+  assert.equal(looksLikePolicy("Form GST REG-06 Registration Certificate. Legal name of business. Trade name. Address of principal place of business."), false);
+  assert.equal(looksLikePolicy("Premium due list. SrNo PolicyNo Name Due Date Plan/Term Mode Premium Agency 1 952299605 Milin 29-12-2025 SGL 1,75,000"), false);
 });
 
 test("Hindi share", () => {
@@ -128,4 +148,12 @@ test("a caption that is just the file name is not a customer", () => {
   assert.equal(captionIsFileName("scan.PDF", null), true);
   assert.equal(captionIsFileName("Ramesh Kumar 9812345678", "Policy Kit.pdf"), false);
   assert.equal(captionIsFileName("", "x.pdf"), false);
+});
+
+test("failure reason: 'not a readable health policy' says so, not 'the scan is unclear'", async () => {
+  const { failureReasonFix } = await import("../src/core/templates.js");
+  const r = failureReasonFix("Document does not appear to be a readable health insurance policy.");
+  assert.equal(r.reason, "it doesn't look like a health policy");
+  assert.match(r.fix, /Change policy type.*No policy check was used/);
+  assert.equal(failureReasonFix("scanned image, no text").reason, "the scan is too unclear to read");
 });

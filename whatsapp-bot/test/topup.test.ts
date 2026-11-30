@@ -97,7 +97,7 @@ test("base and top-up sent at the same moment: one question, one combined check"
 test("an unrecognised readable PDF while waiting is filed under Other; the held policy is kept", async () => {
   const { bot, transport, engine } = makeBot();
   await bot.handle(pdf(transport, "HEALTH base NAME=Ramesh_Kumar"));
-  await bot.handle(pdf(transport, "UNKNOWN"));
+  await bot.handle(pdf(transport, "UNKNOWN Policy No 12 insured premium period of insurance sum insured insurance company exclusions"));
   await settle(bot);
   assert.equal(engine.analyzeCalls.length, 1);
   assert.equal(engine.analyzeCalls[0].type, "other");

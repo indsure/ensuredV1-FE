@@ -61,7 +61,7 @@ export const T = {
     `This is taking longer than usual. I'll message you when it's ready. You can also check it in the portal: ${url}`,
   notPdf: () => "I can only read PDF files. Could you send me the insurer's original PDF?",
   tooLarge: () => "This file is over 25MB, which is too big to read. The insurer's original PDF is usually much smaller.",
-  filedAsOther: () => "I couldn't tell what kind of policy this is, so I'm saving it under Other. You can change the type in the portal.",
+  filedAsOther: () => "I couldn't tell what kind of policy this is, so I'll read it as Other. You can change the type later in the portal.",
   nonHealth: (type: PolicyType, customer: string | null) =>
     `Saved ${type === "other" ? "this policy under Other" : `${TYPE_LABEL[type]} policy`}${customer ? ` for ${customer}` : ""} to your book. Scores are for health policies only right now, so this one has its key details filled in, no score. This used data entry, not a policy check.`,
   couldNotRead: (reason: string, fix: string) =>
@@ -137,6 +137,8 @@ export const T = {
   hindiPolicy: () => "This policy is written in Hindi. I can only read English policies for now, so no policy check was used.",
   pickType: () =>
     "What kind of policy is this? Reply with a number:\n1) Health\n2) Motor\n3) Life\n4) Term\n5) Travel\n6) Property\n7) Fire\n8) Marine\n9) Contractor all risk\n10) Other",
+  notAPolicy: () =>
+    "This doesn't look like an insurance policy to me, so I haven't saved it and nothing was used.\nIf it is a policy, tell me what kind and I'll save it.\n" + T.pickType(),
   duplicate: (url: string) =>
     `You've already checked this exact file. Here's the report: ${url}\nRun a fresh check? It uses 1 policy check. Reply YES or NO.`,
   dupNo: () => "Okay, no new check. Ask me anything about it, or reply SHARE.",
@@ -218,6 +220,10 @@ function checks(n: number): string {
 export function failureReasonFix(error: string | null | undefined): { reason: string; fix: string } {
   const e = String(error || "").toLowerCase();
   if (/password|encrypt/.test(e)) return { reason: "the PDF is password-protected", fix: "Remove the password and send it again" };
+  // The health check's own answer for a document that is not a health policy. Checked before
+  // the "readable" scan rule below, which it would otherwise match. No check is charged.
+  if (/does not appear to be a readable health/.test(e))
+    return { reason: "it doesn't look like a health policy", fix: 'If it is another kind of policy, open it in the portal and use "Change policy type". No policy check was used' };
   if (/scan|blurr|readable|no text|could not find a policy|image/.test(e))
     return { reason: "the scan is too unclear to read", fix: "Ask the customer for the insurer's original PDF" };
   if (/timeout|timed out/.test(e)) return { reason: "it took too long to read", fix: "Try sending it again in a few minutes" };

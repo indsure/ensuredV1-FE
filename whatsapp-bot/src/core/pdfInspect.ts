@@ -174,7 +174,36 @@ export function guessType(textRaw: string): { guess: PolicyType | null; scores: 
   const lead = scores[top] - scores[second];
   if (scores[top] >= 3 && lead >= 2) return { guess: top, scores };
   if (top === "term" && scores.term >= 2 && lead >= 1) return { guess: "term", scores };
+  // Every travel policy carries overseas medical cover, so it also scores high on health.
+  // Measured on the 565 health wordings in corpus/ (2026-11-30): travel 6+ with health at most
+  // one ahead finds the 4 travel products there and no health plan (the closest health plan
+  // scores travel 7, health 14).
+  if (scores.travel >= 6 && scores.health <= scores.travel + 1 && [top, second].includes("travel")) {
+    return { guess: "travel", scores };
+  }
   return { guess: null, scores };
+}
+
+/* ── Is it an insurance policy at all? ─────────────────────────────────
+ * A PDF that fits no type is filed under Other without a question, which spends a data entry
+ * and leaves a row WhatsApp never deletes. So it must first look like a policy. Measured
+ * 2026-11-30: every real policy in E:/Policiestotest (health, motor, life, term and 30+
+ * commercial lines) shows 5 to 7 of these; a GST certificate, LIC premium-due / commission /
+ * register statements, a pitch deck and a budget sheet show 0 to 3. */
+const POLICY_MARKERS: RegExp[] = [
+  /policy (no|number|#)|certificate (no|number)|cover ?note (no|number)/,
+  /\binsured\b|policy ?holder|proposer|life assured/,
+  /\bpremium\b/,
+  /period of (insurance|cover)|policy period|risk (start|commencement)|date of commencement|policy start|valid (from|till|upto)|inception|expiry/,
+  /sum (insured|assured)|limit of (liability|indemnity)|insured declared value|\bidv\b|\bcover(age)? amount|basis of (cover|valuation)/,
+  /insurance (company|co\b|limited|ltd)|assurance (company|co\b|limited|ltd)|general insurance|life insurance|\binsurer\b|underwriter/,
+  /exclusion|deductible|\bexcess\b|endorsement|\bclaims?\b|schedule/,
+];
+export const MIN_POLICY_MARKERS = 4;
+
+export function looksLikePolicy(textRaw: string): boolean {
+  const t = textRaw.toLowerCase().replace(/\s+/g, " ");
+  return POLICY_MARKERS.filter((re) => re.test(t)).length >= MIN_POLICY_MARKERS;
 }
 
 /** Share of letters that are Devanagari. */
