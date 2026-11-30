@@ -29,12 +29,14 @@ crashes. **nginx** receives web traffic on the server and passes it to the backe
 ```mermaid
 flowchart LR
   dev[Laptop] -->|git push| gh[GitHub]
-  gh -->|automatic| vercel[Vercel: frontend]
+  gh -->|"automatic: push to main"| vercel[Vercel production<br/>indsure.in]
+  gh -->|"automatic: push to any other branch"| prev[Vercel preview<br/>beta = pr-6]
   dev -->|"hand-edited hunks over SSH"| ec2[EC2: backend + bot]
   dev -->|"SQL run by hand"| db[(Supabase prod)]
 ```
 
-Only the frontend comes from git automatically. The backend is changed by "splicing" edited
+Only the frontend comes from git automatically, through Vercel's connection to the GitHub repo
+(C8). The backend is changed by "splicing" edited
 sections of files onto the server, so **the code running in production is not any commit in
 git.** Database changes are also applied by hand.
 
@@ -122,7 +124,8 @@ An **environment** is one place the app runs. We have:
 | Environment | Who uses it | Database | How it is started |
 |---|---|---|---|
 | `local` | One developer | Local Supabase on the laptop, fake data | `npm run dev:local` |
-| `production` | Customers, and beta testers (see C6) | Supabase prod | GitHub Release |
+| `production` | Customers | Supabase prod | GitHub Release |
+| `beta` | Beta testers. Frontend only: its own Vercel preview, using the production backend (C6) | Supabase prod (shared) | `beta.yml` (C8) |
 
 **Settings** (environment variables, or "env vars") are named values the program reads at start,
 such as `DATABASE_URL` or `GEMINI_API_KEY`. They live outside the code in an **env file**.
@@ -220,19 +223,23 @@ flowchart LR
     pr[Pull request<br/>CI: tests, migration check, image build]
     main[main branch<br/>image built once, pushed]
     rel[Release v1.5.0<br/>same image tagged, approved]
+    betab[beta branch<br/>beta.yml]
     ghcr[(GHCR registry)]
   end
   subgraph prod[Production]
     db[(Supabase prod)]
     ec2[EC2: Docker Compose<br/>backend + bot]
-    vercel[Vercel: frontend]
+    vercel[Vercel production<br/>frontend]
+    vprev[Vercel preview<br/>beta frontend]
   end
   code --> pr --> main --> rel
+  code --> betab
   main -->|push sha-abc| ghcr
   rel -->|tag v1.5.0| ghcr
   rel -->|1. migrations| db
   ghcr -->|2. pull image| ec2
-  rel -->|3. deploy| vercel
+  rel -->|"3. Vercel CLI: build + deploy --prod"| vercel
+  betab -->|"Vercel CLI: build + deploy"| vprev
 ```
 
 ## C2. How local development works
@@ -295,6 +302,7 @@ sequenceDiagram
   GH->>CI: ci.yml: type check, tests, migrations on fresh DB, env check, image build
   CI-->>GH: pass / fail
   Dev->>GH: Merge to main
+  Note over GH,V: Merging no longer deploys anything to Vercel
   GH->>CI: build.yml
   CI->>R: push indsure-backend:sha-abc, indsure-bot:sha-abc
   Dev->>GH: Publish release v1.5.0
@@ -305,7 +313,7 @@ sequenceDiagram
   CI->>DB: supabase db push (new migrations only)
   CI->>E: pull v1.5.0, restart containers
   CI->>E: health check reports commit abc
-  CI->>V: deploy frontend from tag v1.5.0
+  CI->>V: Vercel CLI: build at tag v1.5.0, deploy --prod
 ```
 
 The key idea is **build once, promote**. The image is built a single time when code reaches
@@ -407,6 +415,7 @@ flowchart LR
   a2 -->|upload built site| prev[Vercel preview]
   prev -->|alias| bdom[beta domain]
   push[Any git push] -. no longer deploys .-> prod
+  push -. no longer deploys .-> prev
 ```
 
 What each command does:
