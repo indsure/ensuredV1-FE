@@ -968,6 +968,9 @@
     "deleting": "Deleting…",
     "delete_customer": "Delete customer",
     "cover_breakdown": "Base cover {{base}} + {{extra}} bonus and top-ups",
+    "lic_no_cover": "Not on LIC sheet",
+    "lic_cover_note": "LIC policies not counted ({{count}}): LIC sheets do not show the sum assured.",
+    "lic_unpaid": "LIC premiums overdue ({{count}}): {{amount}}",
     "cover_base": "Base cover {{amount}}",
     "add_birthday": "Add birthday"
   },

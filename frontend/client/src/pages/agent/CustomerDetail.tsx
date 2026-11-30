@@ -32,7 +32,10 @@ import {
   type Customer,
   type PortfolioPolicy,
 } from "@/lib/customers";
-import { fetchLicPolicyIndex, payerName, planLabel, setLicPolicyCustomer, type LicPolicyRef } from "@/lib/lic";
+import {
+  dayText, fetchLicPolicyIndex, inr, licYearlyPremium, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
+  type LicPolicyRef,
+} from "@/lib/lic";
 
 /** Value prefix in the add-policy picker for an LIC policy (they live in LIC's sheets, not `clients`). */
 const LIC_PICK = "lic:";
@@ -50,6 +53,7 @@ export default function CustomerDetail() {
   const [untagged, setUntagged] = useState<PortfolioPolicy[]>([]);
   /** Every LIC policy in the advisor's sheets (migration 045 links them to customers). */
   const [licPolicies, setLicPolicies] = useState<LicPolicyRef[]>([]);
+  const [licToday, setLicToday] = useState(todayLocalIso());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -82,9 +86,10 @@ export default function CustomerDetail() {
           .order("created_at", { ascending: false })
           .limit(10),
         // Best-effort: an LIC hiccup never blocks the customer's other policies.
-        fetchLicPolicyIndex().catch(() => [] as LicPolicyRef[]),
+        fetchLicPolicyIndex().catch(() => ({ policies: [] as LicPolicyRef[], today: todayLocalIso() })),
       ]);
-      setLicPolicies(lic);
+      setLicPolicies(lic.policies);
+      setLicToday(lic.today);
       if (!cust) throw new Error(t("customer_detail.not_found"));
       // Calculator history is best-effort — never blocks the portfolio.
       setCalcReports(calcsRes.error ? [] : (calcsRes.data ?? []));
@@ -110,7 +115,45 @@ export default function CustomerDetail() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const stats = useMemo(() => buildPortfolioStats(policies), [policies]);
+  const linkedLic = useMemo(() => licPolicies.filter((p) => p.customerId === id), [licPolicies, id]);
+
+  /* The four cards count LIC policies too (founder, 2026-11-30). LIC's sheets carry premium,
+     frequency and due date, but no sum assured, so LIC adds nothing to Total Cover and says so. */
+  const stats = useMemo(() => {
+    const s = buildPortfolioStats(policies);
+    if (linkedLic.length === 0) return s;
+    const byType = { ...s.byType, lic: linkedLic.length };
+    let totalPremium = s.totalPremium;
+    let pricedCount = s.pricedCount;
+    let nextPremium: { date: string; policyId: string; lic?: boolean } | null = s.nextPremium;
+    for (const p of linkedLic) {
+      const row = p.current;
+      if (!row) continue;
+      const yearly = licYearlyPremium(row);
+      if (yearly != null) {
+        totalPremium = (totalPremium ?? 0) + yearly;
+        pricedCount++;
+      }
+      if (row.status !== "paid" && row.dueDate >= licToday && (!nextPremium || row.dueDate < nextPremium.date.slice(0, 10))) {
+        nextPremium = { date: row.dueDate, policyId: p.policyNo, lic: true };
+      }
+    }
+    return {
+      ...s,
+      policyCount: s.policyCount + linkedLic.length,
+      byType,
+      totalPremium,
+      pricedCount,
+      inForceCount: s.inForceCount + linkedLic.length,
+      nextPremium,
+    };
+  }, [policies, linkedLic, licToday]);
+
+  /** Linked LIC premiums not paid and already past their due date. */
+  const licUnpaid = useMemo(() => {
+    const rows = linkedLic.map((p) => p.current).filter((r): r is NonNullable<typeof r> => !!r && r.status !== "paid" && r.dueDate < licToday);
+    return rows.length ? { count: rows.length, amount: rows.reduce((n, r) => n + r.stillDue, 0) } : null;
+  }, [linkedLic, licToday]);
 
   /** Nominees named on this customer's own policies: a family suggestion signal. */
   const nominees = useMemo(
@@ -145,7 +188,6 @@ export default function CustomerDetail() {
     return ids;
   }, [customer, untagged]);
 
-  const linkedLic = useMemo(() => licPolicies.filter((p) => p.customerId === id), [licPolicies, id]);
   /** Unlinked LIC policies, likely ones (name looks like this customer) first. */
   const untaggedLic = useMemo(() => {
     const free = licPolicies.filter((p) => !p.customerId);
@@ -318,7 +360,7 @@ export default function CustomerDetail() {
               <div className="mt-2 flex items-center gap-1.5 flex-wrap">
                 {Object.entries(stats.byType).map(([ty, n]) => (
                   <span key={ty} className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-xs font-bold">
-                    {TYPE_META[ty as InsuranceType]?.emoji ?? "📄"} {tl(ty)} × {n}
+                    {TYPE_META[ty as InsuranceType]?.emoji ?? "📄"} {ty === "lic" ? t("layout.type_lic") : tl(ty)} × {n}
                   </span>
                 ))}
               </div>
@@ -337,6 +379,9 @@ export default function CustomerDetail() {
               {stats.totalPremium != null && (
                 <p className="mt-2 text-[11px] text-slate-400 font-medium">{t("customer_detail.premium_yearly", { amount: formatAmount(Math.round(stats.totalPremium)), priced: stats.pricedCount, total: stats.inForceCount })}</p>
               )}
+              {linkedLic.length > 0 && (
+                <p className="mt-2 text-xs text-slate-500 font-medium">{t("customer_detail.lic_cover_note", { count: linkedLic.length })}</p>
+              )}
             </div>
             <div className="bg-white rounded-xl border border-amber-100 shadow-sm p-5 border-l-4 border-l-amber-400">
               <p className="text-xs font-bold text-amber-500 uppercase tracking-widest mb-1">{t("customer_detail.stat_next_premium")}</p>
@@ -346,10 +391,19 @@ export default function CustomerDetail() {
               {stats.nextPremium && (
                 <button
                   className="mt-1 text-[11px] text-amber-500 font-semibold hover:underline"
-                  onClick={() => setLocation(`/agent/policies/${stats.nextPremium!.policyId}`)}
+                  onClick={() => setLocation(
+                    "lic" in stats.nextPremium! && stats.nextPremium!.lic
+                      ? `/agent/lic/policy/${stats.nextPremium!.policyId}`
+                      : `/agent/policies/${stats.nextPremium!.policyId}`
+                  )}
                 >
                   {t("customer_detail.view_policy")}
                 </button>
+              )}
+              {licUnpaid && (
+                <p className="mt-2 text-xs font-semibold text-red-700">
+                  {t("customer_detail.lic_unpaid", { count: licUnpaid.count, amount: inr(licUnpaid.amount, locale) })}
+                </p>
               )}
             </div>
             <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
@@ -532,8 +586,18 @@ export default function CustomerDetail() {
                             </span>
                           </td>
                           <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_insurer")}>LIC</td>
-                          <td className="px-6 py-4 text-slate-300" data-label={t("customer_detail.col_cover")}>—</td>
-                          <td className="px-6 py-4 text-slate-300" data-label={t("customer_detail.col_next_premium")}>—</td>
+                          <td className="px-6 py-4 text-slate-400 text-xs" data-label={t("customer_detail.col_cover")}>{t("customer_detail.lic_no_cover")}</td>
+                          <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_next_premium")}>
+                            {!p.current ? <span className="text-slate-300">—</span> : (
+                              <>
+                                <div>{p.current.status === "paid" ? t("lic.status_paid") : dayText(p.current.dueDate, locale)}</div>
+                                <div className="text-[11px] text-slate-400 font-medium mt-0.5">
+                                  {inr(p.current.instPrem, locale)} · {t(`lic.mode_${p.current.mode}`)}
+                                  {p.current.status !== "paid" && p.current.status !== "due" ? ` · ${t(`lic.status_${p.current.status}`)}` : ""}
+                                </div>
+                              </>
+                            )}
+                          </td>
                           <td className="px-6 py-4" data-label={t("customer_detail.col_score")}><span className="text-slate-300">—</span></td>
                           <td className="px-6 py-4 text-right" data-label={t("customer_detail.col_actions")} data-cell="actions" onClick={e => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">

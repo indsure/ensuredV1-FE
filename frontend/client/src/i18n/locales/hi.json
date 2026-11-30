@@ -968,6 +968,9 @@
     "deleting": "हटाया जा रहा है…",
     "delete_customer": "ग्राहक हटाएँ",
     "cover_breakdown": "मूल कवर {{base}} + {{extra}} बोनस और टॉप-अप",
+    "lic_no_cover": "LIC शीट में नहीं",
+    "lic_cover_note": "{{count}} LIC पॉलिसी नहीं जोड़ी गईं। LIC शीट में बीमा राशि नहीं होती।",
+    "lic_unpaid": "LIC: {{count}} प्रीमियम बकाया, {{amount}}",
     "cover_base": "मूल कवर {{amount}}",
     "add_birthday": "जन्मदिन जोड़ें"
   },

@@ -114,12 +114,14 @@ export interface LicPolicyRef {
   holderName: string;
   planNo: number;
   customerId: string | null;
+  /** Its row on the newest Premium Due list (null when it is not on that list). */
+  current?: LicRow | null;
 }
 
-export async function fetchLicPolicyIndex(): Promise<LicPolicyRef[]> {
-  if (isPlaygroundMode()) return [];
-  const r = await apiJson<{ policies: LicPolicyRef[] }>(apiFetch("/api/lic/policy-index"));
-  return r.policies ?? [];
+export async function fetchLicPolicyIndex(): Promise<{ policies: LicPolicyRef[]; today: string }> {
+  if (isPlaygroundMode()) return { policies: [], today: todayLocalIso() };
+  const r = await apiJson<{ policies: LicPolicyRef[]; today?: string }>(apiFetch("/api/lic/policy-index"));
+  return { policies: r.policies ?? [], today: r.today ?? todayLocalIso() };
 }
 
 /** Link an LIC policy to one of the advisor's customers, or clear it with null. */

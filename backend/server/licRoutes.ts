@@ -154,7 +154,7 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
     const agentId = await requireAgent(req, res);
     if (!agentId) return;
     try {
-      const [r, links] = await Promise.all([
+      const [r, links, due] = await Promise.all([
         pool.query(
           `SELECT DISTINCT ON (x.policy_no) x.policy_no AS "policyNo", x.holder_name AS "holderName", x.plan_no AS "planNo"
              FROM (
@@ -168,8 +168,29 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
           [agentId],
         ),
         customerLinks(agentId),
+        latestDue(agentId),
       ]);
-      res.json({ policies: r.rows.map((p: any) => ({ ...p, customerId: links.get(p.policyNo) ?? null })) });
+      // The policy's row on the newest Premium Due list, matched against payments exactly as the
+      // LIC list does: premium, frequency, paid or not, next due date. LIC's sheets carry no sum
+      // assured, so there is no cover to send.
+      const current = new Map<string, any>();
+      if (due) {
+        const [dueRows, paid] = await Promise.all([
+          pool.query(`SELECT ${DUE_COLS} FROM lic_due_rows WHERE upload_id = $1 AND agent_id = $2`, [due.id, agentId]),
+          allPaid(agentId),
+        ]);
+        for (const row of matchDueList(dueRows.rows as MatchDueRow[], due.period, paid, todayIST()).rows) {
+          if (!current.has(row.policyNo)) current.set(row.policyNo, row);
+        }
+      }
+      res.json({
+        today: todayIST(),
+        policies: r.rows.map((p: any) => ({
+          ...p,
+          customerId: links.get(p.policyNo) ?? null,
+          current: current.get(p.policyNo) ?? null,
+        })),
+      });
     } catch (e: any) {
       console.error("[lic] policy index failed:", e?.message);
       res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load your LIC policies. Please try again." });
