@@ -72,11 +72,7 @@ export interface LicUploadResult {
   thisSheet?: { paidOnList: LicCount; newPolicies: number; newPremium: number; paidBeforeList: number };
 }
 
-const EMPTY: LicOverview = { dueList: null, latestCommission: null, uploads: [], rows: [], totals: null };
-
 export async function fetchLicOverview(): Promise<LicOverview> {
-  // The demo has no LIC sheets and no backend: an honest empty state, not an error.
-  if (isPlaygroundMode()) return EMPTY;
   return apiJson<LicOverview>(apiFetch("/api/lic/overview"));
 }
 
@@ -104,7 +100,6 @@ export interface LicPolicyDetail {
 }
 
 export async function fetchLicPolicy(policyNo: string): Promise<LicPolicyDetail> {
-  if (isPlaygroundMode()) throw new Error("LIC policies are not part of the demo.");
   return apiJson<LicPolicyDetail>(apiFetch(`/api/lic/policies/${encodeURIComponent(policyNo)}`));
 }
 
@@ -119,14 +114,12 @@ export interface LicPolicyRef {
 }
 
 export async function fetchLicPolicyIndex(): Promise<{ policies: LicPolicyRef[]; today: string }> {
-  if (isPlaygroundMode()) return { policies: [], today: todayLocalIso() };
   const r = await apiJson<{ policies: LicPolicyRef[]; today?: string }>(apiFetch("/api/lic/policy-index"));
   return { policies: r.policies ?? [], today: r.today ?? todayLocalIso() };
 }
 
 /** Link an LIC policy to one of the advisor's customers, or clear it with null. */
 export async function setLicPolicyCustomer(policyNo: string, customerId: string | null): Promise<void> {
-  if (isPlaygroundMode()) throw new Error("LIC policies are not part of the demo.");
   assertCrmWritable();
   await apiOk(apiFetch(`/api/lic/policies/${encodeURIComponent(policyNo)}/customer`, {
     method: "PUT",

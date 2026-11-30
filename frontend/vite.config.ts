@@ -97,6 +97,8 @@ export default defineConfig(({ isSsrBuild, command }) => ({
         // The WhatsApp demo phone imports the bot and its backend view rules.
         path.resolve(import.meta.dirname, "..", "whatsapp-bot", "src"),
         path.resolve(import.meta.dirname, "..", "backend", "server", "whatsapp"),
+        // The demo runs invented LIC sheets through the real matcher.
+        path.resolve(import.meta.dirname, "..", "backend", "server", "services", "lic"),
       ],
       deny: ["**/.*"],
     },

@@ -1,7 +1,7 @@
 import { PLAYGROUND_PATH } from "@/lib/playground/mode";
 import {
   BarChart3, BookOpen, Calculator, CalendarClock, ClipboardList, FileSearch, FileText, Globe,
-  Inbox, IndianRupee, MessageCircle, Scale, Sheet, Users, UserPlus, UsersRound,
+  Inbox, IndianRupee, Landmark, ListOrdered, MessageCircle, Scale, Sheet, Users, UserPlus, UsersRound,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,6 +37,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { id: "leads", icon: UserPlus, route: "/agent/leads" },
       { id: "renewals", icon: CalendarClock, route: "/agent/renewals" },
       { id: "whatsapp", icon: MessageCircle, route: "/agent/renewals" },
+      { id: "lic", icon: Landmark, route: "/agent/lic" },
     ],
   },
   {
@@ -47,6 +48,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { id: "calculator", icon: Calculator, route: "/agent/calculator" },
       { id: "values", icon: IndianRupee, route: "/agent/values" },
       { id: "riders", icon: BookOpen, route: "/agent/riders" },
+      { id: "lic_plans", icon: ListOrdered, route: "/agent/lic-plans" },
     ],
   },
   {
@@ -78,6 +80,7 @@ export const GUIDES: Guide[] = [
   { id: "compare", icon: Scale, route: "/agent/compare", steps: 5 },
   { id: "leads", icon: UserPlus, route: "/agent/leads", steps: 5 },
   { id: "renewals", icon: CalendarClock, route: "/agent/renewals", steps: 4 },
+  { id: "lic", icon: Landmark, route: "/agent/lic", steps: 4 },
   { id: "calculator", icon: Calculator, route: "/agent/calculator", steps: 3 },
   { id: "claims", icon: ClipboardList, route: "/agent/claims", steps: 4 },
   { id: "website", icon: Globe, route: "/agent/my-page", steps: 5 },
@@ -133,6 +136,11 @@ const UI_LABELS: Record<string, string> = {
   renewal_reminder: "drafter.kind_renewal",
   send_wa: "drafter.send",
   mark_spoken: "renewals.mark_spoken",
+  lic_nav: "layout.type_lic",
+  lic_upload: "lic.upload_button",
+  lic_due: "lic.kind_due",
+  lic_cm: "lic.kind_commission",
+  lic_remind: "lic.remind",
   calculator: "layout.nav_calculator",
   copy_share: "agent_calc.copy_share",
   claims: "layout.claims",

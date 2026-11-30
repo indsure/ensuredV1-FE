@@ -13,6 +13,7 @@
  * is never contacted while in playground mode.
  */
 
+import { playgroundLicApi } from "./licSeed";
 import {
   buildSeed, buildCatalogComparison, buildUploadedPolicy,
   DEMO_CATALOG, DEMO_COMPARE_RESPONSE, type Store,
@@ -324,6 +325,10 @@ function field(init: any, key: string): string | undefined {
 
 /** Route a simulated `/api/*` request to a canned response. */
 function playgroundApiResponse(url: string, init?: any): Response {
+  // LIC Premium Due + Commission sheets (licSeed.ts): invented sheets, matched by the server code.
+  const lic = playgroundLicApi(url, init);
+  if (lic) return lic;
+
   // Agency teams. Handled first because these are the only /api routes the
   // portal has that never fall back to supabase-js — without a mock they would
   // hit the generic "simulated" reply below, which reads as "you have no team"
