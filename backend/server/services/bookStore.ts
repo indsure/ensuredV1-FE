@@ -278,7 +278,7 @@ export async function mergeCustomers(runTx: RunTx, agentId: string, keepId: stri
       // Families (migration 044). "Not family" choices for the dropped customer are removed, not
       // moved: moving them could break the (customer_a < customer_b) rule or duplicate a pair.
       // The kept customer joins the dropped one's family only when it has none of its own.
-      const fam = await tx.query("SELECT to_regclass('public.family_dismissals') IS NOT NULL AS ok");
+      const fam = await tx.query("SELECT to_regclass('public.family_dismissals') IS NOT NULL AS ok", []);
       if (fam.rows[0]?.ok) {
         await tx.query(
           "DELETE FROM family_dismissals WHERE agent_id = $1 AND (customer_a = $2 OR customer_b = $2)",

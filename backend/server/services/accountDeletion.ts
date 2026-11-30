@@ -596,7 +596,7 @@ export function registerAccountDeletionRoutes(app: Express, deps: AccountDeletio
       "SELECT t FROM unnest($1::text[]) AS t WHERE to_regclass('public.' || t) IS NOT NULL",
       [mapped.map((t) => t.table)]
     );
-    const exists = new Set<string>((present.rows ?? []).map((r: { t: string }) => r.t));
+    const exists = new Set<string>((((present as any).rows ?? []) as { t: string }[]).map((r) => r.t));
     for (const t of mapped) {
       // An empty answer is treated as "could not tell": delete everywhere, as before.
       if (exists.size > 0 && !exists.has(t.table)) continue;
