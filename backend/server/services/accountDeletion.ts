@@ -588,7 +588,20 @@ export function registerAccountDeletionRoutes(app: Express, deps: AccountDeletio
     };
 
     const mapped: OwnedTable[] = kind === "agent" ? AGENT_TABLES : INDIVIDUAL_TABLES;
-    for (const t of mapped) await run(t.table, deleteForTable(t));
+    // A table the map knows but this database does not have yet (a server deployed before
+    // its migration, e.g. 044's families) is skipped: deleting from it would abort the whole
+    // transaction with 42P01, and with it the person's deletion. Asked first, inside the
+    // transaction, because a failed statement cannot be caught and carried on from.
+    const present = await client.query(
+      "SELECT t FROM unnest($1::text[]) AS t WHERE to_regclass('public.' || t) IS NOT NULL",
+      [mapped.map((t) => t.table)]
+    );
+    const exists = new Set<string>((present.rows ?? []).map((r: { t: string }) => r.t));
+    for (const t of mapped) {
+      // An empty answer is treated as "could not tell": delete everywhere, as before.
+      if (exists.size > 0 && !exists.has(t.table)) continue;
+      await run(t.table, deleteForTable(t));
+    }
 
     for (const d of SHARED_EXTRA_DELETES) await run(d.table, d.sql);
 
