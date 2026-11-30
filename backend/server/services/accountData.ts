@@ -54,8 +54,13 @@ export const AGENT_TABLES: OwnedTable[] = [
   { table: "lic_due_rows",        key: "agent_id", exportable: true,  label: "LIC premium due rows" },
   { table: "lic_paid_rows",       key: "agent_id", exportable: true,  label: "LIC commission rows" },
   { table: "lic_uploads",         key: "agent_id", exportable: true,  label: "LIC sheets uploaded" },
+  // LIC policy -> customer links (migration 045): before customers, which they reference.
+  { table: "lic_policy_customers", key: "agent_id", exportable: true, label: "LIC policy customers" },
+  // Families (migration 044): "Not family" choices reference customers, customers reference families.
+  { table: "family_dismissals",   key: "agent_id", exportable: true,  label: "Not family choices" },
   { table: "clients",             key: "agent_id", exportable: true,  label: "Policies" },
   { table: "customers",           key: "agent_id", exportable: true,  label: "Customers" },
+  { table: "families",            key: "agent_id", exportable: true,  label: "Families" },
   { table: "empanelments",        key: "agent_id", exportable: true,  label: "Empanelments" },
   { table: "agent_pages",         key: "agent_id", exportable: true,  label: "Advisor page" },
   { table: "notifications",       key: "agent_id", exportable: false, label: "Notifications" },

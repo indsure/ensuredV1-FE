@@ -6,8 +6,10 @@ import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { BackLink } from "@/components/agent/BackLink";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
+import CustomerTagCard from "@/components/agent/CustomerTagCard";
 import {
-  dayText, fetchLicPolicy, inr, monthText, niceName, payerName, reminderHref, type LicPolicyDetail as Detail,
+  dayText, fetchLicPolicy, inr, monthText, niceName, payerName, reminderHref, setLicPolicyCustomer,
+  type LicPolicyDetail as Detail,
 } from "@/lib/lic";
 import { getLicPlan } from "@shared/licPlans";
 
@@ -99,6 +101,17 @@ export default function LicPolicyDetail() {
               {p.flag === "LP" && <span className="text-sm font-semibold text-violet-800">{t("lic.flag_lp")}</span>}
               {p.flag === "MT" && <span className="text-sm font-semibold text-violet-800">{t("lic.flag_mt")}</span>}
             </section>
+          )}
+
+          {/* Linking to a customer writes Customers, which is paid (limited Free plan), as on PolicyDetail. */}
+          {!agent?.limitedFree && (
+            <CustomerTagCard
+              clientId=""
+              customerId={data.customerId ?? null}
+              hint={{ name: proposer }}
+              link={(id) => setLicPolicyCustomer(policyNo, id)}
+              onChanged={() => void load()}
+            />
           )}
 
           <section aria-labelledby="lic-details" className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">

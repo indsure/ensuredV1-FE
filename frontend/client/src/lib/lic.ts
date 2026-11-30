@@ -3,6 +3,7 @@
 
 import { apiFetch, apiJson, apiOk } from "@/lib/api";
 import { isPlaygroundMode } from "@/lib/playground/mode";
+import { assertCrmWritable } from "@/lib/entitlement";
 import { getLicPlan } from "@shared/licPlans";
 
 export type LicMode = "Y" | "H" | "Q" | "M" | "S";
@@ -29,6 +30,8 @@ export interface LicRow {
   graceEnds: string;
   monthsBehind: number;
   chosenTerm: number | null;
+  /** The customer this policy is linked to (migration 045), or null. */
+  customerId?: string | null;
 }
 
 export interface LicCount { count: number; amount: number }
@@ -96,12 +99,40 @@ export interface LicPolicyDetail {
   policy: LicRow | null;
   dueList: LicOverview["dueList"];
   payments: LicPayment[];
+  customerId?: string | null;
   today: string;
 }
 
 export async function fetchLicPolicy(policyNo: string): Promise<LicPolicyDetail> {
   if (isPlaygroundMode()) throw new Error("LIC policies are not part of the demo.");
   return apiJson<LicPolicyDetail>(apiFetch(`/api/lic/policies/${encodeURIComponent(policyNo)}`));
+}
+
+/** One row per LIC policy number in the advisor's sheets, with its customer. */
+export interface LicPolicyRef {
+  policyNo: string;
+  holderName: string;
+  planNo: number;
+  customerId: string | null;
+  /** Its row on the newest Premium Due list (null when it is not on that list). */
+  current?: LicRow | null;
+}
+
+export async function fetchLicPolicyIndex(): Promise<{ policies: LicPolicyRef[]; today: string }> {
+  if (isPlaygroundMode()) return { policies: [], today: todayLocalIso() };
+  const r = await apiJson<{ policies: LicPolicyRef[]; today?: string }>(apiFetch("/api/lic/policy-index"));
+  return { policies: r.policies ?? [], today: r.today ?? todayLocalIso() };
+}
+
+/** Link an LIC policy to one of the advisor's customers, or clear it with null. */
+export async function setLicPolicyCustomer(policyNo: string, customerId: string | null): Promise<void> {
+  if (isPlaygroundMode()) throw new Error("LIC policies are not part of the demo.");
+  assertCrmWritable();
+  await apiOk(apiFetch(`/api/lic/policies/${encodeURIComponent(policyNo)}/customer`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ customerId }),
+  }));
 }
 
 export async function uploadLicSheet(kind: LicSheetKind, file: File): Promise<LicUploadResult> {

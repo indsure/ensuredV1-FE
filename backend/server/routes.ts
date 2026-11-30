@@ -23,6 +23,7 @@ import { extractWordingProfile, hashText } from "./services/wordingCompare";
 import { logGeminiUsage, extractUsage, hashActor } from "./services/geminiUsage";
 import { buildComparison, compareMany, type WordingProfile } from "./types/wordingProfile";
 import { filterHospitalNetwork, getHospitalSamples } from "./data/insurance_networks/filter_engine";
+import { saveHolderAndLink } from "./services/customerLink";
 import { shareDetails } from "../../shared/dataEntryShare";
 import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type OwnedTable } from "./services/accountData";
 import { estimateZipBytes, exportReadme, planExportFiles } from "./services/accountExport";
@@ -2435,6 +2436,12 @@ export async function registerRoutes(
                   r.policy_timeline?.policy_expiry_date || null,
                 ]
               );
+              await saveHolderAndLink({
+                clientId: client.id,
+                agentId,
+                holder: analysisResult.holder,
+                holderName: r.identity?.insured_names?.[0] || null,
+              });
             } else {
               await pool.query(
                 "UPDATE clients SET status = 'error', error_message = $2 WHERE id = $1",
@@ -4798,6 +4805,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
                     motorScore,
                   ]
                 );
+                await saveHolderAndLink({ clientId, agentId, holder: extraction.holder, holderName: shared.policyholder_name ?? null });
               } else {
                 job.status = "failed";
                 job.error = extraction.error;
@@ -4957,6 +4965,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
               );
 
               await recordPlanProvenance(clientId, result.metadata);
+              await saveHolderAndLink({ clientId, agentId, holder: result.holder, holderName: insuredName });
             } else {
               job.status = "failed";
               job.error = result.error;
@@ -6863,6 +6872,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
                   motorScore,
                 ]
               );
+              await saveHolderAndLink({ clientId: id, agentId, holder: extraction.holder, holderName: shared.policyholder_name ?? null });
               // The old type's report must not sit behind the new type's fields, and a
               // link the customer already holds must not start showing something else.
               if (retype) {
@@ -7008,6 +7018,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
             }
 
             await recordPlanProvenance(id, result.metadata);
+            await saveHolderAndLink({ clientId: id, agentId, holder: result.holder, holderName: insuredName });
           } else {
             await giveBack();
             await failRow(result.error);

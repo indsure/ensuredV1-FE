@@ -321,7 +321,17 @@
     "saved_renewed": "रिन्यू हुआ, दर्ज किया",
     "saved_renewed_desc": "नई पॉलिसी भी जोड़ें, ताकि आपका कारोबार और अगले साल की तारीख़ सही रहे।",
     "save_failed": "सेव नहीं हो सका",
-    "outcome_paid": "नतीजा दर्ज करना पेड प्लान में है"
+    "outcome_paid": "नतीजा दर्ज करना पेड प्लान में है",
+    "bday_member": "{{name}} ({{relation}}, {{holder}} की पॉलिसी)",
+    "bday_member_plain": "{{name}} ({{holder}} की पॉलिसी में)",
+    "bday_msg_member": "नमस्ते {{holder}}, {{name}} को जन्मदिन की बहुत बहुत शुभकामनाएँ! अच्छी सेहत और खुशियों भरा साल हो।",
+    "rel_spouse": "जीवनसाथी",
+    "rel_son": "बेटा",
+    "rel_daughter": "बेटी",
+    "rel_father": "पिता",
+    "rel_mother": "माँ",
+    "rel_brother": "भाई",
+    "rel_sister": "बहन"
   },
   "dashboard": {
     "good_morning": "सुप्रभात",
@@ -958,7 +968,11 @@
     "deleting": "हटाया जा रहा है…",
     "delete_customer": "ग्राहक हटाएँ",
     "cover_breakdown": "मूल कवर {{base}} + {{extra}} बोनस और टॉप-अप",
-    "cover_base": "मूल कवर {{amount}}"
+    "lic_no_cover": "LIC शीट में नहीं",
+    "lic_cover_note": "{{count}} LIC पॉलिसी नहीं जोड़ी गईं। LIC शीट में बीमा राशि नहीं होती।",
+    "lic_unpaid": "LIC: {{count}} प्रीमियम बकाया, {{amount}}",
+    "cover_base": "मूल कवर {{amount}}",
+    "add_birthday": "जन्मदिन जोड़ें"
   },
   "tag_card": {
     "could_not_update": "अपडेट नहीं हो सका",
@@ -983,7 +997,22 @@
     "none_yet": "अभी कोई ग्राहक नहीं",
     "no_match": "\"{{query}}\" से कोई ग्राहक नहीं मिला",
     "customer_word": "ग्राहक",
-    "create_and_tag": "\"{{name}}\" बनाएँ और जोड़ें"
+    "create_and_tag": "\"{{name}}\" बनाएँ और जोड़ें",
+    "reason_name_dob": "नाम और जन्मदिन एक जैसे",
+    "from_policy": "इस पॉलिसी से पढ़ा गया",
+    "check_first": "सेव करने से पहले दस्तावेज़ से मिला लें।",
+    "field_dob": "जन्मदिन",
+    "field_phone": "मोबाइल",
+    "field_email": "ईमेल",
+    "save": "सेव करें",
+    "saved": "ग्राहक में सेव हो गया",
+    "save_failed": "सेव नहीं हो सका",
+    "differs": "इस पॉलिसी में {{policy}} है। ग्राहक के पास {{customer}} है।",
+    "call": "कॉल करें",
+    "whatsapp": "WhatsApp",
+    "new_customer": "नया ग्राहक",
+    "new_customer_desc": "इस पॉलिसी से कोई ग्राहक मेल नहीं खाता। एक टैप में जोड़ें:",
+    "add_customer": "{{name}} को जोड़ें"
   },
   "share_popover": {
     "copy_failed": "कॉपी नहीं हो सका",
@@ -5700,5 +5729,23 @@
     "phone_bad": "10 अंकों का मोबाइल नंबर डालें।",
     "phone_taken": "यह नंबर पहले से किसी और अकाउंट में है।",
     "phone_failed": "नंबर सहेजा नहीं गया। फिर कोशिश करें।"
+  },
+  "family": {
+    "title": "परिवार",
+    "members": "इस परिवार में",
+    "none": "अभी किसी परिवार में नहीं।",
+    "may_be": "शायद परिवार के सदस्य",
+    "add": "परिवार में जोड़ें",
+    "not": "परिवार नहीं",
+    "leave": "परिवार से हटाएँ",
+    "added": "परिवार में जोड़ दिया",
+    "removed": "परिवार से हटा दिया",
+    "dismissed": "यह सुझाव दोबारा नहीं दिखेगा",
+    "failed": "परिवार अपडेट नहीं हो सका",
+    "reason_middle_is_first": "{{who}} का बीच का नाम {{name}} है",
+    "reason_same_middle": "बीच का नाम ({{name}}) और उपनाम एक जैसे",
+    "reason_same_phone": "एक ही फ़ोन नंबर",
+    "reason_same_email": "एक ही ईमेल",
+    "reason_nominee": "{{who}} की पॉलिसी में नॉमिनी"
   }
 }

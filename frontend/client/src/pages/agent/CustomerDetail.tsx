@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useAgent } from "@/context/AgentContext";
 import { CustomerActions, CustomerClaims, MergeCustomer } from "@/components/agent/CustomerExtras";
+import FamilyCard from "@/components/agent/FamilyCard";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { BackLink } from "@/components/agent/BackLink";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,13 @@ import {
   type Customer,
   type PortfolioPolicy,
 } from "@/lib/customers";
+import {
+  dayText, fetchLicPolicyIndex, inr, licYearlyPremium, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
+  type LicPolicyRef,
+} from "@/lib/lic";
+
+/** Value prefix in the add-policy picker for an LIC policy (they live in LIC's sheets, not `clients`). */
+const LIC_PICK = "lic:";
 
 export default function CustomerDetail() {
   const { id } = useParams<{ id: string }>();
@@ -43,6 +51,9 @@ export default function CustomerDetail() {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [policies, setPolicies] = useState<PortfolioPolicy[]>([]);
   const [untagged, setUntagged] = useState<PortfolioPolicy[]>([]);
+  /** Every LIC policy in the advisor's sheets (migration 045 links them to customers). */
+  const [licPolicies, setLicPolicies] = useState<LicPolicyRef[]>([]);
+  const [licToday, setLicToday] = useState(todayLocalIso());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -57,7 +68,7 @@ export default function CustomerDetail() {
     setLoading(true);
     setError(null);
     try {
-      const [cust, polsRes, calcsRes] = await Promise.all([
+      const [cust, polsRes, calcsRes, lic] = await Promise.all([
         fetchCustomer(agent.agentId, id),
         fetchAllRows((from, to) =>
           supabase
@@ -74,7 +85,11 @@ export default function CustomerDetail() {
           .eq("customer_id", id)
           .order("created_at", { ascending: false })
           .limit(10),
+        // Best-effort: an LIC hiccup never blocks the customer's other policies.
+        fetchLicPolicyIndex().catch(() => ({ policies: [] as LicPolicyRef[], today: todayLocalIso() })),
       ]);
+      setLicPolicies(lic.policies);
+      setLicToday(lic.today);
       if (!cust) throw new Error(t("customer_detail.not_found"));
       // Calculator history is best-effort — never blocks the portfolio.
       setCalcReports(calcsRes.error ? [] : (calcsRes.data ?? []));
@@ -100,7 +115,51 @@ export default function CustomerDetail() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const stats = useMemo(() => buildPortfolioStats(policies), [policies]);
+  const linkedLic = useMemo(() => licPolicies.filter((p) => p.customerId === id), [licPolicies, id]);
+
+  /* The four cards count LIC policies too (founder, 2026-11-30). LIC's sheets carry premium,
+     frequency and due date, but no sum assured, so LIC adds nothing to Total Cover and says so. */
+  const stats = useMemo(() => {
+    const s = buildPortfolioStats(policies);
+    if (linkedLic.length === 0) return s;
+    const byType = { ...s.byType, lic: linkedLic.length };
+    let totalPremium = s.totalPremium;
+    let pricedCount = s.pricedCount;
+    let nextPremium: { date: string; policyId: string; lic?: boolean } | null = s.nextPremium;
+    for (const p of linkedLic) {
+      const row = p.current;
+      if (!row) continue;
+      const yearly = licYearlyPremium(row);
+      if (yearly != null) {
+        totalPremium = (totalPremium ?? 0) + yearly;
+        pricedCount++;
+      }
+      if (row.status !== "paid" && row.dueDate >= licToday && (!nextPremium || row.dueDate < nextPremium.date.slice(0, 10))) {
+        nextPremium = { date: row.dueDate, policyId: p.policyNo, lic: true };
+      }
+    }
+    return {
+      ...s,
+      policyCount: s.policyCount + linkedLic.length,
+      byType,
+      totalPremium,
+      pricedCount,
+      inForceCount: s.inForceCount + linkedLic.length,
+      nextPremium,
+    };
+  }, [policies, linkedLic, licToday]);
+
+  /** Linked LIC premiums not paid and already past their due date. */
+  const licUnpaid = useMemo(() => {
+    const rows = linkedLic.map((p) => p.current).filter((r): r is NonNullable<typeof r> => !!r && r.status !== "paid" && r.dueDate < licToday);
+    return rows.length ? { count: rows.length, amount: rows.reduce((n, r) => n + r.stillDue, 0) } : null;
+  }, [linkedLic, licToday]);
+
+  /** Nominees named on this customer's own policies: a family suggestion signal. */
+  const nominees = useMemo(
+    () => policies.map((p) => p.extracted_data?.nominee_name).filter((n): n is string => typeof n === "string" && n.trim() !== ""),
+    [policies]
+  );
 
   /** Actual health cover (the calculator's recommendation is health-only). */
   const healthCover = useMemo(
@@ -128,6 +187,15 @@ export default function CustomerDetail() {
     }
     return ids;
   }, [customer, untagged]);
+
+  /** Unlinked LIC policies, likely ones (name looks like this customer) first. */
+  const untaggedLic = useMemo(() => {
+    const free = licPolicies.filter((p) => !p.customerId);
+    if (!customer) return free.map((p) => ({ p, likely: false }));
+    return free
+      .map((p) => ({ p, likely: suggestCustomers([customer], { name: payerName(p.holderName) }, 1).length > 0 }))
+      .sort((a, b) => Number(b.likely) - Number(a.likely));
+  }, [licPolicies, customer]);
 
   const sortedUntagged = useMemo(
     () => [...untagged].sort((a, b) => Number(suggestedPolicyIds.has(b.id)) - Number(suggestedPolicyIds.has(a.id))),
@@ -171,7 +239,8 @@ export default function CustomerDetail() {
     if (!customer || !policyId) return;
     setBusy(`tag-${policyId}`);
     try {
-      await tagPolicyToCustomer(policyId, customer.id);
+      if (policyId.startsWith(LIC_PICK)) await setLicPolicyCustomer(policyId.slice(LIC_PICK.length), customer.id);
+      else await tagPolicyToCustomer(policyId, customer.id);
       setAddPolicyId("");
       await load();
       toast({ variant: "success", title: t("customer_detail.tagged") });
@@ -185,7 +254,8 @@ export default function CustomerDetail() {
   async function untagPolicy(policyId: string) {
     setBusy(`untag-${policyId}`);
     try {
-      await tagPolicyToCustomer(policyId, null);
+      if (policyId.startsWith(LIC_PICK)) await setLicPolicyCustomer(policyId.slice(LIC_PICK.length), null);
+      else await tagPolicyToCustomer(policyId, null);
       await load();
       toast({ variant: "success", title: t("customer_detail.untagged") });
     } catch (e: unknown) {
@@ -232,6 +302,12 @@ export default function CustomerDetail() {
                   <p className="mt-2 text-sm text-slate-500">
                     {[customer.phone, customer.email, customer.city, customer.dob && t("book.born", { date: format(new Date(`${customer.dob.slice(0, 10)}T00:00:00`), "d MMM yyyy", dl) })].filter(Boolean).join(" · ") || t("customer_detail.no_contact")}
                   </p>
+                  {!customer.dob && (
+                    // No re-reading of old policies (founder, 2026-11-30), so old customers get a birthday by hand.
+                    <button type="button" className="mt-1 min-h-11 text-sm font-semibold text-[#0f766e] hover:underline" onClick={() => setEditOpen(true)}>
+                      {t("customer_detail.add_birthday")}
+                    </button>
+                  )}
                   {customer.notes && <p className="mt-2 text-sm text-slate-400 italic">{customer.notes}</p>}
                 </div>
                 <div className="flex gap-2 shrink-0">
@@ -274,6 +350,8 @@ export default function CustomerDetail() {
 
           <MergeCustomer customer={customer} onMerged={() => void load()} />
 
+          <FamilyCard customer={customer} nominees={nominees} onChanged={() => void load()} />
+
           {/* AGGREGATE STATS */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
@@ -282,7 +360,7 @@ export default function CustomerDetail() {
               <div className="mt-2 flex items-center gap-1.5 flex-wrap">
                 {Object.entries(stats.byType).map(([ty, n]) => (
                   <span key={ty} className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-xs font-bold">
-                    {TYPE_META[ty as InsuranceType]?.emoji ?? "📄"} {tl(ty)} × {n}
+                    {TYPE_META[ty as InsuranceType]?.emoji ?? "📄"} {ty === "lic" ? t("layout.type_lic") : tl(ty)} × {n}
                   </span>
                 ))}
               </div>
@@ -301,6 +379,9 @@ export default function CustomerDetail() {
               {stats.totalPremium != null && (
                 <p className="mt-2 text-[11px] text-slate-400 font-medium">{t("customer_detail.premium_yearly", { amount: formatAmount(Math.round(stats.totalPremium)), priced: stats.pricedCount, total: stats.inForceCount })}</p>
               )}
+              {linkedLic.length > 0 && (
+                <p className="mt-2 text-xs text-slate-500 font-medium">{t("customer_detail.lic_cover_note", { count: linkedLic.length })}</p>
+              )}
             </div>
             <div className="bg-white rounded-xl border border-amber-100 shadow-sm p-5 border-l-4 border-l-amber-400">
               <p className="text-xs font-bold text-amber-500 uppercase tracking-widest mb-1">{t("customer_detail.stat_next_premium")}</p>
@@ -310,10 +391,19 @@ export default function CustomerDetail() {
               {stats.nextPremium && (
                 <button
                   className="mt-1 text-[11px] text-amber-500 font-semibold hover:underline"
-                  onClick={() => setLocation(`/agent/policies/${stats.nextPremium!.policyId}`)}
+                  onClick={() => setLocation(
+                    "lic" in stats.nextPremium! && stats.nextPremium!.lic
+                      ? `/agent/lic/policy/${stats.nextPremium!.policyId}`
+                      : `/agent/policies/${stats.nextPremium!.policyId}`
+                  )}
                 >
                   {t("customer_detail.view_policy")}
                 </button>
+              )}
+              {licUnpaid && (
+                <p className="mt-2 text-xs font-semibold text-red-700">
+                  {t("customer_detail.lic_unpaid", { count: licUnpaid.count, amount: inr(licUnpaid.amount, locale) })}
+                </p>
               )}
             </div>
             <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
@@ -408,7 +498,7 @@ export default function CustomerDetail() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-50">
-                    {policies.length === 0 && (
+                    {policies.length === 0 && linkedLic.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-6 py-12 text-center text-slate-400 italic">
                           {t("customer_detail.no_policies")}
@@ -478,6 +568,59 @@ export default function CustomerDetail() {
                         </tr>
                       );
                     })}
+                    {linkedLic.map(p => {
+                      const key = `${LIC_PICK}${p.policyNo}`;
+                      return (
+                        <tr
+                          key={key}
+                          className="hover:bg-slate-50/60 transition-colors cursor-pointer"
+                          onClick={() => setLocation(`/agent/lic/policy/${p.policyNo}`)}
+                        >
+                          <td className="px-6 py-4" data-label={t("customer_detail.col_policy")} data-cell="title">
+                            <div className="font-semibold text-slate-800">{planLabel(p.planNo)}</div>
+                            <div className="text-[11px] text-slate-400 font-medium mt-0.5">{t("lic.policy_no", { no: p.policyNo })} · {payerName(p.holderName)}</div>
+                          </td>
+                          <td className="px-6 py-4" data-label={t("customer_detail.col_type")}>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">
+                              {t("layout.type_lic")}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_insurer")}>LIC</td>
+                          <td className="px-6 py-4 text-slate-400 text-xs" data-label={t("customer_detail.col_cover")}>{t("customer_detail.lic_no_cover")}</td>
+                          <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_next_premium")}>
+                            {!p.current ? <span className="text-slate-300">—</span> : (
+                              <>
+                                <div>{p.current.status === "paid" ? t("lic.status_paid") : dayText(p.current.dueDate, locale)}</div>
+                                <div className="text-[11px] text-slate-400 font-medium mt-0.5">
+                                  {inr(p.current.instPrem, locale)} · {t(`lic.mode_${p.current.mode}`)}
+                                  {p.current.status !== "paid" && p.current.status !== "due" ? ` · ${t(`lic.status_${p.current.status}`)}` : ""}
+                                </div>
+                              </>
+                            )}
+                          </td>
+                          <td className="px-6 py-4" data-label={t("customer_detail.col_score")}><span className="text-slate-300">—</span></td>
+                          <td className="px-6 py-4 text-right" data-label={t("customer_detail.col_actions")} data-cell="actions" onClick={e => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                onClick={() => window.open(`/agent/lic/policy/${p.policyNo}`, "_blank")}
+                                className="p-1.5 rounded text-slate-400 hover:text-[#0D9488] hover:bg-teal-50 transition-colors"
+                                title={t("customer_detail.open_policy")}
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => untagPolicy(key)}
+                                disabled={busy === `untag-${key}`}
+                                className="p-1.5 rounded text-slate-300 hover:text-red-400 hover:bg-red-50 transition-colors disabled:opacity-50"
+                                title={t("customer_detail.untag")}
+                              >
+                                {busy === `untag-${key}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -490,12 +633,18 @@ export default function CustomerDetail() {
                   className="flex-1 min-w-[240px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0D9488]/30"
                 >
                   <option value="">
-                    {untagged.length === 0 ? t("customer_detail.no_untagged") : t("customer_detail.tag_existing")}
+                    {untagged.length === 0 && untaggedLic.length === 0 ? t("customer_detail.no_untagged") : t("customer_detail.tag_existing")}
                   </option>
                   {sortedUntagged.map(p => (
                     <option key={p.id} value={p.id}>
                       {suggestedPolicyIds.has(p.id) ? "★ " : ""}
                       {(p.policyholder_name || p.name || t("customer_detail.unnamed"))}, {p.insurer || t("customer_detail.unknown_insurer")} ({tl(p.insurance_type)})
+                    </option>
+                  ))}
+                  {untaggedLic.map(({ p, likely }) => (
+                    <option key={`${LIC_PICK}${p.policyNo}`} value={`${LIC_PICK}${p.policyNo}`}>
+                      {likely ? "★ " : ""}
+                      {payerName(p.holderName)}, LIC ({t("lic.policy_no", { no: p.policyNo })})
                     </option>
                   ))}
                 </select>
@@ -507,7 +656,7 @@ export default function CustomerDetail() {
                   {busy?.startsWith("tag-") ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
                   {t("customer_detail.tag_policy")}
                 </Button>
-                {suggestedPolicyIds.size > 0 && (
+                {(suggestedPolicyIds.size > 0 || untaggedLic.some((x) => x.likely)) && (
                   <p className="w-full text-[11px] text-slate-400">{t("customer_detail.star_hint")}</p>
                 )}
               </div>

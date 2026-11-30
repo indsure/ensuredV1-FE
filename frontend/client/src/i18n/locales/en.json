@@ -321,7 +321,17 @@
     "saved_renewed": "Marked as renewed",
     "saved_renewed_desc": "Add the new policy too, so your book and next year's date stay right.",
     "save_failed": "Could not save",
-    "outcome_paid": "Mark outcomes on the paid plan"
+    "outcome_paid": "Mark outcomes on the paid plan",
+    "bday_member": "{{name}} ({{holder}}'s {{relation}})",
+    "bday_member_plain": "{{name}} (on {{holder}}'s policy)",
+    "bday_msg_member": "Hello {{holder}}, wishing {{name}} a very happy birthday! Good health and a wonderful year ahead.",
+    "rel_spouse": "spouse",
+    "rel_son": "son",
+    "rel_daughter": "daughter",
+    "rel_father": "father",
+    "rel_mother": "mother",
+    "rel_brother": "brother",
+    "rel_sister": "sister"
   },
   "dashboard": {
     "good_morning": "Good morning",
@@ -958,7 +968,11 @@
     "deleting": "Deleting…",
     "delete_customer": "Delete customer",
     "cover_breakdown": "Base cover {{base}} + {{extra}} bonus and top-ups",
-    "cover_base": "Base cover {{amount}}"
+    "lic_no_cover": "Not on LIC sheet",
+    "lic_cover_note": "LIC policies not counted ({{count}}): LIC sheets do not show the sum assured.",
+    "lic_unpaid": "LIC premiums overdue ({{count}}): {{amount}}",
+    "cover_base": "Base cover {{amount}}",
+    "add_birthday": "Add birthday"
   },
   "tag_card": {
     "could_not_update": "Could not update",
@@ -983,7 +997,22 @@
     "none_yet": "No customers yet",
     "no_match": "No customers match \"{{query}}\"",
     "customer_word": "customer",
-    "create_and_tag": "Create \"{{name}}\" and link"
+    "create_and_tag": "Create \"{{name}}\" and link",
+    "reason_name_dob": "Same name and birthday",
+    "from_policy": "Read from this policy",
+    "check_first": "Check it against the document before you save.",
+    "field_dob": "Birthday",
+    "field_phone": "Mobile",
+    "field_email": "Email",
+    "save": "Save",
+    "saved": "Saved to the customer",
+    "save_failed": "Could not save",
+    "differs": "This policy says {{policy}}. The customer has {{customer}}.",
+    "call": "Call",
+    "whatsapp": "WhatsApp",
+    "new_customer": "New customer",
+    "new_customer_desc": "No customer matches this policy yet. Add one with one tap:",
+    "add_customer": "Add {{name}}"
   },
   "share_popover": {
     "copy_failed": "Copy failed",
@@ -5523,5 +5552,23 @@
     "phone_bad": "Enter a 10 digit mobile number.",
     "phone_taken": "Another account already uses this number.",
     "phone_failed": "The number was not saved. Please try again."
+  },
+  "family": {
+    "title": "Family",
+    "members": "In this family",
+    "none": "Not in a family yet.",
+    "may_be": "May be family",
+    "add": "Add to family",
+    "not": "Not family",
+    "leave": "Remove from family",
+    "added": "Added to the family",
+    "removed": "Removed from the family",
+    "dismissed": "We will not suggest this again",
+    "failed": "Could not update the family",
+    "reason_middle_is_first": "{{who}}'s middle name is {{name}}",
+    "reason_same_middle": "Same middle name ({{name}}) and surname",
+    "reason_same_phone": "Same phone number",
+    "reason_same_email": "Same email",
+    "reason_nominee": "Nominee on {{who}}'s policy"
   }
 }

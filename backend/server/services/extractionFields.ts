@@ -10,6 +10,8 @@
  * (the review form + Excel export are driven by the same field list).
  */
 
+import { HOLDER_CONTACT_RULE } from "../../../shared/holderDetails";
+
 export type FieldType = "text" | "number" | "date" | "json";
 
 /** Shared `clients` columns a field can also populate, so the unified
@@ -334,18 +336,34 @@ export function buildExtractionPrompt(type: DataEntryType): string {
 - "policy_type_stated": the kind of insurance exactly as the document names it (for example "Personal Accident", "Shopkeeper's Package", "Public Liability"). Copy the document's own words. If the document does not name it, use null; do not work it out from the cover.`
       : "";
 
+  /* Life and term also read the customer's own DOB / mobile / email. These keys are NOT in
+     EXTRACTION_FIELDS on purpose: extractStructuredData moves them into clients.holder_details,
+     so they never reach extracted_data (Excel export, share link, bot, review form). */
+  const readsHolder = type === "life" || type === "term";
+  const holderLines = readsHolder
+    ? `,
+  "proposer_dob": <Policyholder / proposer date of birth (date, format YYYY-MM-DD)>,
+  "life_assured_dob": <Life assured date of birth (date, format YYYY-MM-DD)>,
+  "proposer_mobile": <Policyholder's own mobile number>,
+  "proposer_email": <Policyholder's own email>`
+    : "";
+  const holderRule = readsHolder
+    ? `
+- "proposer_dob", "life_assured_dob", "proposer_mobile", "proposer_email": ${HOLDER_CONTACT_RULE}`
+    : "";
+
   return `You are an insurance policy data-entry assistant for ${TYPE_PROMPT_NAME[type]} insurance.
 Read the provided policy document text and extract ONLY the fields below.
 Return STRICTLY a single JSON object with EXACTLY these keys and nothing else:
 
 {
-${lines}
+${lines}${holderLines}
 }
 
 Rules:
 - Use null for any field not clearly stated in the document. Do NOT guess or infer.
 - Dates must be formatted as YYYY-MM-DD.
-- Numeric fields must contain a plain number (e.g. 500000), no currency symbols, commas, or words.${odTpRule}${nextPremiumRule}${evidenceRule}${otherRule}
+- Numeric fields must contain a plain number (e.g. 500000), no currency symbols, commas, or words.${odTpRule}${nextPremiumRule}${evidenceRule}${otherRule}${holderRule}
 - Do NOT add extra keys, comments, or markdown. Return only the raw JSON object.`;
 }
 

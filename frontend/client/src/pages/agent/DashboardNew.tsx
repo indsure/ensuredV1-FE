@@ -10,6 +10,8 @@ import { toast } from "@/hooks/use-toast";
 import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { tOr } from "@/i18n";
+import { floaterBirthdays, type HolderDetails } from "@shared/holderDetails";
+import { sameName } from "@shared/personNames";
 import { FreePlanBanner } from "@/components/agent/PaidOnly";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { LicDueCard } from "@/components/agent/LicDueCard";
@@ -44,6 +46,9 @@ const PAGE = 1000;
 const SHOW = 6;
 
 type Person = { id: string; name: string | null; phone: string | null; dob: string | null };
+type HeldRow = { id: string; customer_id: string | null; client_phone: string | null; holder_details: HolderDetails | null };
+/** One row of the birthday tile: a customer, or a member on a customer's floater. */
+type BdayPerson = Person & { label: string; wish: string };
 type Failed = { id: string; policy_name: string | null; name: string | null; error_message: string | null; created_at: string | null };
 
 function greetingKey() {
@@ -60,6 +65,7 @@ export default function DashboardNew() {
 
   const [rows, setRows] = useState<HomeRow[]>([]);
   const [people, setPeople] = useState<Map<string, Person>>(new Map());
+  const [held, setHeld] = useState<HeldRow[]>([]);
   const [leadsDue, setLeadsDue] = useState<Lead[]>([]);
   const [prospectsDue, setProspectsDue] = useState<LeadPolicyWithLead[]>([]);
   const [queue, setQueue] = useState<number | null>(null);
@@ -99,7 +105,7 @@ export default function DashboardNew() {
 
       // Side blocks. Each one failing only empties its own block.
       const t0 = startOfDay(new Date());
-      const [cust, leads, prospects, q, f, st, rep] = await Promise.allSettled([
+      const [cust, leads, prospects, q, f, st, rep, held] = await Promise.allSettled([
         fetchAllRows<Person>((from, to) =>
           supabase.from("customers").select("id, name, phone, dob").eq("agent_id", agentId).order("id").range(from, to)),
         fetchLeads(agentId),
@@ -114,10 +120,15 @@ export default function DashboardNew() {
           new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + MONTH_DAYS),
         ),
         fetchReplacedIds(agentId),
+        // Floater members' birthdays (migration 044). Fails quietly on a database without it.
+        fetchAllRows<HeldRow>((from, to) =>
+          supabase.from("clients").select("id, customer_id, client_phone, holder_details")
+            .eq("agent_id", agentId).eq("status", "done").not("holder_details", "is", null).order("id").range(from, to)),
       ]);
       setReplaced(rep.status === "fulfilled" ? rep.value : new Set());
       setStatuses(st.status === "fulfilled" ? st.value : null);
       setPeople(cust.status === "fulfilled" ? new Map(cust.value.map((p) => [p.id, p])) : new Map());
+      setHeld(held.status === "fulfilled" ? held.value : []);
       setLeadsDue(leads.status === "fulfilled" ? leads.value.filter(isFollowUpDue) : []);
       // Same window as the advisor's own book: up to 30 days late, or due this week.
       setProspectsDue(prospects.status === "fulfilled"
@@ -203,7 +214,30 @@ export default function DashboardNew() {
   const chartMax = Math.max(1, ...chart.map((b) => b.amount));
   const chartTypes = ["health", "motor", "life", "term"].filter((ty) => s.money.some((p) => p.type === ty && p.yearly != null));
 
-  const birthdays = useMemo(() => upcomingBirthdays(Array.from(people.values()), today), [people, today]);
+  const birthdays = useMemo(() => {
+    const first = (n: string | null | undefined) => (n ?? "").trim().split(/\s+/)[0] ?? "";
+    const list: BdayPerson[] = Array.from(people.values()).map((p) => ({
+      ...p,
+      label: p.name ?? "",
+      wish: t("ahome.bday_msg", { name: first(p.name) }),
+    }));
+    // A floater stays one customer, so its members are listed here under the holder's name,
+    // and the wish goes to the holder's phone.
+    for (const m of floaterBirthdays(held, people, sameName)) {
+      const rel = m.relation && m.relation !== "other" ? tOr(t, `ahome.rel_${m.relation}`, "") : "";
+      list.push({
+        id: m.id,
+        name: m.name,
+        phone: m.phone,
+        dob: m.dob,
+        label: m.holder
+          ? rel ? t("ahome.bday_member", { name: m.name, holder: first(m.holder), relation: rel }) : t("ahome.bday_member_plain", { name: m.name, holder: first(m.holder) })
+          : m.name,
+        wish: m.holder ? t("ahome.bday_msg_member", { name: first(m.name), holder: first(m.holder) }) : t("ahome.bday_msg", { name: first(m.name) }),
+      });
+    }
+    return upcomingBirthdays(list, today);
+  }, [people, held, today, t]);
   const familyNextDue = useMemo(() => {
     const m = new Map<string, Due>();
     for (const d of due) {
@@ -443,12 +477,12 @@ export default function DashboardNew() {
               label={t("ahome.o_bday")}
               value={birthdays.length}
               desc={t("ahome.o_bday_desc")}
-              names={birthdays.map((b) => `${b.person.name ?? ""} (${b.days === 0 ? t("ahome.today") : dateText(b.date)})`)}
+              names={birthdays.map((b) => `${b.person.label} (${b.days === 0 ? t("ahome.today") : dateText(b.date)})`)}
               cta={t("ahome.o_bday_cta")}
               href="/agent/customers"
             >
               {birthdays.slice(0, 2).map((b) => {
-                const wa = waHref(b.person.phone, t("ahome.bday_msg", { name: (b.person.name ?? "").split(" ")[0] }));
+                const wa = waHref(b.person.phone, b.person.wish);
                 return wa ? (
                   <a key={b.person.id} href={wa} target="_blank" rel="noopener noreferrer"
                     className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-green-600 px-3 text-sm font-bold text-white hover:bg-green-700">
