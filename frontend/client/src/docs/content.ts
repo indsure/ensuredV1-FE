@@ -644,7 +644,7 @@ export const DOC_SECTIONS: DocSection[] = [
           { t: "h2", text: "Link an LIC policy to a customer", id: "link" },
           {
             t: "p",
-            text: "Open the policy and choose the customer it belongs to, or press **Link policy** on the customer's page. The link stays when you upload next month's sheets. LIC sheets carry no phone number, so **Remind on WhatsApp** asks you who to send it to.",
+            text: "Open the policy and choose the customer it belongs to, or press **Link policy** on the customer's page. The link stays when you upload next month's sheets. LIC sheets carry no phone number, so **Remind on WhatsApp** asks you who to send it to. Customers are on the paid plan, so on the Free plan you see your LIC policies but cannot link them to a customer.",
           },
           { t: "h2", text: "Uploaded the wrong file?", id: "remove" },
           {
@@ -964,7 +964,7 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "Sharing a report with your client is free on every plan.",
               "Comparing plans from our list is free on every plan.",
-              "LIC premium due and the LIC Plan Directory are free on every plan, including Free.",
+              "LIC premium due and the LIC Plan Directory are free on every plan, including Free. Linking an LIC policy to a customer needs the paid plan, like Customers.",
               "Customers, leads, renewals, the Cover Calculator, WhatsApp drafts and every other tool are on the paid plan.",
             ],
           },
@@ -1051,7 +1051,7 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "faq",
             items: [
               { q: "I am an LIC agent. How does IndSure help?", a: "Upload the Premium due list and Commission sheet LIC gives you, and IndSure shows which customers have not paid yet, who is past the grace period, and lets you remind them on WhatsApp. See [LIC premium due](/docs/lic)." },
-              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks." },
+              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks. Linking an LIC policy to a customer needs the paid plan, because Customers is on the paid plan." },
               { q: "Does reading LIC sheets use a policy check?", a: "No. LIC sheets do not use a policy check." },
               { q: "Can I upload a photo of the sheet?", a: "No. Upload the PDF from the LIC agent portal. A photo or a scan cannot be read, and the sheet is not saved." },
               { q: "A customer paid, but shows as not paid. Why?", a: "LIC sends commission sheets in batches. Upload the next batch and the payment shows. See [LIC premium due](/docs/lic#provisional)." },

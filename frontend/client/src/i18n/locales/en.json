@@ -2746,6 +2746,7 @@
     "history": "Sheets you uploaded",
     "h_due": "Premium due list, {{month}}",
     "h_cm": "Commission sheet, batch {{batch}} of {{month}}",
+    "h_meta_one": "1 row · uploaded {{date}} · agent code {{code}}",
     "h_meta": "{{count}} rows · uploaded {{date}} · agent code {{code}}",
     "remove_confirm": "Remove {{name}}?",
     "remove_yes": "Yes, remove",
