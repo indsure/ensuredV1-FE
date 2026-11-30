@@ -285,7 +285,9 @@ export default function CustomerTagCard({
               <p className="text-xs text-slate-400 italic px-1">{t("tag_card.no_match", { query: search })}</p>
             )}
 
-            {read && suggestions.length === 0 && (hint.name ?? "").trim() ? (
+            {/* A strong match (same name, phone, email or birthday) means this person is
+                probably already a customer; a weak "similar name" should not hide this. */}
+            {read && !suggestions.some((x) => x.score >= 80) && (hint.name ?? "").trim() ? (
               <div className="space-y-2 rounded-xl border border-[#0D9488]/25 bg-[#0D9488]/5 p-3">
                 <p className="text-sm font-semibold text-slate-800">{t("tag_card.new_customer")}</p>
                 <p className="text-sm text-slate-600">{t("tag_card.new_customer_desc")}</p>
