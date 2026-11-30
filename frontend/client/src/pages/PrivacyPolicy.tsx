@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 
-const LAST_UPDATED = "2 November 2026";
+const LAST_UPDATED = "30 November 2026";
 const EFFECTIVE_DATE = "27 October 2026";
 
 const sections = [
@@ -31,6 +31,16 @@ Our registered contact email is tech@indsure.in. For all data-related queries, p
 We store the documents you upload, and the reports we make from them, because keeping them is the service: your saved policies stay in your account so you can open them again, see all your cover in one place and get renewal reminders. If an advisor uploads your policy, it is stored in that advisor's client records for the same reason.
 
 A stored document stays until the policy is deleted, by you in your account or by your advisor in theirs. Deleting a policy deletes its document and its report. A report from a check that was never saved to an account is deleted after 90 days. See Section 5 for every retention period, including backups.`,
+      },
+      {
+        title: "2.1a Contact details and birthdays read from a policy",
+        body: `When an advisor uploads a health, life or term policy, we read the policyholder's date of birth, mobile number and email address from the document. On a family health policy, we also read each insured person's name, date of birth and relation to the policyholder. We keep these details only in that advisor's copy of the policy. They are never part of a report, and never shown on a link the advisor shares.
+
+We use them for two things: to file the policy under the right customer in the advisor's records, and to remind the advisor of birthdays. A detail read from a policy is only saved to a customer's record when the advisor chooses to save it. A phone number is kept only if it is a mobile number printed on the document, and a date of birth only if it matches the age the same policy shows.
+
+When you check your own policy on IndSure, these details are read in the same way but are not kept.
+
+Advisors can also group their customers into families. IndSure may suggest that two customers are related, for example from a shared surname and middle name, a shared phone number, or a nominee. It is only a suggestion inside the advisor's own records, and nothing is grouped unless the advisor does it.`,
       },
       {
         title: "2.2 Health and personal information",
@@ -83,6 +93,7 @@ We do not request or collect precise GPS location on these pages. IndSure remain
       { purpose: "Generate personalised insurance recommendations", data: "Age, health info, income, location", basis: "Consent (you voluntarily provide this)" },
       { purpose: "Power Sach AI chat responses", data: "Chat messages, current report", basis: "Performance of service" },
       { purpose: "Create and manage your agent account", data: "Name, email, phone, city, firm, empanelments", basis: "Performance of contract (agent agreement)" },
+      { purpose: "File a policy under the right customer and remind the advisor of birthdays", data: "Date of birth, mobile number and email read from the policy; family members' names and dates of birth", basis: "Performance of service (the advisor uploaded the policy to manage it)" },
       { purpose: "Improve our analysis accuracy", data: "Anonymised, aggregated report data", basis: "Legitimate interest: data is de-identified before use" },
       { purpose: "Take payment for a paid plan and keep billing records", data: "Name, email, mobile number, plan, amount, payment reference", basis: "Performance of contract, and legal obligation to keep accounts" },
       { purpose: "Run the WhatsApp assistant for advisors who connect it", data: "WhatsApp number, messages and files the advisor sends it", basis: "Performance of service (the advisor turned it on)" },
@@ -131,6 +142,7 @@ We do not request or collect precise GPS location on these pages. IndSure remain
     table: [
       { type: "Uploaded policy documents", period: "Until the policy is deleted", notes: "Deleted by you in your account, or by your advisor in their client records. Deleting a policy deletes its document." },
       { type: "Files uploaded before signing up", period: "24 hours", notes: "If you upload a policy and do not finish creating an account, the file is deleted automatically after 24 hours." },
+      { type: "Contact details and birthdays read from a policy", period: "Until the policy is deleted", notes: "Deleted with the policy. A detail the advisor saved to a customer's record stays until that customer is deleted. Family groups and \"not family\" choices are deleted with the customers they link." },
       { type: "Policy reports", period: "Until the policy is deleted", notes: "A report from a check that was never saved to an account is deleted after 90 days. Share links stop working when the policy is deleted." },
       { type: "Cover calculations made by an advisor", period: "While the client they belong to exists", notes: "A calculation not linked to a client, or whose client has been deleted, is deleted after 90 days." },
       { type: "Cover calculations you make yourself", period: "90 days", notes: "While you are filling it in, your answers are saved only in your own browser. When you finish, the report is saved with us so you can open or share its link, and it is deleted after 90 days." },
