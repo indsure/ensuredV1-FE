@@ -35,37 +35,34 @@ passwords, API keys or tokens, and is not enabled automatically by `git clone`:
 git config core.hooksPath .githooks
 ```
 
-### 3. Configure Environment
+### 3. Run the Application (local database, fake data)
 
-Create a `.env` in the root directory — that is the file the backend loads:
+Needs Node 22 (see `.nvmrc`) and Docker Desktop running. No `.env` is needed.
 
 ```bash
-cp .env.example .env
+npm install && npm install --prefix backend && npm install --prefix frontend && npm install --prefix scripts/dev-db
+npm run db:start     # local Supabase in Docker (first time: then npm run db:reset for fake data)
+npm run dev          # backend + frontend against the local database
 ```
 
-`.env.example` lists every variable the code reads. At minimum set
-`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and
-`GEMINI_API_KEY`. Never commit `.env` itself.
+- Open http://127.0.0.1:5412 and sign in as `advisor@example.test` (password in `scripts/dev-db/README.md`)
+- Backend API: http://127.0.0.1:5000 (the dev server forwards `/api` to it)
+- Gemini, Cashfree, mail, WhatsApp and analytics are off, and any `.env` in the folder is ignored
 
-Note: Vite reads frontend variables from `frontend/client/.env`, not the repo
-root — the `VITE_*` values go there.
+### 4. Running against the real database (only when you mean to)
 
-### 4. Run the Application
+`npm run dev:against-prod` starts the backend with the repo-root `.env`, which points at the
+shared database that beta and production use. Real customers' data, real Gemini spend.
 
-**Development (frontend + backend):**
-
-Terminal 1 – backend:
 ```bash
-cd backend && npm install && npm run dev
+cp .env.example .env   # fill in real values; never commit .env
+npm run dev:against-prod
+npm run dev:client     # in a second terminal
 ```
 
-Terminal 2 – frontend:
-```bash
-cd frontend && npm install && npm run dev
-```
-
-- Frontend: http://localhost:5173  
-- Backend API: http://localhost:5000 (proxied via Vite when using frontend dev server)
+`.env.example` lists every setting the code reads and marks the ones production needs.
+`npm run check:env` (also run in CI) fails if the code reads a setting that is not listed.
+Vite reads frontend variables from `frontend/client/.env`, not the repo root.
 
 ## 📁 Project Structure (Frontend / Backend split)
 
@@ -96,8 +93,11 @@ Set `VITE_API_URL` to your backend URL when building for production (see `fronte
 
 ### Run backend only
 
+`cd backend && npm run dev` starts the same local setup as the repo root (backend and frontend,
+local database). For the backend alone against the real database (repo-root `.env`):
+
 ```bash
-cd backend && npm install && npm run dev
+cd backend && npm install && npm run dev:against-prod
 ```
 
 ### Deploy frontend on Vercel

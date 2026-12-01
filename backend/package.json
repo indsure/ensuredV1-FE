@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "tsx server/index.ts",
+    "dev": "node ../scripts/dev-db/launch.mjs",
+    "dev:against-prod": "tsx server/index.ts",
     "dev:legacy": "tsx server/index.ts",
     "dev:nodemon": "nodemon --exec tsx server/index.ts",
     "build": "tsc --noEmit",

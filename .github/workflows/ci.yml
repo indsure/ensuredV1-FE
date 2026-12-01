@@ -26,7 +26,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -40,6 +40,9 @@ jobs:
           npm ci --no-audit --no-fund --prefix backend
           npm ci --no-audit --no-fund --prefix frontend
           npm ci --no-audit --no-fund --prefix whatsapp-bot
+
+      - name: Every setting the code reads is in .env.example
+        run: node checks/env-contract.mjs
 
       - name: Backend type check
         run: npm run check
@@ -76,7 +79,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: scripts/dev-db/package-lock.json
 
