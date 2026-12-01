@@ -194,7 +194,7 @@ export function registerCorporateRoutes(app: Express, deps: Partial<Deps> & { st
       if (email === ownerEmail()) {
         if (passwordMatches(password, String(process.env.CORP_LOGIN_HASH))) { user = { email, name: "Admin", role: "admin" }; if (await orgsOn()) await auth.logEvent(pool, 1, "Admin", "Signed in", "Email sign-in"); }
       } else {
-        const { rows } = await pool.query("SELECT email, name, role, password_hash, active FROM corp_users WHERE email = $1", [email]).catch((e) => { if (missingTables(e)) return { rows: [] as any[] }; throw e; });
+        const { rows } = await pool.query("SELECT email, name, role, password_hash, active FROM corp_users WHERE email = $1", [email]).catch((e: unknown) => { if (missingTables(e)) return { rows: [] as any[] }; throw e; });
         // Hash even with no such login, so a wrong email takes as long as a wrong password.
         const ok = passwordMatches(password, rows[0]?.password_hash || process.env.CORP_LOGIN_HASH || "");
         if (rows[0] && ok && rows[0].active) { user = { email, name: rows[0].name, role: rows[0].role }; if (await orgsOn()) await auth.logEvent(pool, 1, rows[0].name, "Signed in", "Email sign-in"); pool.query("UPDATE corp_users SET last_login = now() WHERE email = $1", [email]).catch(() => {}); }
