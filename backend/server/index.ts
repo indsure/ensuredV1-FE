@@ -19,6 +19,7 @@ import { registerRoutes, analysisJobs, getUserIdFromToken, sweepInterruptedJobs 
 import { serveStatic } from "./static";
 import { pool } from "./lib/db";
 import { log } from "./lib/logger";
+import { checkSettings, reportSettings } from "./lib/requiredEnv";
 import { containsPersonalData } from "./lib/pii";
 import { parseIntent, answerFromData } from "./services/sachRetrieval";
 import { sendMail } from "./lib/mailer";
@@ -855,6 +856,9 @@ function formatSachINR(n: number): string {
 /* ---------------- BOOTSTRAP ---------------- */
 
 async function start() {
+  // Required production settings (lib/requiredEnv.ts). Warns by default; with
+  // SETTINGS_CHECK=enforce a gap stops the server here, before it serves anything.
+  if (!reportSettings(checkSettings())) process.exit(1);
   await registerRoutes(server, app);
   // Only the live API owns the shared database's in-flight jobs. A local dev
   // server pointed at the same database must not mark live checks as failed.
