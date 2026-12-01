@@ -22,7 +22,7 @@ import { changeInsuranceType, loadPolicyValueRows, saveExtractedData } from "./s
 import { extractWordingProfile, hashText } from "./services/wordingCompare";
 import { logGeminiUsage, extractUsage, hashActor } from "./services/geminiUsage";
 import { buildComparison, compareMany, type WordingProfile } from "./types/wordingProfile";
-import { filterHospitalNetwork, getHospitalSamples } from "./data/insurance_networks/filter_engine";
+import { filterHospitalNetwork, getHospitalSamples, getNetworkMeta, isKnownInsurer, isKnownPlace, searchHospitals } from "./data/insurance_networks/filter_engine";
 import { saveHolderAndLink } from "./services/customerLink";
 import { shareDetails } from "../../shared/dataEntryShare";
 import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type OwnedTable } from "./services/accountData";
@@ -1455,28 +1455,58 @@ export async function registerRoutes(
     }
   );
 
-  /* ── Public: Get Sample Hospital Names ──────────────────────────────── */
+  /* ── Public: Cashless hospital finder (/find-provider) ─────────────── */
 
-  app.get("/api/hospitals/samples", async (req, res) => {
-    try {
-      const { city, pincode, limit = "10" } = req.query;
+  // Insurers, list dates, and the states and cities that have hospitals. Changes
+  // only when hospitals.json is rebuilt, so browsers may keep it for an hour.
+  app.get("/api/hospitals/meta", (_req, res) => {
+    const meta = getNetworkMeta();
+    if (!meta) return res.status(503).json({ error: "Hospital lists are not available right now." });
+    res.set("Cache-Control", "public, max-age=3600");
+    res.json(meta);
+  });
 
-      log.debug("hospital samples request", { city, pincode, limit });
-      
-      const samples = getHospitalSamples({
-        city: city as string | undefined,
-        pincode: pincode as string | undefined,
-        limit: parseInt(limit as string, 10),
-      });
+  // Search by insurer + hospital name and/or place. Public and unauthenticated,
+  // and rules.md bars rate-limit middleware, so every input is checked against
+  // the data and the page size is capped. The work is an in-memory scan of
+  // ~47k rows, a few milliseconds.
+  app.get("/api/hospitals/search", (req, res) => {
+    const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+    const insurer = str(req.query.insurer, 40);
+    const q = str(req.query.q, 80);
+    const state = str(req.query.state, 60);
+    const city = str(req.query.city, 60);
+    const pincode = str(req.query.pincode, 6);
+    const offset = Number.parseInt(str(req.query.offset, 5) || "0", 10);
 
-      log.debug("hospital samples returned", { count: samples.length });
-      res.json(samples);
-    } catch (error: any) {
-      console.error("[Hospital Samples] Error:", error);
-      res.status(500).json({
-        error: "Failed to get hospital samples",
-      });
+    if (insurer && !isKnownInsurer(insurer)) return res.status(400).json({ error: "Unknown insurer." });
+    if (state && !isKnownPlace("state", state)) return res.status(400).json({ error: "Unknown state." });
+    if (city && !isKnownPlace("city", city)) return res.status(400).json({ error: "Unknown city." });
+    if (!/^\d{0,5}$/.test(str(req.query.offset, 6))) return res.status(400).json({ error: "Bad page." });
+    if (pincode && !/^[1-9]\d{5}$/.test(pincode)) return res.status(400).json({ error: "A pincode has 6 digits." });
+    if (!pincode && !city && !state && q.replace(/[^a-z0-9]/gi, "").length < 3) {
+      return res.status(400).json({ error: "Type a hospital name, a pincode, or pick a city." });
     }
+
+    const result = searchHospitals({
+      insurer: insurer || undefined,
+      q: q || undefined,
+      state: state || undefined,
+      city: city || undefined,
+      pincode: pincode || undefined,
+      offset: Number.isFinite(offset) ? offset : 0,
+    });
+    if (!result) return res.status(503).json({ error: "Hospital lists are not available right now." });
+    res.json(result);
+  });
+
+  // Old /find-provider page (still on main / indsure.in) loads sample names per
+  // card from here. Remove once main has the new page.
+  app.get("/api/hospitals/samples", (req, res) => {
+    const city = typeof req.query.city === "string" ? req.query.city.slice(0, 60) : undefined;
+    const pincode = typeof req.query.pincode === "string" && /^\d{6}$/.test(req.query.pincode) ? req.query.pincode : undefined;
+    const limit = Number.parseInt(String(req.query.limit ?? "10"), 10);
+    res.json(getHospitalSamples({ city, pincode, limit: Number.isFinite(limit) ? limit : 10 }));
   });
 
   /* ── Public: Hospital Network Filter ────────────────────────────────── */

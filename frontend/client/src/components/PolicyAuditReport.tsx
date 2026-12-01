@@ -56,6 +56,30 @@ const DEDUCTION_CATEGORY_LABELS: Record<string, string> = {
     NET_COVER: "Net cover penalty",
 };
 
+/** Insurer name as printed on a policy -> the slug in /api/hospitals. Only
+ *  insurers whose network list we hold; anything else returns null. */
+const INSURER_SLUGS: [RegExp, string][] = [
+    [/star health/i, "star_health"],
+    [/care health|religare/i, "care_health"],
+    [/niva|max bupa/i, "niva_bupa"],
+    [/hdfc/i, "hdfc_ergo"],
+    [/icici/i, "icici_lombard"],
+    [/aditya birla|\babhi\b/i, "aditya_birla"],
+    [/bajaj/i, "bajaj_allianz"],
+    [/tata aig/i, "tata_aig"],
+    [/reliance/i, "reliance"],
+    [/manipal|cigna/i, "manipal_cigna"],
+    [/kotak/i, "kotak_general"],
+    [/magma/i, "magma_hdi"],
+    [/universal sompo/i, "universal_sompo"],
+    [/zuno|edelweiss/i, "zuno"],
+    [/galaxy/i, "galaxy_health"],
+];
+function insurerSlugFor(name?: string | null): string | null {
+    if (!name) return null;
+    return INSURER_SLUGS.find(([re]) => re.test(name))?.[1] ?? null;
+}
+
 interface PolicyAuditReportProps {
     data: ForensicAuditReport;
     hideNav?: boolean;
@@ -739,27 +763,20 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                 const cityRow = result.cityLevel?.[0];
                 if (!cityRow) return;
 
-                // Sum all insurer counts to get total unique hospitals in city
-                const total = cityRow.insurers?.reduce(
-                    (sum: number, ins: any) => sum + (ins.hospital_count ?? 0), 0
-                ) ?? 0;
-                setHospitalCount(total);
+                // The API counts each hospital once. Adding the per-insurer
+                // counts, as this used to, counted a hospital on ten networks
+                // ten times.
+                setHospitalCount(typeof cityRow.unique_hospital_count === "number" ? cityRow.unique_hospital_count : null);
 
-                // Match insurer slug against policy insurer name + remarks
-                const insurerHint = [
-                    data.identity?.insured_names?.join(" ") ?? "",
-                    data.network_limitations?.remarks ?? "",
-                ].join(" ").toLowerCase();
-
-                const matched = cityRow.insurers?.find((ins: any) => {
-                    const slugWords = ins.insurer_slug.toLowerCase().replace(/_/g, " ").split(" ");
-                    return slugWords.some((word: string) => word.length > 3 && insurerHint.includes(word));
-                });
-
+                // The policy's own insurer, from the row that owns the report.
+                // This used to match against the insured people's names, which
+                // never names the insurer. No confident match = no number.
+                const slug = insurerSlugFor(pdfMeta?.insurer);
+                const matched = slug ? cityRow.insurers?.find((ins: any) => ins.insurer_slug === slug) : null;
                 setInsurerHospitalCount(matched?.hospital_count ?? null);
             })
             .catch(() => { });
-    }, [data.identity?.city]);
+    }, [data.identity?.city, pdfMeta?.insurer]);
 
     return (
         <div className={`font-sans text-[var(--color-navy-900)] ${!hideNav ? 'min-h-screen bg-[var(--color-cream-main)] pb-20' : 'bg-transparent'}`}>
