@@ -1472,14 +1472,15 @@ export async function registerRoutes(
   // ~47k rows, a few milliseconds.
   app.get("/api/hospitals/search", (req, res) => {
     const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-    const insurer = str(req.query.insurer, 40);
+    // One slug or several, comma-separated: "hdfc_ergo,manipal_cigna".
+    const insurers = [...new Set(str(req.query.insurer, 400).split(",").map((x) => x.trim()).filter(Boolean))];
     const q = str(req.query.q, 80);
     const state = str(req.query.state, 60);
     const city = str(req.query.city, 60);
     const pincode = str(req.query.pincode, 6);
     const offset = Number.parseInt(str(req.query.offset, 5) || "0", 10);
 
-    if (insurer && !isKnownInsurer(insurer)) return res.status(400).json({ error: "Unknown insurer." });
+    if (insurers.length > 15 || insurers.some((x) => !isKnownInsurer(x))) return res.status(400).json({ error: "Unknown insurer." });
     if (state && !isKnownPlace("state", state)) return res.status(400).json({ error: "Unknown state." });
     if (city && !isKnownPlace("city", city)) return res.status(400).json({ error: "Unknown city." });
     if (!/^\d{0,5}$/.test(str(req.query.offset, 6))) return res.status(400).json({ error: "Bad page." });
@@ -1489,7 +1490,7 @@ export async function registerRoutes(
     }
 
     const result = searchHospitals({
-      insurer: insurer || undefined,
+      insurers,
       q: q || undefined,
       state: state || undefined,
       city: city || undefined,
