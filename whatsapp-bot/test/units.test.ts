@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { guessType, commercialTitle, devanagariShare, looksLikePdf, looksLikePolicy, inspectPdf } from "../src/core/pdfInspect.js";
+import { guessType, commercialTitle, devanagariShare, looksLikePdf, looksLikePolicy, inspectPdf, pdfHeaderAt } from "../src/core/pdfInspect.js";
 import { parseCaption, ruleIntent, namedPerson, linkCode } from "../src/core/intents.js";
 import { redact } from "../src/log.js";
 import { captionIsFileName } from "../src/core/bot.js";
@@ -80,6 +80,12 @@ test("Hindi share", () => {
 test("PDF magic bytes", () => {
   assert.ok(looksLikePdf(Buffer.from("%PDF-1.7\n...")));
   assert.ok(!looksLikePdf(Buffer.from("PK\u0003\u0004 docx")));
+  // A few bytes before the header (a BOM, a blank line, portal junk) is still a PDF, as in Acrobat.
+  const padded = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0x0d, 0x0a]), Buffer.from("%PDF-1.4\n...")]);
+  assert.ok(looksLikePdf(padded));
+  assert.equal(pdfHeaderAt(padded), 5);
+  assert.ok(!looksLikePdf(Buffer.concat([Buffer.alloc(1100, 0x20), Buffer.from("%PDF-1.4")])));
+  assert.ok(!looksLikePdf(Buffer.from("<html><body>Session expired</body></html>")));
 });
 
 test("real pdfjs read of a generated text PDF", async () => {

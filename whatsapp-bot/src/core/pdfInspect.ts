@@ -266,6 +266,13 @@ export async function inspectPdf(buf: Buffer): Promise<Inspection> {
 }
 
 /** Is this file a PDF? Checks the magic bytes, not just the name. */
+/** Where the "%PDF-" header starts, or -1. PDF readers (Acrobat, pdf.js) accept it anywhere in
+ *  the first 1024 bytes, and some insurer and portal PDFs carry a few bytes before it; the bot
+ *  used to demand byte 0 and told the advisor such a policy was not a PDF (2026-12-01). */
+export function pdfHeaderAt(buf: Buffer): number {
+  return buf.subarray(0, 1024).indexOf("%PDF-", 0, "latin1");
+}
+
 export function looksLikePdf(buf: Buffer): boolean {
-  return buf.length > 4 && buf.subarray(0, 5).toString("latin1") === "%PDF-";
+  return buf.length > 4 && pdfHeaderAt(buf) >= 0;
 }

@@ -16,7 +16,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Engine, ClaimEditRow, ClientSummary, PolicyFields, RenewalRow } from "../engine.js";
 import type { InboundMessage, Transport } from "../transport/types.js";
-import { MIN_TEXT, inspectPdf, looksLikePdf, looksLikePolicy, POLICY_TYPES, sameInsured, type Inspection, type PolicyType } from "./pdfInspect.js";
+import { MIN_TEXT, inspectPdf, looksLikePdf, looksLikePolicy, pdfHeaderAt, POLICY_TYPES, sameInsured, type Inspection, type PolicyType } from "./pdfInspect.js";
 import { insurerWord, parseExtra, licPlanReply, ridersReply, typeWord } from "./extras.js";
 import { birthdaysReply, familyReply, leadPolicyLines, licDueReply, licPolicyReply, licRefusedReply, licSavedReply, licSheetKind, planPickLines, typeName } from "./extrasReplies.js";
 import { resolvePartnerCompanies } from "../shared/data/insurer-aliases.js";
@@ -501,8 +501,14 @@ export class Bot {
 
     await this.say(to, agentId, T.received(), "analyze");
 
-    const buf = await this.d.transport.downloadMedia(msg);
-    if (!looksLikePdf(buf)) return this.say(to, agentId, T.notPdf(), "not_pdf");
+    const raw = await this.d.transport.downloadMedia(msg);
+    if (!looksLikePdf(raw)) {
+      // Only the size and the first bytes (a file signature, no content) so a refusal can be traced.
+      log.warn("pdf refused: no %PDF- header", { bytes: raw?.length ?? 0, head: raw ? raw.subarray(0, 8).toString("hex") : "", mime: msg.mimeType || "" });
+      return this.say(to, agentId, T.notPdf(), "not_pdf");
+    }
+    // Bytes before the header are dropped, so the hash and the stored file are the PDF itself.
+    const buf = raw.subarray(pdfHeaderAt(raw));
     if (buf.length > MAX_BYTES) return this.say(to, agentId, T.tooLarge(), "too_large");
 
     const sha = sha256(buf);
