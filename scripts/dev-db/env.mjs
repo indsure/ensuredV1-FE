@@ -3,7 +3,7 @@
 // Every value comes from `supabase status` (the local stack). Nothing here reads
 // the repo's .env files, and nothing here ever holds the shared prod database URL.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,17 +66,5 @@ export function assertNoProd(env, label) {
   }
 }
 
-/**
- * The repo-root .env/.env.local are loaded by backend/server/loadEnv.ts for any key
- * we do not set. In this worktree they must not exist, or must hold nothing hosted.
- */
-export function assertRootEnvFilesSafe() {
-  for (const f of [".env", ".env.local"]) {
-    const p = path.join(ROOT, f);
-    if (!existsSync(p)) continue;
-    const txt = readFileSync(p, "utf8");
-    if (PROD_MARKERS.some((re) => re.test(txt))) {
-      die(`${f} in ${ROOT} contains a hosted/prod address. Local runs read it for any unset key. Remove it from this folder.`);
-    }
-  }
-}
+// The repo-root .env/.env.local are no longer a risk for local runs: launch.mjs sets
+// INDSURE_SKIP_DOTENV=1, and backend/server/loadEnv.ts then reads neither file.
