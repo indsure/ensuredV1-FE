@@ -1,0 +1,100 @@
+# Automatic checks (infra plan, Phase 1 step 4). Runs on every push to pr-6 and main and on
+# every pull request. It deploys nothing and needs no secrets: a red result means "do not ship
+# this yet", it does not stop Vercel or EC2.
+name: CI
+
+on:
+  push:
+    branches: [pr-6, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Type check, tests, builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+            whatsapp-bot/package-lock.json
+
+      - name: Install (root, backend, frontend, bot)
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix backend
+          npm ci --no-audit --no-fund --prefix frontend
+          npm ci --no-audit --no-fund --prefix whatsapp-bot
+
+      - name: Backend type check
+        run: npm run check
+
+      - name: Backend tests
+        run: npm test
+
+      - name: WhatsApp bot type check
+        run: npm run check --prefix whatsapp-bot
+
+      - name: WhatsApp bot tests
+        run: npm test --prefix whatsapp-bot
+
+      # vite build + SSR build + prerender. The prerender step fails on a bad page title or
+      # meta description, which is what broke a Vercel deploy on 2026-11-02.
+      - name: Frontend build
+        run: npm run build --prefix frontend
+
+      # Same guard as local: the dev-database switch must never reach a production bundle.
+      - name: Production bundle has no dev-database switch
+        run: |
+          if grep -lE 'VITE_DEV_SUPABASE|127\.0\.0\.1:54321' frontend/dist/assets/*.js; then
+            echo "::error::dev-database code found in the production bundle"; exit 1
+          fi
+
+  migrations:
+    name: Migrations apply to an empty database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/dev-db/package-lock.json
+
+      - name: Install the Supabase CLI (pinned in scripts/dev-db)
+        run: npm ci --no-audit --no-fund --prefix scripts/dev-db
+
+      # Starting the local stack applies every file in supabase/migrations to a fresh
+      # database. Reference data and the fake seed live outside git, so nothing is seeded.
+      - name: Start local Supabase
+        run: scripts/dev-db/node_modules/.bin/supabase start -x vector,logflare,imgproxy,supavisor,studio,edge-runtime
+
+      - name: Rebuild from zero
+        run: scripts/dev-db/node_modules/.bin/supabase db reset --local
+
+      - name: Tables from the newest migrations exist
+        run: |
+          docker exec supabase_db_indsure-dev psql -U postgres -tAc \
+            "select count(*) from information_schema.tables where table_schema='public' and table_name in ('families','family_dismissals','lic_policy_customers')" \
+            | grep -qx 3 || { echo "::error::tables from migrations 044/045 are missing"; exit 1; }
+
+      - name: Stop local Supabase
+        if: always()
+        run: scripts/dev-db/node_modules/.bin/supabase stop --no-backup

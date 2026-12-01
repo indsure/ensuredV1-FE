@@ -1,11 +1,15 @@
 // Paywall SQL (docs/plans/2026-11-02-free-tier-paywall.md) on PGlite: migration 032 grandfathering,
 // the limited-Free check from lib/entitlement.ts, the 3-check seed, and the create-profile savepoint.
-// Run from backend/: npx tsx --test server/tests/freeTierSql.test.ts
+// Run: npm test (repo root), or from backend/: npx tsx --test server/tests/freeTierSql.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+
+// From the test file, so it works from the repo root (npm test, CI) and from backend/.
+const MIGRATIONS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../migrations");
 
 const LIMITED = `SELECT lower(coalesce(plan, 'free')) = 'free' AND coalesce(free_full_access, false) = false AS limited
                    FROM agents WHERE id = $1`;
@@ -17,7 +21,7 @@ test("migration 032 grandfathers existing rows, limits new ones", async () => {
                  INSERT INTO agents (id, plan) VALUES ('old-free','free'), ('old-paid','agent'), ('old-null', NULL);`);
   // before 032: the limited query errors (column missing) -> backend fails open
   await assert.rejects(db.query(LIMITED, ["old-free"]));
-  const mig = fs.readFileSync(path.resolve("../migrations/032_free_full_access.sql"), "utf8");
+  const mig = fs.readFileSync(path.join(MIGRATIONS, "032_free_full_access.sql"), "utf8");
   await db.exec(mig);
   for (const id of ["old-free", "old-paid", "old-null"]) {
     assert.equal((await db.query<any>(LIMITED, [id])).rows[0].limited, false, id);

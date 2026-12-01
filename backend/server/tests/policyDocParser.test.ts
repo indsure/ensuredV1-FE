@@ -282,16 +282,22 @@ describe("registry contract", () => {
   });
 });
 
-describe("no model anywhere in this path", () => {
-  test("nothing under services/policyDocs imports the AI service or a model client", () => {
+describe("the model stays in one file on this path", () => {
+  // The parser and OCR never call a model. One exception, approved 2026-10-29: scanVision.ts
+  // sends at most a few scanned car-policy pages to Gemini to copy out word for word. Only
+  // import statements are checked, so a comment that names a model is fine.
+  const MODEL_ALLOWED = new Set(["scanVision.ts"]);
+  const MODEL_IMPORT = /^\s*import\b[^;]*?from\s*["'][^"']*(aiService|generative-ai|@google\/|openai|anthropic)[^"']*["']/im;
+  test("only scanVision.ts imports a model client; nothing evaluates code", () => {
     const dir = path.join(here, "../services/policyDocs");
     const files: string[] = [];
     const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) e.isDirectory() ? walk(path.join(d, e.name)) : files.push(path.join(d, e.name)); };
     walk(dir);
+    const importers = files.filter((file) => MODEL_IMPORT.test(fs.readFileSync(file, "utf8"))).map((file) => path.basename(file));
+    assert.deepEqual(importers.filter((name) => !MODEL_ALLOWED.has(name)), [], "model client imported outside scanVision.ts");
+    assert.ok(importers.includes("scanVision.ts"), "the check should see scanVision.ts's own import");
     for (const file of files) {
-      const src = fs.readFileSync(file, "utf8");
-      assert.doesNotMatch(src, /aiService|generative-ai|@google|openai|anthropic|gemini/i, path.basename(file));
-      assert.doesNotMatch(src, /\beval\s*\(|new Function\s*\(/, path.basename(file));
+      assert.doesNotMatch(fs.readFileSync(file, "utf8"), /\beval\s*\(|new Function\s*\(/, path.basename(file));
     }
   });
 });
