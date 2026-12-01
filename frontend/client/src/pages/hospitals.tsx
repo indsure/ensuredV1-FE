@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { Building2, ChevronDown, ExternalLink, Info, MapPin, Search } from "lucide-react";
+import { Building2, ChevronDown, ExternalLink, Info, Search } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { Eyebrow } from "@/components/marketing";
 import { useSEO } from "@/hooks/use-seo";
@@ -118,12 +118,33 @@ export default function HospitalFinder() {
     const [loading, setLoading] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [showPlace, setShowPlace] = useState(() => !!(form.state || form.city));
+    // What the person typed in the City box: "Mumbai" or "Mumbai, Maharashtra".
+    const [cityText, setCityText] = useState(() => (form.city ? (form.state ? `${form.city}, ${form.state}` : form.city) : ""));
     const resultsRef = useRef<HTMLDivElement>(null);
 
+    const set = (patch: Partial<Query>) => setForm((f) => ({ ...f, ...patch }));
     const insurerBySlug = useMemo(() => new Map((meta?.insurers ?? []).map((i) => [i.slug, i])), [meta]);
     const label = (slug: string) => insurerBySlug.get(slug)?.label ?? slug.replace(/_/g, " ");
-    const cities = useMemo(() => meta?.states.find((s) => s.name === form.state)?.cities ?? [], [meta, form.state]);
+    const allCities = useMemo(
+        () => (meta?.states ?? []).flatMap((st) => st.cities.map((c) => ({ name: c.name, state: st.name, hospitals: c.hospitals })))
+            .sort((a, b) => a.name.localeCompare(b.name) || b.hospitals - a.hospitals),
+        [meta],
+    );
+    const picked = form.insurer.split(",").filter(Boolean);
+    const toggleInsurer = (slug: string) => {
+        const next = picked.includes(slug) ? picked.filter((x) => x !== slug) : [...picked, slug];
+        set({ insurer: next.join(",") });
+    };
+    const insList = (csv: string) => csv.split(",").filter(Boolean).map(label).join(t("hosp.or"));
+
+    /** "Mumbai" or "Mumbai, Maharashtra" -> a city we hold, else null. A bare
+     *  name found in two states takes the one with more hospitals. */
+    const resolveCity = (text: string) => {
+        const [c, st] = text.split(",").map((x) => x.trim().toLowerCase());
+        if (!c) return null;
+        const hits = allCities.filter((x) => x.name.toLowerCase() === c && (!st || x.state.toLowerCase() === st));
+        return hits.sort((a, b) => b.hospitals - a.hospitals)[0] ?? null;
+    };
 
     const fmtDate = (iso: string | null) => {
         if (!iso) return "";
@@ -157,6 +178,7 @@ export default function HospitalFinder() {
             setResult(body);
             setAsked(q);
             if (q.insurer && body.total === 0 && body.totalAnyInsurer > 0) {
+                // None of the chosen insurers lists a match: show who does.
                 const r2 = await apiFetch(`/api/hospitals/search?${toParams(q, 0, false)}`);
                 if (r2.ok) setOthers(await r2.json());
             }
@@ -175,6 +197,7 @@ export default function HospitalFinder() {
         const onPop = () => {
             const q = readUrl();
             setForm(q);
+            setCityText(q.city ? (q.state ? `${q.city}, ${q.state}` : q.city) : "");
             if (canSearch(q)) run(q, false);
             else { setResult(null); setAsked(null); setOthers(null); }
         };
@@ -200,10 +223,19 @@ export default function HospitalFinder() {
 
     const onSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        run(form, true);
+        let q = { ...form, city: "", state: "" };
+        if (cityText.trim()) {
+            const hit = resolveCity(cityText);
+            if (!hit) {
+                setError(t("hosp.city_unknown", { c: cityText.trim() }));
+                return;
+            }
+            q = { ...q, city: hit.name, state: hit.state };
+        }
+        setForm(q);
+        run(q, true);
     };
 
-    const set = (patch: Partial<Query>) => setForm((f) => ({ ...f, ...patch }));
 
     // ── The one-line answer above the list ───────────────────────────────
     const answer = (() => {
@@ -212,7 +244,7 @@ export default function HospitalFinder() {
         const pin = PIN.test(text) ? text : "";
         const name = !pin ? text : "";
         const place = pin || asked.city || asked.state || "";
-        const ins = asked.insurer ? label(asked.insurer) : "";
+        const ins = asked.insurer ? insList(asked.insurer) : "";
         const n = result.total;
         if (name && ins) {
             return n > 0
@@ -243,21 +275,53 @@ export default function HospitalFinder() {
                         </div>
 
                         <form onSubmit={onSubmit} className="rounded-2xl bg-white border border-[var(--color-border-light)] p-5 sm:p-7 shadow-[0_20px_50px_-30px_rgba(15,23,42,0.45)] space-y-5">
+                            <fieldset>
+                                <legend className="block text-[17px] font-semibold text-[var(--color-navy-900)]">{t("hosp.insurer")}</legend>
+                                <p className="mt-0.5 mb-2 text-[15px] text-[var(--color-text-secondary)]">{t("hosp.insurer_help")}</p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {[...(meta?.insurers ?? [])].sort((a, b) => a.label.localeCompare(b.label)).map((i) => {
+                                        const on = picked.includes(i.slug);
+                                        return (
+                                            <label
+                                                key={i.slug}
+                                                className={`flex items-center gap-3 min-h-[48px] rounded-xl border px-3 cursor-pointer text-[16px] ${on ? "border-[var(--color-teal-600)] bg-[var(--color-teal-50)] font-semibold text-[var(--color-navy-900)]" : "border-[var(--color-border-medium)] text-[var(--color-text-main)]"}`}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    checked={on}
+                                                    onChange={() => toggleInsurer(i.slug)}
+                                                    className="w-5 h-5 shrink-0 accent-[var(--color-teal-600)]"
+                                                />
+                                                {i.label}
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                                {picked.length > 0 && (
+                                    <button type="button" onClick={() => set({ insurer: "" })} className="mt-2 text-[15px] font-medium text-[var(--color-teal-700)] underline">
+                                        {t("hosp.clear_insurers")}
+                                    </button>
+                                )}
+                            </fieldset>
+
                             <div>
-                                <label htmlFor="hf-insurer" className="block text-[17px] font-semibold text-[var(--color-navy-900)] mb-2">
-                                    {t("hosp.insurer")}
+                                <label htmlFor="hf-city" className="block text-[17px] font-semibold text-[var(--color-navy-900)] mb-2">
+                                    {t("hosp.city")}
                                 </label>
-                                <select
-                                    id="hf-insurer"
-                                    value={form.insurer}
-                                    onChange={(e) => set({ insurer: e.target.value })}
-                                    className="w-full h-13 min-h-[52px] rounded-xl border border-[var(--color-border-medium)] bg-white px-4 text-[17px] text-[var(--color-text-main)] focus:outline-none focus:border-[var(--color-teal-600)] focus:ring-2 focus:ring-[var(--color-teal-100)]"
-                                >
-                                    <option value="">{t("hosp.any_insurer")}</option>
-                                    {(meta?.insurers ?? []).map((i) => (
-                                        <option key={i.slug} value={i.slug}>{i.label}</option>
-                                    ))}
-                                </select>
+                                <input
+                                    id="hf-city"
+                                    list="hf-cities"
+                                    autoComplete="off"
+                                    value={cityText}
+                                    maxLength={80}
+                                    onChange={(e) => setCityText(e.target.value)}
+                                    aria-describedby="hf-city-help"
+                                    className="w-full min-h-[52px] rounded-xl border border-[var(--color-border-medium)] bg-white px-4 text-[17px] text-[var(--color-text-main)] focus:outline-none focus:border-[var(--color-teal-600)] focus:ring-2 focus:ring-[var(--color-teal-100)]"
+                                />
+                                <datalist id="hf-cities">
+                                    {allCities.map((c) => <option key={`${c.name}|${c.state}`} value={`${c.name}, ${c.state}`} />)}
+                                </datalist>
+                                <p id="hf-city-help" className="mt-1.5 text-[15px] text-[var(--color-text-secondary)]">{t("hosp.city_help")}</p>
                             </div>
 
                             <div>
@@ -276,48 +340,6 @@ export default function HospitalFinder() {
                                     className="w-full min-h-[52px] rounded-xl border border-[var(--color-border-medium)] bg-white px-4 text-[17px] text-[var(--color-text-main)] focus:outline-none focus:border-[var(--color-teal-600)] focus:ring-2 focus:ring-[var(--color-teal-100)]"
                                 />
                                 <p id="hf-q-help" className="mt-1.5 text-[15px] text-[var(--color-text-secondary)]">{t("hosp.search_help")}</p>
-                            </div>
-
-                            <div>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPlace((v) => !v)}
-                                    aria-expanded={showPlace}
-                                    className="inline-flex items-center gap-1.5 text-[16px] font-medium text-[var(--color-teal-700)] hover:underline"
-                                >
-                                    <MapPin className="w-4 h-4" aria-hidden="true" />
-                                    {t("hosp.more_options")}
-                                    <ChevronDown className={`w-4 h-4 transition-transform ${showPlace ? "rotate-180" : ""}`} aria-hidden="true" />
-                                </button>
-                                {showPlace && (
-                                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                        <div>
-                                            <label htmlFor="hf-state" className="block text-[16px] font-medium text-[var(--color-navy-900)] mb-1.5">{t("hosp.state")}</label>
-                                            <select
-                                                id="hf-state"
-                                                value={form.state}
-                                                onChange={(e) => set({ state: e.target.value, city: "" })}
-                                                className="w-full min-h-[48px] rounded-xl border border-[var(--color-border-medium)] bg-white px-3 text-[16px] focus:outline-none focus:border-[var(--color-teal-600)]"
-                                            >
-                                                <option value="">{t("hosp.any_state")}</option>
-                                                {(meta?.states ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label htmlFor="hf-city" className="block text-[16px] font-medium text-[var(--color-navy-900)] mb-1.5">{t("hosp.city")}</label>
-                                            <select
-                                                id="hf-city"
-                                                value={form.city}
-                                                disabled={!form.state}
-                                                onChange={(e) => set({ city: e.target.value })}
-                                                className="w-full min-h-[48px] rounded-xl border border-[var(--color-border-medium)] bg-white px-3 text-[16px] focus:outline-none focus:border-[var(--color-teal-600)] disabled:bg-[var(--color-cream-main)] disabled:text-[var(--color-text-secondary)]"
-                                            >
-                                                <option value="">{form.state ? t("hosp.any_city") : t("hosp.state_first")}</option>
-                                                {cities.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-                                            </select>
-                                        </div>
-                                    </div>
-                                )}
                             </div>
 
                             <button
@@ -362,16 +384,20 @@ export default function HospitalFinder() {
                                     </div>
                                 )}
 
-                                {asked.insurer && (() => {
-                                    const m = insurerBySlug.get(asked.insurer);
-                                    if (!m?.listDate) return null;
-                                    return (
-                                        <p className="text-[15px] text-[var(--color-text-secondary)]">
-                                            {t("hosp.list_date", { ins: m.label, d: fmtDate(m.listDate) })}
-                                            {isOld(m.listDate) && <strong className="block mt-1 text-[var(--color-amber-800,#92400e)]">{t("hosp.old_list", { ins: m.label })}</strong>}
-                                        </p>
-                                    );
-                                })()}
+                                {asked.insurer && (
+                                    <div className="space-y-1 text-[15px] text-[var(--color-text-secondary)]">
+                                        {asked.insurer.split(",").filter(Boolean).map((slug) => {
+                                            const m = insurerBySlug.get(slug);
+                                            if (!m?.listDate) return null;
+                                            return (
+                                                <p key={slug}>
+                                                    {t("hosp.list_date", { ins: m.label, d: fmtDate(m.listDate) })}
+                                                    {isOld(m.listDate) && <strong className="ml-1 text-[var(--color-amber-800,#92400e)]">{t("hosp.old_list", { ins: m.label })}</strong>}
+                                                </p>
+                                            );
+                                        })}
+                                    </div>
+                                )}
 
                                 {others && (
                                     <p className="text-[17px] text-[var(--color-navy-900)]">
@@ -393,7 +419,7 @@ export default function HospitalFinder() {
                                             <ul className="mt-3 divide-y divide-[var(--color-border-light)]">
                                                 {result.insurerCounts.map((c) => (
                                                     <li key={c.insurer_slug} className="flex items-center justify-between py-2 text-[16px]">
-                                                        <span className={c.insurer_slug === asked.insurer ? "font-semibold text-[var(--color-navy-900)]" : ""}>{label(c.insurer_slug)}</span>
+                                                        <span className={asked.insurer.split(",").includes(c.insurer_slug) ? "font-semibold text-[var(--color-navy-900)]" : ""}>{label(c.insurer_slug)}</span>
                                                         <span className="tabular-nums text-[var(--color-text-secondary)]">
                                                             {t("hosp.of_n", { n: c.hospital_count, t: result.totalAnyInsurer })}
                                                         </span>
@@ -407,7 +433,7 @@ export default function HospitalFinder() {
                                 {shown && shown.results.length > 0 && (
                                     <ul className="space-y-4">
                                         {shown.results.map((h, i) => (
-                                            <HospitalCard key={`${h.name}-${h.pincode}-${i}`} h={h} label={label} highlight={asked.insurer} t={t} />
+                                            <HospitalCard key={`${h.name}-${h.pincode}-${i}`} h={h} label={label} highlight={asked.insurer.split(",").filter(Boolean)} t={t} />
                                         ))}
                                     </ul>
                                 )}
@@ -434,7 +460,7 @@ export default function HospitalFinder() {
                                         </div>
                                         <ul className="space-y-4">
                                             {result.nearby.results.map((h, i) => (
-                                                <HospitalCard key={`nb-${h.name}-${h.pincode}-${i}`} h={h} label={label} highlight={asked.insurer} t={t} />
+                                                <HospitalCard key={`nb-${h.name}-${h.pincode}-${i}`} h={h} label={label} highlight={asked.insurer.split(",").filter(Boolean)} t={t} />
                                             ))}
                                         </ul>
                                     </div>
@@ -511,9 +537,10 @@ export default function HospitalFinder() {
     );
 }
 
-function HospitalCard({ h, label, highlight, t }: { h: Hospital; label: (s: string) => string; highlight: string; t: (k: string, v?: any) => string }) {
+function HospitalCard({ h, label, highlight, t }: { h: Hospital; label: (s: string) => string; highlight: string[]; t: (k: string, v?: any) => string }) {
+    // Of the insurers the person ticked, the ones this hospital takes.
+    const yours = h.insurers.filter((s) => highlight.includes(s)).map(label).sort((a, b) => a.localeCompare(b));
     const [open, setOpen] = useState(false);
-    const names = h.insurers.map(label).sort((a, b) => a.localeCompare(b));
     return (
         <li className="rounded-2xl bg-white border border-[var(--color-border-light)] p-5">
             <h3 className="text-[19px] font-bold leading-snug text-[var(--color-navy-900)]">{h.name}</h3>
@@ -521,6 +548,11 @@ function HospitalCard({ h, label, highlight, t }: { h: Hospital; label: (s: stri
             <p className="mt-1 text-[16px] font-medium text-[var(--color-navy-900)]">
                 {h.city}{h.pincode ? ` ${h.pincode}` : ""}, {h.state}
             </p>
+            {yours.length > 0 && (
+                <p className="mt-2 inline-block rounded-lg bg-[var(--color-teal-50)] px-3 py-1.5 text-[16px] font-semibold text-[var(--color-teal-900,#134e4a)]">
+                    {t("hosp.yours", { list: yours.join(", ") })}
+                </p>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
                 <button
                     type="button"
@@ -546,14 +578,13 @@ function HospitalCard({ h, label, highlight, t }: { h: Hospital; label: (s: stri
                     {h.insurers.map((s) => ({ s, n: label(s) })).sort((a, b) => a.n.localeCompare(b.n)).map(({ s, n }) => (
                         <li
                             key={s}
-                            className={`rounded-full px-3 py-1 text-[15px] border ${s === highlight ? "bg-[var(--color-teal-50)] border-[var(--color-teal-600)] font-semibold" : "border-[var(--color-border-light)]"}`}
+                            className={`rounded-full px-3 py-1 text-[15px] border ${highlight.includes(s) ? "bg-[var(--color-teal-50)] border-[var(--color-teal-600)] font-semibold" : "border-[var(--color-border-light)]"}`}
                         >
                             {n}
                         </li>
                     ))}
                 </ul>
             )}
-            {names.length === 0 && null}
         </li>
     );
 }

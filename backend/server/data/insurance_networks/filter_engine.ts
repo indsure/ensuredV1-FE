@@ -165,7 +165,8 @@ export function getNetworkMeta() {
 /* ── Search ───────────────────────────────────────────────────────────── */
 
 export interface SearchParams {
-    insurer?: string;
+    /** Slugs; a hospital matches when ANY of them lists it ("HDFC or ManipalCigna"). */
+    insurers?: string[];
     q?: string;
     state?: string;
     city?: string;
@@ -194,7 +195,8 @@ export function searchHospitals(p: SearchParams) {
     if (!d) return null;
     const limit = Math.min(Math.max(p.limit ?? 25, 1), 50);
     const offset = Math.min(Math.max(p.offset ?? 0, 0), 5000);
-    const insurerIdx = p.insurer ? slugToIdx.get(p.insurer) : undefined;
+    const wanted = (p.insurers ?? []).map((s) => slugToIdx.get(s)).filter((i): i is number => i !== undefined);
+    const takes = (i: number) => wanted.some((k) => d.hospitals[i][5].includes(k));
 
     // 1. Narrow by place.
     let pool: number[] | null = null;
@@ -225,7 +227,7 @@ export function searchHospitals(p: SearchParams) {
     const totalAnyInsurer = matched.length;
 
     // 3. Narrow by insurer.
-    if (insurerIdx !== undefined) matched = matched.filter((i) => d.hospitals[i][5].includes(insurerIdx));
+    if (wanted.length) matched = matched.filter(takes);
 
     if (words.length) {
         const score = (i: number) => words.filter((w) => nameLower[i].includes(w)).length;
@@ -246,7 +248,7 @@ export function searchHospitals(p: SearchParams) {
         let rows: number[] = [];
         for (const pin of pins) rows.push(...byPin.get(pin)!);
         if (words.length) rows = rows.filter((i) => words.every((w) => haystack[i].includes(w)));
-        if (insurerIdx !== undefined) rows = rows.filter((i) => d.hospitals[i][5].includes(insurerIdx));
+        if (wanted.length) rows = rows.filter(takes);
         if (rows.length) nearby = { total: rows.length, results: rows.slice(0, 10).map((i) => toOut(d, d.hospitals[i])) };
     }
 
