@@ -3,23 +3,42 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { log } from '../../lib/logger';
 
+/**
+ * Cashless hospital networks, served from hospitals.json.
+ *
+ * hospitals.json is built by backend/scripts/build-hospital-networks.mjs from
+ * the insurer lists in raw_text/. One row is one hospital, with every insurer
+ * whose list includes it, so a count here is a count of hospitals, never a sum
+ * of insurer rows (the old data counted a hospital on ten networks ten times).
+ */
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-interface HospitalRecord {
-    insurer_slug: string;
-    hospital_name: string;
-    address: string;
-    city: string | null;
-    state: string | null;
-    pincode: string | null;
-    source_pdf: string;
+/** [name, address, city, state, pincode, insurer indexes] */
+type Row = [string, string, string, string, string | null, number[]];
+
+interface InsurerMeta {
+    slug: string;
+    label: string;
+    /** Date printed on the insurer's list, YYYY-MM-DD. */
+    listDate: string | null;
+    hospitals: number;
 }
 
-interface FilterParams {
-    state?: string;
-    city?: string;
-    pincode?: string;
+interface Payload {
+    builtAt: string;
+    insurers: InsurerMeta[];
+    hospitals: Row[];
+}
+
+export interface HospitalOut {
+    name: string;
+    address: string;
+    city: string;
+    state: string;
+    pincode: string | null;
+    insurers: string[];
 }
 
 interface InsurerCount {
@@ -27,434 +46,278 @@ interface InsurerCount {
     hospital_count: number;
 }
 
-interface CityLevelResult {
-    city: string;
-    insurers: InsurerCount[];
-}
+let data: Payload | null = null;
+let slugToIdx = new Map<string, number>();
+let byPin = new Map<string, number[]>();
+let byCity = new Map<string, number[]>(); // key: lower-case city
+let byState = new Map<string, number[]>(); // key: lower-case state
+let cityName = new Map<string, string>(); // lower-case -> stored spelling
+let stateName = new Map<string, string>();
+let haystack: string[] = []; // lower-case "name | city | address" per row
+let nameLower: string[] = [];
+let nameCity: string[] = []; // lower-case "name | city" per row
 
-interface PincodeLevelResult {
-    pincode: string;
-    insurers: InsurerCount[];
-}
-
-interface FilterEngineResult {
-    cityLevel: CityLevelResult[];
-    pincodeLevel: PincodeLevelResult[];
-}
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
- * Cached data
+ * Old or alternate names a person (or a policy PDF) may use for a city that
+ * hospitals.json stores under its current name. Keep in step with
+ * CITY_ALIASES in backend/scripts/build-hospital-networks.mjs.
  */
-let cachedHospitals: HospitalRecord[] | null = null;
-let cachedIndexes: any = null;
-let cachedAggregates: any = null;
-let insurersByCityMap = new Map<string, InsurerCount[]>();
-let insurersByPincodeMap = new Map<string, InsurerCount[]>();
-/** lower-cased city -> the spelling actually used as a key in the maps above. */
-let cityCanonicalMap = new Map<string, string>();
-
-/**
- * City names reach us from AI-extracted policy text, where they arrive however
- * the PDF happened to print them: "NASHIK", "nashik", " Nashik ". The network
- * data stores "Nashik", and every lookup here is an exact-key Map hit, so any
- * other casing silently found nothing and the caller fell back to whatever the
- * model had guessed. Resolve to the stored spelling before looking anything up.
- */
-function canonicalCity(city: string | undefined): string | undefined {
-    if (!city) return city;
-    return cityCanonicalMap.get(city.trim().toLowerCase()) ?? city;
+const CITY_ALIASES: Record<string, string> = {
+    bangalore: 'bengaluru', bengaluruurban: 'bengaluru', bangaloreurban: 'bengaluru',
+    gurgaon: 'gurugram', bombay: 'mumbai', greatermumbai: 'mumbai', navimumbai: 'navi mumbai',
+    calcutta: 'kolkata', madras: 'chennai', poona: 'pune', newdelhi: 'delhi',
+    trivandrum: 'thiruvananthapuram', cochin: 'kochi', ernakulam: 'kochi', baroda: 'vadodara',
+    vizag: 'visakhapatnam', vishakhapatnam: 'visakhapatnam', mysore: 'mysuru', mangalore: 'mangaluru',
+    belgaum: 'belagavi', hubli: 'hubballi', allahabad: 'prayagraj', gulbarga: 'kalaburagi',
+    trichy: 'tiruchirappalli', tiruchirapalli: 'tiruchirappalli',
+};
+function cityKey(city: string): string {
+    const lower = city.trim().toLowerCase().replace(/\s+/g, ' ');
+    return CITY_ALIASES[lower.replace(/[^a-z]/g, '')] ?? lower;
 }
 
-function ensureDataLoaded() {
-    if (cachedHospitals && cachedIndexes && cachedAggregates && insurersByCityMap.size > 0) return;
+function push(map: Map<string, number[]>, key: string, i: number) {
+    const list = map.get(key);
+    if (list) list.push(i);
+    else map.set(key, [i]);
+}
 
+function ensureLoaded(): Payload | null {
+    if (data) return data;
     try {
-        const dataPath = path.join(__dirname, 'insurance_hospital_networks.json');
-        const indexesPath = path.join(__dirname, 'indexes.json');
-        const aggregatesPath = path.join(__dirname, 'aggregates.json');
-
-        log.debug('filter engine data dir', { dir: __dirname });
-        log.debug('filter engine data present', { data: fs.existsSync(dataPath) });
-        log.debug('filter engine indexes present', { indexes: fs.existsSync(indexesPath) });
-        log.debug('filter engine aggregates present', { aggregates: fs.existsSync(aggregatesPath) });
-
         const start = Date.now();
-
-        if (fs.existsSync(dataPath)) {
-            cachedHospitals = JSON.parse(fs.readFileSync(dataPath, 'utf-8'));
-            log.info('filter engine hospitals loaded', { count: cachedHospitals?.length });
-        }
-        if (fs.existsSync(indexesPath)) {
-            cachedIndexes = JSON.parse(fs.readFileSync(indexesPath, 'utf-8'));
-            // byCity drives the non-aggregate path, so its spellings need to be
-            // resolvable too.
-            Object.keys(cachedIndexes?.byCity || {}).forEach((city: string) => {
-                const lower = city.trim().toLowerCase();
-                if (!cityCanonicalMap.has(lower)) cityCanonicalMap.set(lower, city);
-            });
-            log.info('filter engine indexes loaded', { states: Object.keys(cachedIndexes?.byState || {}).length });
-        }
-        if (fs.existsSync(aggregatesPath)) {
-            cachedAggregates = JSON.parse(fs.readFileSync(aggregatesPath, 'utf-8'));
-            
-            // Pre-index insurers for fast lookup (ONCE)
-            if (cachedAggregates.insurerByCity) {
-                insurersByCityMap.clear();
-                cityCanonicalMap.clear();
-                Object.entries(cachedAggregates.insurerByCity).forEach(([key, count]) => {
-                    const [insurer_slug, city] = key.split('|');
-                    if (!insurersByCityMap.has(city)) insurersByCityMap.set(city, []);
-                    insurersByCityMap.get(city)!.push({ insurer_slug, hospital_count: count as number });
-                    cityCanonicalMap.set(city.trim().toLowerCase(), city);
-                });
-            }
-
-            if (cachedAggregates.insurerByPincode) {
-                insurersByPincodeMap.clear();
-                Object.entries(cachedAggregates.insurerByPincode).forEach(([key, count]) => {
-                    const [insurer_slug, pincode] = key.split('|');
-                    if (!insurersByPincodeMap.has(pincode)) insurersByPincodeMap.set(pincode, []);
-                    insurersByPincodeMap.get(pincode)!.push({ insurer_slug, hospital_count: count as number });
-                });
-            }
-            log.info('filter engine aggregates processed', { cities: insurersByCityMap.size, pincodes: insurersByPincodeMap.size });
-        }
-        
-        log.info('filter engine data loaded', { ms: Date.now() - start });
+        const file = path.join(__dirname, 'hospitals.json');
+        const payload: Payload = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        slugToIdx = new Map(payload.insurers.map((m, i) => [m.slug, i]));
+        payload.hospitals.forEach((h, i) => {
+            const [name, address, city, state, pin] = h;
+            if (pin) push(byPin, pin, i);
+            const c = city.toLowerCase();
+            push(byCity, c, i);
+            if (!cityName.has(c)) cityName.set(c, city);
+            const s = state.toLowerCase();
+            push(byState, s, i);
+            if (!stateName.has(s)) stateName.set(s, state);
+            nameLower[i] = norm(name);
+            nameCity[i] = `${nameLower[i]} | ${norm(city)}`;
+            haystack[i] = `${nameLower[i]} | ${norm(city)} | ${norm(address)}`;
+        });
+        data = payload;
+        log.info('hospital networks loaded', { hospitals: payload.hospitals.length, ms: Date.now() - start });
     } catch (error) {
-        console.error('[FilterEngine] Error loading hospital data:', error);
+        console.error('[hospitals] could not load hospitals.json:', error);
+        data = null;
     }
+    return data;
 }
 
-/**
- * Filter hospitals based on geo parameters (Optimized)
- */
-function filterHospitalsOptimized(params: FilterParams): HospitalRecord[] {
-    ensureDataLoaded();
-    if (!cachedHospitals || !cachedIndexes) return [];
+const toOut = (d: Payload, h: Row): HospitalOut => ({
+    name: h[0],
+    address: h[1],
+    city: h[2],
+    state: h[3],
+    pincode: h[4],
+    insurers: h[5].map((i) => d.insurers[i].slug),
+});
 
-    let indices: number[] | null = null;
-
-    // Use indexes to narrow down search
-    if (params.pincode && cachedIndexes.byPincode[params.pincode]) {
-        indices = cachedIndexes.byPincode[params.pincode];
-    } else if (params.city && cachedIndexes.byCity[params.city]) {
-        indices = cachedIndexes.byCity[params.city];
-    } else if (params.state && cachedIndexes.byState[params.state]) {
-        indices = cachedIndexes.byState[params.state];
-    }
-
-    // If no index hit and no filters, return all (not recommended for performance)
-    if (indices === null) {
-        if (!params.state && !params.city && !params.pincode) {
-            return cachedHospitals;
-        }
-        return [];
-    }
-
-    // Filter the indexed records further if needed
-    return indices.map(idx => cachedHospitals![idx]).filter(hospital => {
-        if (params.state && hospital.state !== params.state) return false;
-        if (params.city && hospital.city !== params.city) return false;
-        if (params.pincode && hospital.pincode !== params.pincode) return false;
-        return true;
-    });
+function countByInsurer(d: Payload, rows: number[]): InsurerCount[] {
+    const counts = new Array(d.insurers.length).fill(0);
+    for (const i of rows) for (const k of d.hospitals[i][5]) counts[k]++;
+    return counts
+        .map((n, k) => ({ insurer_slug: d.insurers[k].slug, hospital_count: n }))
+        .filter((c) => c.hospital_count > 0)
+        .sort((a, b) => b.hospital_count - a.hospital_count);
 }
 
-/**
- * Main filter engine function (Optimized)
- */
-export function filterHospitalNetwork(params: FilterParams): FilterEngineResult {
-    ensureDataLoaded();
-    params = { ...params, city: canonicalCity(params.city) };
-    
-    if (!cachedIndexes || !cachedAggregates) {
-        console.warn('Filter engine data not fully loaded. Falling back to manual filter.');
-        log.debug('filter engine cache state', { indexes: !!cachedIndexes, aggregates: !!cachedAggregates });
-    }
+/* ── Meta: insurers, states and cities that actually have hospitals ───── */
 
-    // If we have aggregates, we can use them for simple queries
-    if (cachedAggregates) {
-        let cityResults: CityLevelResult[] = [];
-        let pincodeResults: PincodeLevelResult[] = [];
-
-        // 1. City-Level Aggregation
-        if (params.city) {
-            const insurers = insurersByCityMap.get(params.city);
-            if (insurers) {
-                cityResults.push({ 
-                    city: params.city, 
-                    insurers: insurers.sort((a,b) => b.hospital_count - a.hospital_count) 
-                });
-            }
-        } else if (params.state) {
-            const citiesInState = new Set<string>();
-            const stateIndices = cachedIndexes?.byState[params.state] || [];
-            stateIndices.forEach((idx: number) => {
-                const city = cachedHospitals?.[idx]?.city;
-                if (city) citiesInState.add(city);
-            });
-
-            citiesInState.forEach(city => {
-                const insurers = insurersByCityMap.get(city);
-                if (insurers) {
-                    cityResults.push({ 
-                        city, 
-                        insurers: insurers.sort((a,b) => b.hospital_count - a.hospital_count) 
-                    });
-                }
-            });
-            cityResults.sort((a, b) => {
-                const totalA = a.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-                const totalB = b.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-                return totalB - totalA;
-            });
-        }
-
-        // 2. Pincode-Level Aggregation
-        if (params.pincode) {
-            const insurers = insurersByPincodeMap.get(params.pincode);
-            if (insurers) {
-                pincodeResults.push({ 
-                    pincode: params.pincode, 
-                    insurers: insurers.sort((a,b) => b.hospital_count - a.hospital_count) 
-                });
-            }
-        } else if (params.city) {
-            const pincodesInCity = new Set<string>();
-            const cityIndices = cachedIndexes?.byCity[params.city] || [];
-            cityIndices.forEach((idx: number) => {
-                const pincode = cachedHospitals?.[idx]?.pincode;
-                if (pincode) pincodesInCity.add(pincode);
-            });
-
-            pincodesInCity.forEach(pincode => {
-                const insurers = insurersByPincodeMap.get(pincode);
-                if (insurers) {
-                    pincodeResults.push({ 
-                        pincode, 
-                        insurers: insurers.sort((a,b) => b.hospital_count - a.hospital_count) 
-                    });
-                }
-            });
-            pincodeResults.sort((a, b) => {
-                const totalA = a.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-                const totalB = b.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-                return totalB - totalA;
-            });
-        }
-
-        return {
-            cityLevel: cityResults,
-            pincodeLevel: pincodeResults
-        };
-    }
-
-    // Fallback to manual filtering if aggregates/indexes not available
-    const hospitals = filterHospitalsOptimized(params);
+export function getNetworkMeta() {
+    const d = ensureLoaded();
+    if (!d) return null;
+    const states = [...byState.entries()]
+        .map(([key, rows]) => {
+            const cities = new Map<string, number>();
+            for (const i of rows) cities.set(d.hospitals[i][2], (cities.get(d.hospitals[i][2]) || 0) + 1);
+            return {
+                name: stateName.get(key)!,
+                hospitals: rows.length,
+                cities: [...cities.entries()]
+                    .map(([name, hospitals]) => ({ name, hospitals }))
+                    .sort((a, b) => a.name.localeCompare(b.name)),
+            };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
     return {
-        cityLevel: aggregateByCity(hospitals),
-        pincodeLevel: aggregateByPincode(hospitals)
+        builtAt: d.builtAt,
+        totals: {
+            hospitals: d.hospitals.length,
+            insurers: d.insurers.length,
+            cities: byCity.size,
+            pincodes: byPin.size,
+        },
+        insurers: d.insurers,
+        states,
     };
 }
 
-/**
- * Aggregate by city and insurer
- */
-function aggregateByCity(hospitals: HospitalRecord[]): CityLevelResult[] {
-    const cityMap = new Map<string, Map<string, number>>();
+/* ── Search ───────────────────────────────────────────────────────────── */
 
-    for (const hospital of hospitals) {
-        if (!hospital.city) continue;
+export interface SearchParams {
+    insurer?: string;
+    q?: string;
+    state?: string;
+    city?: string;
+    pincode?: string;
+    offset?: number;
+    limit?: number;
+}
 
-        if (!cityMap.has(hospital.city)) {
-            cityMap.set(hospital.city, new Map());
-        }
+export function isKnownInsurer(slug: string) {
+    ensureLoaded();
+    return slugToIdx.has(slug);
+}
 
-        const insurerMap = cityMap.get(hospital.city)!;
-        insurerMap.set(hospital.insurer_slug, (insurerMap.get(hospital.insurer_slug) || 0) + 1);
-    }
-
-    // Convert to result format
-    const results: CityLevelResult[] = [];
-    for (const [city, insurerMap] of cityMap.entries()) {
-        const insurers: InsurerCount[] = Array.from(insurerMap.entries())
-            .map(([insurer_slug, hospital_count]) => ({ insurer_slug, hospital_count }))
-            .filter(i => i.hospital_count > 0)
-            .sort((a, b) => b.hospital_count - a.hospital_count);
-
-        if (insurers.length > 0) {
-            results.push({ city, insurers });
-        }
-    }
-
-    // Sort by total hospital count (descending)
-    results.sort((a, b) => {
-        const totalA = a.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        const totalB = b.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        return totalB - totalA;
-    });
-
-    return results;
+export function isKnownPlace(kind: 'state' | 'city', name: string) {
+    ensureLoaded();
+    return kind === 'state' ? byState.has(name.trim().toLowerCase()) : byCity.has(cityKey(name));
 }
 
 /**
- * Aggregate by pincode and insurer
+ * Hospitals matching a place and/or a name. Every query word must appear in
+ * the hospital's name, city or address, so "ruby hall pune" and "ruby pune"
+ * both work; hospitals whose name holds more of the words come first.
  */
-function aggregateByPincode(hospitals: HospitalRecord[]): PincodeLevelResult[] {
-    const pincodeMap = new Map<string, Map<string, number>>();
+export function searchHospitals(p: SearchParams) {
+    const d = ensureLoaded();
+    if (!d) return null;
+    const limit = Math.min(Math.max(p.limit ?? 25, 1), 50);
+    const offset = Math.min(Math.max(p.offset ?? 0, 0), 5000);
+    const insurerIdx = p.insurer ? slugToIdx.get(p.insurer) : undefined;
 
-    for (const hospital of hospitals) {
-        if (!hospital.pincode) continue;
-
-        if (!pincodeMap.has(hospital.pincode)) {
-            pincodeMap.set(hospital.pincode, new Map());
-        }
-
-        const insurerMap = pincodeMap.get(hospital.pincode)!;
-        insurerMap.set(hospital.insurer_slug, (insurerMap.get(hospital.insurer_slug) || 0) + 1);
+    // 1. Narrow by place.
+    let pool: number[] | null = null;
+    if (p.pincode) pool = byPin.get(p.pincode) ?? [];
+    else if (p.city) pool = byCity.get(cityKey(p.city)) ?? [];
+    else if (p.state) pool = byState.get(p.state.toLowerCase()) ?? [];
+    if (pool && p.state && (p.city || p.pincode)) {
+        const s = p.state.toLowerCase();
+        pool = pool.filter((i) => d.hospitals[i][3].toLowerCase() === s);
     }
 
-    // Convert to result format
-    const results: PincodeLevelResult[] = [];
-    for (const [pincode, insurerMap] of pincodeMap.entries()) {
-        const insurers: InsurerCount[] = Array.from(insurerMap.entries())
-            .map(([insurer_slug, hospital_count]) => ({ insurer_slug, hospital_count }))
-            .filter(i => i.hospital_count > 0)
-            .sort((a, b) => b.hospital_count - a.hospital_count);
-
-        if (insurers.length > 0) {
-            results.push({ pincode, insurers });
-        }
+    // 2. Narrow by name.
+    const words = norm(p.q ?? '').split(' ').filter((w) => w.length >= 2).slice(0, 8);
+    const source = pool ?? d.hospitals.map((_, i) => i);
+    // Name and city first: an address that says "Adjacent To Ruby Hall Clinic"
+    // must not answer a search for Ruby Hall. Only when no name matches does
+    // the address count, so a locality ("apollo bandra") still finds something.
+    let matched = words.length
+        ? source.filter((i) => words.every((w) => nameCity[i].includes(w)))
+        : source.slice();
+    if (words.length && matched.length === 0) {
+        matched = source.filter((i) => words.every((w) => haystack[i].includes(w)));
     }
 
-    // Sort by total hospital count (descending)
-    results.sort((a, b) => {
-        const totalA = a.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        const totalB = b.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        return totalB - totalA;
-    });
+    // Per-insurer counts for everything that matched, before the insurer filter,
+    // so the page can say "Star Health takes 80 of the 120 hospitals here".
+    const insurerCounts = countByInsurer(d, matched);
+    const totalAnyInsurer = matched.length;
 
-    return results;
-}
+    // 3. Narrow by insurer.
+    if (insurerIdx !== undefined) matched = matched.filter((i) => d.hospitals[i][5].includes(insurerIdx));
 
-/**
- * Get sample hospital names for a location
- */
-export function getHospitalSamples(params: { city?: string; pincode?: string; limit?: number }): { hospital_name: string; address: string; insurer_slug: string }[] {
-    ensureDataLoaded();
-    params = { ...params, city: canonicalCity(params.city) };
-    
-    if (!cachedHospitals || !cachedIndexes) {
-        console.warn('[getHospitalSamples] Data not loaded');
-        return [];
-    }
-
-    const limit = params.limit || 10;
-    const uniqueHospitals = new Map<string, { hospital_name: string; address: string; insurer_slug: string }>();
-    
-    // Get indices based on the filter
-    let indices: number[] | null = null;
-    
-    if (params.pincode && cachedIndexes.byPincode[params.pincode]) {
-        indices = cachedIndexes.byPincode[params.pincode];
-        log.debug('hospital samples by pincode', { pincode: params.pincode, found: indices?.length ?? 0 });
-    } else if (params.city && cachedIndexes.byCity[params.city]) {
-        indices = cachedIndexes.byCity[params.city];
-        log.debug('hospital samples by city', { city: params.city, found: indices?.length ?? 0 });
-    }
-    
-    if (!indices || indices.length === 0) {
-        console.warn(`[getHospitalSamples] No indices found for city=${params.city}, pincode=${params.pincode}`);
-        return [];
-    }
-    
-    // Collect unique hospital names
-    for (const idx of indices) {
-        const hospital = cachedHospitals[idx];
-        if (!hospital) continue;
-        
-        // Apply additional filters if needed
-        if (params.pincode && hospital.pincode !== params.pincode) continue;
-        if (params.city && hospital.city !== params.city) continue;
-        
-        if (!uniqueHospitals.has(hospital.hospital_name)) {
-            uniqueHospitals.set(hospital.hospital_name, {
-                hospital_name: hospital.hospital_name,
-                address: hospital.address,
-                insurer_slug: hospital.insurer_slug,
-            });
-        }
-        
-        if (uniqueHospitals.size >= limit) break;
-    }
-    
-    log.debug('hospital samples returned', { unique: uniqueHospitals.size });
-    return Array.from(uniqueHospitals.values());
-}
-
-// Demo/Test function
-function demo() {
-    console.log('Hospital Network Filter Engine Demo\n');
-    console.log('='.repeat(60));
-
-    // Test 1: No filters (all data)
-    console.log('\n1. No filters (top 5 cities):');
-    const result1 = filterHospitalNetwork({});
-    console.log(`   Total cities: ${result1.cityLevel.length}`);
-    console.log(`   Total pincodes: ${result1.pincodeLevel.length}`);
-    result1.cityLevel.slice(0, 5).forEach(c => {
-        const total = c.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        console.log(`   ${c.city}: ${total} hospitals across ${c.insurers.length} insurers`);
-    });
-
-    // Test 2: Filter by state
-    console.log('\n2. Filter by state (Maharashtra, top 5 cities):');
-    const result2 = filterHospitalNetwork({ state: 'Maharashtra' });
-    console.log(`   Total cities: ${result2.cityLevel.length}`);
-    console.log(`   Total pincodes: ${result2.pincodeLevel.length}`);
-    result2.cityLevel.slice(0, 5).forEach(c => {
-        const total = c.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        console.log(`   ${c.city}: ${total} hospitals across ${c.insurers.length} insurers`);
-    });
-
-    // Test 3: Filter by city
-    console.log('\n3. Filter by city (Mumbai):');
-    const result3 = filterHospitalNetwork({ city: 'Mumbai' });
-    console.log(`   Pincodes: ${result3.pincodeLevel.length}`);
-    result3.pincodeLevel.slice(0, 5).forEach(p => {
-        const total = p.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        console.log(`   ${p.pincode}: ${total} hospitals across ${p.insurers.length} insurers`);
-    });
-
-    // Test 4: Filter by pincode
-    console.log('\n4. Filter by pincode (400001):');
-    const result4 = filterHospitalNetwork({ pincode: '400001' });
-    if (result4.pincodeLevel.length > 0) {
-        const p = result4.pincodeLevel[0];
-        console.log(`   Insurers in ${p.pincode}:`);
-        p.insurers.forEach(i => {
-            console.log(`     ${i.insurer_slug}: ${i.hospital_count} hospitals`);
-        });
+    if (words.length) {
+        const score = (i: number) => words.filter((w) => nameLower[i].includes(w)).length;
+        matched.sort((a, b) => score(b) - score(a) || d.hospitals[a][0].localeCompare(d.hospitals[b][0]));
     } else {
-        console.log('   No hospitals found for this pincode');
+        // Hospitals on more networks first: they are the larger, better-known ones.
+        matched.sort((a, b) => d.hospitals[b][5].length - d.hospitals[a][5].length || d.hospitals[a][0].localeCompare(d.hospitals[b][0]));
     }
 
-    // Test 5: Combined filters
-    console.log('\n5. Filter by state + city (Maharashtra, Pune):');
-    const result5 = filterHospitalNetwork({ state: 'Maharashtra', city: 'Pune' });
-    console.log(`   Pincodes: ${result5.pincodeLevel.length}`);
-    result5.pincodeLevel.slice(0, 5).forEach(p => {
-        const total = p.insurers.reduce((sum, i) => sum + i.hospital_count, 0);
-        console.log(`   ${p.pincode}: ${total} hospitals across ${p.insurers.length} insurers`);
-    });
+    // 4. A pincode with few matches: offer the closest pincodes nearby.
+    let nearby: { total: number; results: HospitalOut[] } | null = null;
+    if (p.pincode && matched.length < 10) {
+        const prefix = p.pincode.slice(0, 4);
+        const target = Number(p.pincode);
+        const pins = [...byPin.keys()]
+            .filter((pin) => pin !== p.pincode && pin.startsWith(prefix))
+            .sort((a, b) => Math.abs(Number(a) - target) - Math.abs(Number(b) - target));
+        let rows: number[] = [];
+        for (const pin of pins) rows.push(...byPin.get(pin)!);
+        if (words.length) rows = rows.filter((i) => words.every((w) => haystack[i].includes(w)));
+        if (insurerIdx !== undefined) rows = rows.filter((i) => d.hospitals[i][5].includes(insurerIdx));
+        if (rows.length) nearby = { total: rows.length, results: rows.slice(0, 10).map((i) => toOut(d, d.hospitals[i])) };
+    }
 
-    console.log('\n' + '='.repeat(60));
-    console.log('✅ Filter engine demo complete');
+    return {
+        total: matched.length,
+        totalAnyInsurer,
+        offset,
+        limit,
+        results: matched.slice(offset, offset + limit).map((i) => toOut(d, d.hospitals[i])),
+        insurerCounts,
+        nearby,
+    };
 }
 
-// Only run demo if executed directly (ESM compatible)
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    demo();
+/* ── Kept for the old /find-provider page on main (indsure.in) ─────────── */
+
+/**
+ * Up to `limit` hospital names for a city or pincode, the shape the old
+ * InsurerCard reads. The EC2 backend serves both beta (new page) and prod
+ * (old page), so this stays until main ships the new page.
+ */
+export function getHospitalSamples(params: { city?: string; pincode?: string; limit?: number }) {
+    const d = ensureLoaded();
+    if (!d) return [];
+    const limit = Math.min(Math.max(params.limit || 10, 1), 20);
+    const pool = params.pincode ? byPin.get(params.pincode) : params.city ? byCity.get(cityKey(params.city)) : undefined;
+    if (!pool) return [];
+    return [...pool]
+        .sort((a, b) => d.hospitals[b][5].length - d.hospitals[a][5].length)
+        .slice(0, limit)
+        .map((i) => ({ hospital_name: d.hospitals[i][0], address: d.hospitals[i][1], insurer_slug: d.insurers[d.hospitals[i][5][0]].slug }));
 }
 
+/* ── Area summary, kept for the policy report ─────────────────────────── */
+
+interface FilterParams {
+    state?: string;
+    city?: string;
+    pincode?: string;
+}
+
+/**
+ * Shape kept from the old engine because PolicyAuditReport reads it:
+ * cityLevel / pincodeLevel rows with per-insurer counts. unique_hospital_count
+ * is now real; before it was missing and callers added the insurer counts up.
+ */
+export function filterHospitalNetwork(params: FilterParams) {
+    const d = ensureLoaded();
+    const empty = { cityLevel: [] as any[], pincodeLevel: [] as any[] };
+    if (!d) return empty;
+
+    let pool: number[];
+    if (params.pincode) pool = byPin.get(params.pincode) ?? [];
+    else if (params.city) pool = byCity.get(cityKey(params.city)) ?? [];
+    else if (params.state) pool = byState.get(params.state.trim().toLowerCase()) ?? [];
+    else return empty;
+
+    const group = (keyOf: (h: Row) => string | null) => {
+        const groups = new Map<string, number[]>();
+        for (const i of pool) {
+            const k = keyOf(d.hospitals[i]);
+            if (k) push(groups, k, i);
+        }
+        return [...groups.entries()]
+            .map(([k, rows]) => ({ key: k, unique_hospital_count: rows.length, insurers: countByInsurer(d, rows) }))
+            .sort((a, b) => b.unique_hospital_count - a.unique_hospital_count);
+    };
+
+    const cityLevel = params.pincode ? [] : group((h) => h[2]).map(({ key, ...r }) => ({ city: key, ...r }));
+    const pincodeLevel = params.state && !params.city && !params.pincode
+        ? []
+        : group((h) => h[4]).map(({ key, ...r }) => ({ pincode: key, ...r }));
+    return { cityLevel, pincodeLevel };
+}
