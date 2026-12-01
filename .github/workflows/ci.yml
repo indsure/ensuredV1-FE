@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -44,14 +44,16 @@ jobs:
       - name: Backend type check
         run: npm run check
 
+      # On a failure, each failing test's name and error also go up as an annotation, so the
+      # reason shows on the commit page without opening the full log.
       - name: Backend tests
-        run: npm test
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/backend-tests.log" || { bash .github/annotate-tap.sh "$RUNNER_TEMP/backend-tests.log"; exit 1; }
 
       - name: WhatsApp bot type check
         run: npm run check --prefix whatsapp-bot
 
       - name: WhatsApp bot tests
-        run: npm test --prefix whatsapp-bot
+        run: npm test --prefix whatsapp-bot 2>&1 | tee "$RUNNER_TEMP/bot-tests.log" || { bash .github/annotate-tap.sh "$RUNNER_TEMP/bot-tests.log"; exit 1; }
 
       # vite build + SSR build + prerender. The prerender step fails on a bad page title or
       # meta description, which is what broke a Vercel deploy on 2026-11-02.
@@ -70,9 +72,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
