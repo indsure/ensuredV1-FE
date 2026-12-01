@@ -386,6 +386,9 @@ export default function TermsOfService() {
                 <span className="font-medium text-gray-700">Company:</span> Indsuretech Intelligence Pvt. Ltd.
               </p>
               <p>
+                <span className="font-medium text-gray-700">CIN:</span> U62099MR2026PTC473468
+              </p>
+              <p>
                 <span className="font-medium text-gray-700">Registered office:</span> 73 Digamber Nagar, Opp Little
                 Hearts School, Amrutdham, Panchavati, Nashik 422003, Maharashtra
               </p>
