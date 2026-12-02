@@ -33,7 +33,7 @@ import {
   type PortfolioPolicy,
 } from "@/lib/customers";
 import {
-  dayText, fetchLicPolicyIndex, inr, mergeLicStats, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
+  dayText, fetchLicPolicyIndex, inr, mergeLicStats, niceName, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
   type LicPolicyRef,
 } from "@/lib/lic";
 
@@ -133,21 +133,21 @@ export default function CustomerDetail() {
     [policies]
   );
 
-  /** Actual health cover (the calculator's recommendation is health-only). */
-  const healthCover = useMemo(
-    () =>
-      policies
-        .filter(p => (p.insurance_type || "health") === "health")
-        .reduce((sum, p) => sum + (policyCover(p) ?? 0), 0),
-    [policies]
-  );
-
   const latestCalc = calcReports[0] ?? null;
   const recommendedCover: number | null =
     typeof latestCalc?.result_data?.coverageBreakdown?.finalOptimal === "number"
       ? latestCalc.result_data.coverageBreakdown.finalOptimal
       : null;
-  const coverGap = recommendedCover != null ? recommendedCover - healthCover : null;
+  /* No "short by" number (founder decision D1, 2026-12-02): the calculator sizes one family
+     floater, while the customer usually holds individual policies that each pay only for their own
+     holder, so subtracting their sum from the floater overstates what the family can claim. Show
+     the calculator's plan beside each policy's own cover instead, as the family report does. */
+  const separatePlans: { age: number; total: number }[] = (Array.isArray(latestCalc?.result_data?.separatePolicies) ? latestCalc!.result_data.separatePolicies : [])
+    .filter((x: any) => typeof x?.age === "number" && typeof x?.totalSI === "number")
+    .map((x: any) => ({ age: x.age, total: x.totalSI }));
+  const healthCovers = policies
+    .filter(p => (p.insurance_type || "health") === "health")
+    .map(p => ({ id: p.id, name: niceName(p.policyholder_name || p.name || "") || "—", cover: policyCover(p) }));
 
   /** Untagged policies whose holder details look like this customer — likely candidates. */
   const suggestedPolicyIds = useMemo(() => {
@@ -399,26 +399,32 @@ export default function CustomerDetail() {
             <CardContent className="p-6">
               {recommendedCover != null ? (
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex flex-wrap items-center gap-6">
-                    <div>
-                      <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">{t("customer_detail.recommended_cover")}</p>
-                      <p className="text-2xl font-extrabold text-slate-800">{formatAmount(recommendedCover)}</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {t("customer_detail.calculated_on", { date: format(new Date(latestCalc!.created_at), "d MMM yyyy", dl) })}
-                      </p>
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+                      <div>
+                        <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">{t("customer_detail.recommended_cover")}</p>
+                        <p className="text-2xl font-extrabold text-teal-800">{formatAmount(recommendedCover)}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {t("customer_detail.calculated_on", { date: format(new Date(latestCalc!.created_at), "d MMM yyyy", dl) })}
+                        </p>
+                      </div>
+                      {separatePlans.map((x, i) => (
+                        <div key={`sep-${i}`}>
+                          <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1">{t("family_report.calc_separate", { age: x.age })}</p>
+                          <p className="text-2xl font-extrabold text-teal-800">{formatAmount(x.total)}</p>
+                        </div>
+                      ))}
+                      {healthCovers.slice(0, 4).map((h) => (
+                        <div key={h.id} className="min-w-0">
+                          <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-1 truncate max-w-[14rem]">{t("family_report.has", { name: h.name })}</p>
+                          <p className="text-2xl font-extrabold text-slate-800">{formatAmount(h.cover)}</p>
+                        </div>
+                      ))}
                     </div>
-                    <div>
-                      <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">{t("customer_detail.current_cover")}</p>
-                      <p className="text-2xl font-extrabold text-slate-800">{formatAmount(healthCover)}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">{t("customer_detail.cover_gap")}</p>
-                      {coverGap != null && coverGap > 0 ? (
-                        <p className="text-2xl font-extrabold text-red-500">{t("customer_detail.short_by", { amount: formatAmount(coverGap) })}</p>
-                      ) : (
-                        <p className="text-2xl font-extrabold text-emerald-600">{t("customer_detail.covered")}</p>
-                      )}
-                    </div>
+                    <p className="text-sm text-slate-600">
+                      {t("customer_detail.each_pays")}
+                      {healthCovers.length > 4 && ` ${t("customer_detail.more_in_report", { count: healthCovers.length - 4 })}`}
+                    </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {calcReports.map((c, i) => (
