@@ -63,7 +63,7 @@ const s = StyleSheet.create({
 
 const PROBLEM: Record<SharedProblemKey, [string, string]> = {
   room_rent: ["Room rent is capped", "A bigger room can cut the whole hospital bill, not just the room charge."],
-  co_payment: ["Co-payment applies", "The family pays a share of every claim."],
+  co_payment: ["Co-payment applies", "The family pays a share of claims."],
   co_payment_seniors: ["Co-payment for older members", "Older members pay a share of every claim."],
   sub_limits: ["Limits on some illnesses", "Some treatments pay only up to a fixed amount."],
   modern_not_covered: ["Modern treatments not covered", "Newer treatments such as robotic surgery are not paid for."],
@@ -139,7 +139,8 @@ function Card({ c }: { c: PolicyCard }) {
 }
 
 export function FamilyReportPDF({ data, brand }: { data: FamilyReportData; brand: PdfBrand | null }) {
-  const { customer, model, stats, calc, lic, people } = data;
+  const { customer, model, stats, calc, lic, people, licToday } = data;
+  const firstRenewal = stats.nextPremium?.date?.slice(0, 10) ?? null;
   const names = (xs: string[]) => joinNames(xs);
   const sameDay = model.switchGroups.length === 1 && model.switchCount > 1 && !!model.switchGroups[0].renews;
   const verdict =
@@ -158,7 +159,7 @@ export function FamilyReportPDF({ data, brand }: { data: FamilyReportData; brand
   const subLine = [
     people.length ? names(people) : null,
     `${stats.policyCount} ${stats.policyCount === 1 ? "policy" : "policies"}`,
-    model.firstRenewal ? `first renewal ${day(model.firstRenewal)}` : null,
+    firstRenewal ? `first renewal ${day(firstRenewal)}` : null,
   ].filter(Boolean).join(" · ");
 
   return (
@@ -260,7 +261,7 @@ export function FamilyReportPDF({ data, brand }: { data: FamilyReportData; brand
                 <View key={p.policyNo} style={[s.card, { paddingVertical: 8 }]}>
                   <Safe text={payerName(p.holderName)} style={s.holder} pt={13} weight={700} maxW={330} />
                   <Text style={s.meta}>
-                    {[planLabel(p.planNo), p.policyNo, yearly != null ? `${formatAmount(yearly)} a year` : null, p.current?.dueDate ? `next due ${day(p.current.dueDate)}` : null].filter(Boolean).join(" · ")}
+                    {[planLabel(p.planNo), p.policyNo, yearly != null ? `${formatAmount(yearly)} a year` : null, p.current?.dueDate ? (p.current.status !== "paid" && p.current.dueDate < licToday ? `overdue since ${day(p.current.dueDate)}` : p.current.status === "paid" ? `paid for ${day(p.current.dueDate)}` : `next due ${day(p.current.dueDate)}`) : null].filter(Boolean).join(" · ")}
                   </Text>
                 </View>
               );

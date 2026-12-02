@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { differenceInCalendarDays, format } from "date-fns";
-import { Calculator, Download, ExternalLink, Loader2, Printer } from "lucide-react";
+import { Calculator, Download, ExternalLink, Loader2 } from "lucide-react";
 
 import { useAgent } from "@/context/AgentContext";
 import { BackLink } from "@/components/agent/BackLink";
@@ -113,8 +113,10 @@ export default function CustomerReport() {
     );
   }
 
-  const { customer, model, stats, calc, lic, people, familyCustomers } = data;
-  const firstIn = model.firstRenewal ? differenceInCalendarDays(new Date(`${model.firstRenewal}T00:00:00`), new Date()) : null;
+  const { customer, model, stats, calc, lic, people, familyCustomers, licToday } = data;
+  // The customer page's own "next premium" rule, so the two pages always show the same date.
+  const firstRenewal = stats.nextPremium?.date?.slice(0, 10) ?? null;
+  const firstIn = firstRenewal ? differenceInCalendarDays(new Date(`${firstRenewal}T00:00:00`), new Date()) : null;
   const healthCards = model.cards.filter((c) => c.type === "health");
   const sameDay = model.switchGroups.length === 1 && model.switchCount > 1 && !!model.switchGroups[0].renews;
 
@@ -123,9 +125,6 @@ export default function CustomerReport() {
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <BackLink to={backTo} label={fr("back", { name: customer.name })} />
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="min-h-11 border-slate-300 bg-white" onClick={() => window.print()}>
-            <Printer className="mr-2 h-4 w-4" /> {fr("print")}
-          </Button>
           <Button className="min-h-11 bg-[#0F766E] hover:bg-[#0B5F59]" onClick={downloadPdf} disabled={downloading || model.cards.length === 0}>
             {downloading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
             {downloading ? fr("downloading") : fr("download")}
@@ -172,7 +171,7 @@ export default function CustomerReport() {
             />
             <div className="rounded-2xl border border-orange-300 bg-orange-50 p-5">
               <p className="text-sm font-bold uppercase tracking-wide text-orange-900">{fr("stat_first_renewal")}</p>
-              <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-orange-900">{model.firstRenewal ? day(model.firstRenewal) : "—"}</p>
+              <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-orange-900">{firstRenewal ? day(firstRenewal) : "—"}</p>
               {firstIn != null && <p className="mt-1 text-sm text-orange-900">{firstIn <= 0 ? fr("today") : fr("in_days", { count: firstIn })}</p>}
             </div>
           </section>
@@ -238,7 +237,13 @@ export default function CustomerReport() {
                       </div>
                       <div className="text-right text-sm text-slate-700">
                         {yearly != null && <p>{fr("lic_yearly", { amount: inr(yearly, locale) })}</p>}
-                        {p.current?.dueDate && <p>{fr("lic_due", { date: day(p.current.dueDate) })}</p>}
+                        {p.current?.dueDate && (
+                          p.current.status !== "paid" && p.current.dueDate < licToday
+                            ? <p className="font-semibold text-red-800">{fr("lic_overdue", { date: day(p.current.dueDate) })}</p>
+                            : p.current.status === "paid"
+                              ? <p>{fr("lic_paid", { date: day(p.current.dueDate) })}</p>
+                              : <p>{fr("lic_due", { date: day(p.current.dueDate) })}</p>
+                        )}
                       </div>
                     </li>
                   );

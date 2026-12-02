@@ -71,6 +71,14 @@ test("structured problems only; modern treatments only when not covered", () => 
   assert.deepEqual(problemsOf({ claim_risk_analysis: { room_rent: { limit_type: "none" }, co_payment: { exists: true, applies_to: "seniors_only" } }, supplementary_coverage: { modern_treatments: { covered: false } } }), ["co_payment_seniors", "modern_not_covered"]);
   assert.deepEqual(problemsOf(null), []);
   assert.deepEqual(problemsOf({ claim_risk_analysis: { room_rent: { limit_type: "unclear" } } }), []);
+  // The spellings stored reports actually carry (found on the local dev database, 2026-12-02).
+  assert.deepEqual(problemsOf({ claim_risk_analysis: { room_rent: { limit_type: "specific_amount" } } }), ["room_rent"]);
+  assert.deepEqual(problemsOf({ claim_risk_analysis: { room_rent: { limit_type: "percentage_of_si" } } }), ["room_rent"]);
+  // A room category paid in full, with no deduction, is not a cap.
+  assert.deepEqual(problemsOf({ claim_risk_analysis: { room_rent: { limit_type: "room_category", penalty_type: "none" } } }), []);
+  // A co-pay on a few named treatments is not a family-wide problem.
+  assert.deepEqual(problemsOf({ claim_risk_analysis: { co_payment: { exists: true, applies_to: "specific_treatments" } } }), []);
+  assert.deepEqual(problemsOf({ claim_risk_analysis: { co_payment: { exists: true, applies_to: "all_claims" } } }), ["co_payment"]);
 });
 
 test("family: shared problems need two policies; switch groups by renewal date", () => {

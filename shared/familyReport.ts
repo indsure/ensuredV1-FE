@@ -8,7 +8,8 @@
  *  - Keep / Switch is health only, score < 70, the same rule as the Policies list and the customer
  *    page. One verdict per card: `final_verdict.label` is never shown beside it.
  *  - Pain points and actions are the report's own words, capped 3 / 2 like the Policies tooltip.
- *  - "Same problem in more than one policy" is read from STRUCTURED report fields only, never from
+ *  - "Same problem in more than one policy" is read from STRUCTURED report fields only (room rent via
+ *    roomRentCapCutsClaims, the audit report's own rule), never from
  *    the model's free text. There is no structured "capped" flag for modern treatments, so the only
  *    thing this ever says about them is "not covered".
  *  - Members carry name and relation only. Dates of birth, phone numbers and emails never enter the
@@ -16,6 +17,8 @@
  *  - There is no single "short by" number (founder decision D1): individual policies do not pool,
  *    and the calculator's figure is a floater target.
  */
+
+import { roomRentCapCutsClaims } from "./policy";
 
 export const SWITCH_BELOW = 70;
 export const MAX_PAINS = 3;
@@ -149,10 +152,14 @@ export function problemsOf(report: FamilyReportInput["report"]): SharedProblemKe
   if (!report) return [];
   const out: SharedProblemKey[] = [];
   const cra = report.claim_risk_analysis ?? {};
-  const lt = cra?.room_rent?.limit_type;
-  if (lt === "absolute" || lt === "percentage" || lt === "category") out.push("room_rent");
+  // The report's own rule (shared/policy.ts), which knows every limit_type spelling the readers
+  // have used and that a room category paid in full is not a cap.
+  if (roomRentCapCutsClaims(cra?.room_rent)) out.push("room_rent");
   if (cra?.co_payment?.exists === true) {
-    out.push(cra.co_payment.applies_to === "seniors_only" ? "co_payment_seniors" : "co_payment");
+    const to = cra.co_payment.applies_to;
+    // A co-pay on a few named treatments is not a family-wide problem.
+    if (to === "seniors_only") out.push("co_payment_seniors");
+    else if (to !== "specific_treatments") out.push("co_payment");
   }
   if (cra?.sub_limits?.exists === true) out.push("sub_limits");
   if (report.supplementary_coverage?.modern_treatments?.covered === false) out.push("modern_not_covered");

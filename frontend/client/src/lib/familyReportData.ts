@@ -45,6 +45,8 @@ export type FamilyReportData = {
   stats: PortfolioStats & { nextPremium: { date: string; policyId: string; lic?: boolean } | null };
   calc: CalcPlan | null;
   lic: LicPolicyRef[];
+  /** The server's today (IST), for LIC due dates. */
+  licToday: string;
 };
 
 /** "RAJESH KUMAR MEHTA" -> "Rajesh Kumar Mehta". Mixed or other-script names are left alone. */
@@ -178,5 +180,6 @@ export async function loadFamilyReport(agentId: string, customerId: string): Pro
     stats,
     calc: calcRes.error ? null : calcPlan((calcRes.data ?? [])[0] ?? null),
     lic: linkedLic,
+    licToday: lic.today,
   };
 }
