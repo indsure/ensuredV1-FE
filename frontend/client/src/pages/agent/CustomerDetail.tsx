@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "wouter";
-import { Calculator, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Calculator, ExternalLink, FileText, Loader2, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { format } from "date-fns";
 
 import { supabase } from "@/lib/supabase";
@@ -33,7 +33,7 @@ import {
   type PortfolioPolicy,
 } from "@/lib/customers";
 import {
-  dayText, fetchLicPolicyIndex, inr, licYearlyPremium, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
+  dayText, fetchLicPolicyIndex, inr, mergeLicStats, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
   type LicPolicyRef,
 } from "@/lib/lic";
 
@@ -119,35 +119,7 @@ export default function CustomerDetail() {
 
   /* The four cards count LIC policies too (founder, 2026-11-30). LIC's sheets carry premium,
      frequency and due date, but no sum assured, so LIC adds nothing to Total Cover and says so. */
-  const stats = useMemo(() => {
-    const s = buildPortfolioStats(policies);
-    if (linkedLic.length === 0) return s;
-    const byType = { ...s.byType, lic: linkedLic.length };
-    let totalPremium = s.totalPremium;
-    let pricedCount = s.pricedCount;
-    let nextPremium: { date: string; policyId: string; lic?: boolean } | null = s.nextPremium;
-    for (const p of linkedLic) {
-      const row = p.current;
-      if (!row) continue;
-      const yearly = licYearlyPremium(row);
-      if (yearly != null) {
-        totalPremium = (totalPremium ?? 0) + yearly;
-        pricedCount++;
-      }
-      if (row.status !== "paid" && row.dueDate >= licToday && (!nextPremium || row.dueDate < nextPremium.date.slice(0, 10))) {
-        nextPremium = { date: row.dueDate, policyId: p.policyNo, lic: true };
-      }
-    }
-    return {
-      ...s,
-      policyCount: s.policyCount + linkedLic.length,
-      byType,
-      totalPremium,
-      pricedCount,
-      inForceCount: s.inForceCount + linkedLic.length,
-      nextPremium,
-    };
-  }, [policies, linkedLic, licToday]);
+  const stats = useMemo(() => mergeLicStats(buildPortfolioStats(policies), linkedLic, licToday), [policies, linkedLic, licToday]);
 
   /** Linked LIC premiums not paid and already past their due date. */
   const licUnpaid = useMemo(() => {
@@ -318,6 +290,11 @@ export default function CustomerDetail() {
                   >
                     <Calculator className="mr-2 h-3.5 w-3.5" /> {t("customer_detail.calc_need")}
                   </Button>
+                  {(policies.length > 0 || linkedLic.length > 0) && (
+                    <Button variant="outline" size="sm" className="border-[#0D9488] bg-white text-[#0f766e] hover:bg-teal-50" onClick={() => setLocation(`/agent/customers/${customer.id}/report`)}>
+                      <FileText className="mr-2 h-3.5 w-3.5" /> {t("family_report.button")}
+                    </Button>
+                  )}
                   <Button variant="outline" size="sm" className="border-slate-200 bg-white" onClick={() => setEditOpen(v => !v)}>
                     <Pencil className="mr-2 h-3.5 w-3.5" /> {t("customer_detail.edit")}
                   </Button>

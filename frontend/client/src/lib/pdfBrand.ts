@@ -110,17 +110,20 @@ function initialsAvatar(name: string): string | null {
   return c.toDataURL("image/png");
 }
 
-/** The name drawn as an image, for scripts the PDF font cannot draw. */
-function nameAsImage(name: string): PdfBrand["nameImage"] {
-  const pt = 13; // matches the masthead name size in the documents
+/**
+ * Text drawn as an image, for scripts the PDF font cannot draw (any person's name, not only the
+ * advisor's: the family report prints customer names read off policies). `pt` is the type size,
+ * `maxWidthPt` the widest it may print; longer text is drawn narrower.
+ */
+export function nameAsImage(name: string, pt = 13, maxWidthPt = 240, weight = 700): PdfBrand["nameImage"] {
   const scale = 6; // pixels per point, so print stays sharp
-  const font = `700 ${pt * scale}px ${SANS}`;
+  const font = `${weight} ${pt * scale}px ${SANS}`;
   const [, probe] = canvas(1, 1);
   probe.font = font;
   const m = probe.measureText(name);
   const heightPt = pt * 1.6;
   // 240pt fits the masthead beside the photo; a longer name is drawn narrower.
-  const widthPt = Math.min(240, Math.ceil(m.width / scale) + 2);
+  const widthPt = Math.min(maxWidthPt, Math.ceil(m.width / scale) + 2);
   const [c, ctx] = canvas(Math.ceil(widthPt * scale), Math.ceil(heightPt * scale));
   ctx.font = font;
   ctx.fillStyle = INK;
