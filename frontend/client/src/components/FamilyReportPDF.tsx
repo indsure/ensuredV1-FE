@@ -43,7 +43,9 @@ const s = StyleSheet.create({
   td: { fontSize: 11, paddingVertical: 7, paddingHorizontal: 8, color: C.ink },
   li: { flexDirection: "row", marginBottom: 4 },
   liNum: { width: 16, fontSize: 11, fontWeight: 700, color: C.ink },
-  liText: { flex: 1, fontSize: 11, color: C.ink },
+  /** No flex here: it sits inside a flex:1 View, and a flex Text in a flex View is measured as one
+   *  line, so a wrapped item printed over the next one (real family PDF, 2026-12-02). */
+  liText: { fontSize: 11, color: C.ink },
   problem: { borderWidth: 1, borderColor: C.rule, borderRadius: 6, padding: 10, marginBottom: 8 },
   problemTitle: { fontSize: 12, fontWeight: 700 },
   card: { borderWidth: 1, borderColor: C.rule, borderRadius: 6, padding: 12, marginBottom: 10 },
