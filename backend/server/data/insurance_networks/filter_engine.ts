@@ -33,6 +33,8 @@ interface Payload {
 }
 
 export interface HospitalOut {
+    /** Stable while the hospital's name, pincode and city stay the same. */
+    id: string;
     name: string;
     address: string;
     city: string;
@@ -56,6 +58,19 @@ let stateName = new Map<string, string>();
 let haystack: string[] = []; // lower-case "name | city | address" per row
 let nameLower: string[] = [];
 let nameCity: string[] = []; // lower-case "name | city" per row
+let idOf: string[] = [];
+let byId = new Map<string, number>();
+
+/** FNV-1a, so a hospital's id survives a rebuild of hospitals.json that keeps
+ *  its name, pincode and city, and a shared link keeps working. */
+function hashId(s: string): string {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(36).padStart(7, '0');
+}
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -103,6 +118,10 @@ function ensureLoaded(): Payload | null {
             nameLower[i] = norm(name);
             nameCity[i] = `${nameLower[i]} | ${norm(city)}`;
             haystack[i] = `${nameLower[i]} | ${norm(city)} | ${norm(address)}`;
+            let id = hashId(`${nameLower[i]}|${pin ?? ''}|${c}`);
+            for (let n = 2; byId.has(id); n++) id = hashId(`${nameLower[i]}|${pin ?? ''}|${c}|${n}`);
+            idOf[i] = id;
+            byId.set(id, i);
         });
         data = payload;
         log.info('hospital networks loaded', { hospitals: payload.hospitals.length, ms: Date.now() - start });
@@ -113,14 +132,18 @@ function ensureLoaded(): Payload | null {
     return data;
 }
 
-const toOut = (d: Payload, h: Row): HospitalOut => ({
+const toOut = (d: Payload, i: number): HospitalOut => {
+    const h = d.hospitals[i];
+    return {
+    id: idOf[i],
     name: h[0],
     address: h[1],
     city: h[2],
     state: h[3],
     pincode: h[4],
-    insurers: h[5].map((i) => d.insurers[i].slug),
-});
+    insurers: h[5].map((k) => d.insurers[k].slug),
+    };
+};
 
 function countByInsurer(d: Payload, rows: number[]): InsurerCount[] {
     const counts = new Array(d.insurers.length).fill(0);
@@ -165,12 +188,17 @@ export function getNetworkMeta() {
 /* ── Search ───────────────────────────────────────────────────────────── */
 
 export interface SearchParams {
-    /** Slugs; a hospital matches when ANY of them lists it ("HDFC or ManipalCigna"). */
+    /** Insurer slugs the person picked. */
     insurers?: string[];
+    /** "any": a hospital any picked insurer lists. "all": every picked insurer lists it. */
+    match?: 'any' | 'all';
     q?: string;
     state?: string;
     city?: string;
     pincode?: string;
+    /** Pincodes to keep, inside the city or pincode already searched. */
+    areas?: string[];
+    sort?: 'insurers' | 'name';
     offset?: number;
     limit?: number;
 }
@@ -187,8 +215,12 @@ export function isKnownPlace(kind: 'state' | 'city', name: string) {
 
 /**
  * Hospitals matching a place and/or a name. Every query word must appear in
- * the hospital's name, city or address, so "ruby hall pune" and "ruby pune"
- * both work; hospitals whose name holds more of the words come first.
+ * the hospital's name or city (the address only when no name matches), so
+ * "ruby hall pune" and "ruby pune" both work.
+ *
+ * Counts come back at each stage so the page can label its filters without
+ * a second request: totalAnyInsurer (place + name), anyCount / allCount
+ * (with the picked insurers), pinCounts (before the area filter), total.
  */
 export function searchHospitals(p: SearchParams) {
     const d = ensureLoaded();
@@ -196,7 +228,9 @@ export function searchHospitals(p: SearchParams) {
     const limit = Math.min(Math.max(p.limit ?? 25, 1), 50);
     const offset = Math.min(Math.max(p.offset ?? 0, 0), 5000);
     const wanted = (p.insurers ?? []).map((s) => slugToIdx.get(s)).filter((i): i is number => i !== undefined);
-    const takes = (i: number) => wanted.some((k) => d.hospitals[i][5].includes(k));
+    const takesAny = (i: number) => wanted.some((k) => d.hospitals[i][5].includes(k));
+    const takesAll = (i: number) => wanted.every((k) => d.hospitals[i][5].includes(k));
+    const takes = p.match === 'all' ? takesAll : takesAny;
 
     // 1. Narrow by place.
     let pool: number[] | null = null;
@@ -208,12 +242,10 @@ export function searchHospitals(p: SearchParams) {
         pool = pool.filter((i) => d.hospitals[i][3].toLowerCase() === s);
     }
 
-    // 2. Narrow by name.
+    // 2. Narrow by name. Name and city first: an address that says "Adjacent
+    // To Ruby Hall Clinic" must not answer a search for Ruby Hall.
     const words = norm(p.q ?? '').split(' ').filter((w) => w.length >= 2).slice(0, 8);
     const source = pool ?? d.hospitals.map((_, i) => i);
-    // Name and city first: an address that says "Adjacent To Ruby Hall Clinic"
-    // must not answer a search for Ruby Hall. Only when no name matches does
-    // the address count, so a locality ("apollo bandra") still finds something.
     let matched = words.length
         ? source.filter((i) => words.every((w) => nameCity[i].includes(w)))
         : source.slice();
@@ -221,23 +253,44 @@ export function searchHospitals(p: SearchParams) {
         matched = source.filter((i) => words.every((w) => haystack[i].includes(w)));
     }
 
-    // Per-insurer counts for everything that matched, before the insurer filter,
-    // so the page can say "Star Health takes 80 of the 120 hospitals here".
     const insurerCounts = countByInsurer(d, matched);
     const totalAnyInsurer = matched.length;
 
     // 3. Narrow by insurer.
-    if (wanted.length) matched = matched.filter(takes);
-
-    if (words.length) {
-        const score = (i: number) => words.filter((w) => nameLower[i].includes(w)).length;
-        matched.sort((a, b) => score(b) - score(a) || d.hospitals[a][0].localeCompare(d.hospitals[b][0]));
-    } else {
-        // Hospitals on more networks first: they are the larger, better-known ones.
-        matched.sort((a, b) => d.hospitals[b][5].length - d.hospitals[a][5].length || d.hospitals[a][0].localeCompare(d.hospitals[b][0]));
+    let anyCount = matched.length;
+    let allCount = matched.length;
+    if (wanted.length) {
+        anyCount = matched.filter(takesAny).length;
+        allCount = matched.filter(takesAll).length;
+        matched = matched.filter(takes);
     }
 
-    // 4. A pincode with few matches: offer the closest pincodes nearby.
+    // 4. Areas: counts per pincode before the area filter, so each choice
+    // shows what it would leave.
+    const perPin = new Map<string, number>();
+    for (const i of matched) {
+        const pin = d.hospitals[i][4];
+        if (pin) perPin.set(pin, (perPin.get(pin) || 0) + 1);
+    }
+    const pinCounts = [...perPin.entries()]
+        .map(([pin, count]) => ({ pin, count }))
+        .sort((a, b) => b.count - a.count || a.pin.localeCompare(b.pin));
+    const areas = new Set(p.areas ?? []);
+    if (areas.size) matched = matched.filter((i) => areas.has(d.hospitals[i][4] ?? ''));
+
+    // 5. Order.
+    const byName = (a: number, b: number) => d.hospitals[a][0].localeCompare(d.hospitals[b][0]);
+    if (p.sort === 'name') {
+        matched.sort(byName);
+    } else if (words.length) {
+        const score = (i: number) => words.filter((w) => nameLower[i].includes(w)).length;
+        matched.sort((a, b) => score(b) - score(a) || d.hospitals[b][5].length - d.hospitals[a][5].length || byName(a, b));
+    } else {
+        // Hospitals on more networks first: they are the larger, better-known ones.
+        matched.sort((a, b) => d.hospitals[b][5].length - d.hospitals[a][5].length || byName(a, b));
+    }
+
+    // 6. A pincode with few matches: offer others in the same postal area.
     let nearby: { total: number; results: HospitalOut[] } | null = null;
     if (p.pincode && matched.length < 10) {
         const prefix = p.pincode.slice(0, 4);
@@ -249,17 +302,34 @@ export function searchHospitals(p: SearchParams) {
         for (const pin of pins) rows.push(...byPin.get(pin)!);
         if (words.length) rows = rows.filter((i) => words.every((w) => haystack[i].includes(w)));
         if (wanted.length) rows = rows.filter(takes);
-        if (rows.length) nearby = { total: rows.length, results: rows.slice(0, 10).map((i) => toOut(d, d.hospitals[i])) };
+        if (rows.length) nearby = { total: rows.length, results: rows.slice(0, 10).map((i) => toOut(d, i)) };
     }
 
     return {
         total: matched.length,
         totalAnyInsurer,
+        anyCount,
+        allCount,
         offset,
         limit,
-        results: matched.slice(offset, offset + limit).map((i) => toOut(d, d.hospitals[i])),
+        results: matched.slice(offset, offset + limit).map((i) => toOut(d, i)),
         insurerCounts,
+        pinCounts,
         nearby,
+    };
+}
+
+/** One hospital by its id, with the insurers whose lists do not include it. */
+export function getHospital(id: string) {
+    const d = ensureLoaded();
+    if (!d) return null;
+    const i = byId.get(id);
+    if (i === undefined) return undefined;
+    const h = toOut(d, i);
+    return {
+        hospital: h,
+        notOn: d.insurers.filter((m) => !h.insurers.includes(m.slug)).map((m) => m.slug),
+        insurers: d.insurers,
     };
 }
 
