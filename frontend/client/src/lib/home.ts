@@ -29,6 +29,7 @@ import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
 import { readFrequency } from "@/lib/policyValue";
 import { LATE_WINDOW_DAYS, nextLifePremium } from "@/lib/lifePremium";
 import { ONE_TIME_TYPES, inForce, parseAmount, toMoney, type BusinessRow, type PolicyMoney } from "@/lib/business";
+import { licYearlyPremium, type LicRow } from "@/lib/lic";
 
 const DAY = 86_400_000;
 const LIFE_TYPES = new Set(["life", "term"]);
@@ -307,5 +308,66 @@ export function summarise(rows: HomeRow[], today: Date) {
     healthNoTerm,
     weakHealth,
     money,
+  };
+}
+
+/**
+ * The Home tiles with the advisor's LIC policies added (founder, 2026-12-02), the same way
+ * Policies > All and the customer page count them. LIC policies come from the newest Premium
+ * Due list, not from `clients`, so they are added here, on top of `summarise`:
+ *  - Policies in force, Total premium (yearly figure; single premium = the printed amount),
+ *    Families and "about ₹X each" (only LIC policies linked to a customer) and the by-type list.
+ *  - NOT the renewal chart, the due lists or the Due in 30 days tile: the LIC card above shows
+ *    LIC dues, and counting them again would show the same money twice.
+ *  - NOT Base cover: LIC sheets carry no sum assured.
+ *  - NOT top insurers or top families: those stay about checked policies.
+ * `s.money` is left as it was, because the renewal chart reads it.
+ */
+export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[]) {
+  const seen = new Map<string, LicRow>();
+  for (const r of licRows) if (!seen.has(r.policyNo)) seen.set(r.policyNo, r);
+  const lic = Array.from(seen.values());
+  if (lic.length === 0) return { ...s, licCount: 0, checkedInForce: s.inForce };
+
+  const familyIds = new Set(s.money.map((p) => p.customerId).filter(Boolean) as string[]);
+  let familyPremium = 0;
+  const pricedFamilies = new Set<string>();
+  for (const p of s.money) {
+    if (p.book == null || !p.customerId) continue;
+    familyPremium += p.book;
+    pricedFamilies.add(p.customerId);
+  }
+
+  let totalPremium = s.totalPremium;
+  let priced = s.priced;
+  let missingPremium = s.missingPremium;
+  let licPremium = 0;
+  for (const r of lic) {
+    const book = licYearlyPremium(r) ?? (r.instPrem > 0 ? r.instPrem : null);
+    if (r.customerId) familyIds.add(r.customerId);
+    if (book == null) { missingPremium++; continue; }
+    totalPremium += book;
+    licPremium += book;
+    priced++;
+    if (r.customerId) {
+      familyPremium += book;
+      pricedFamilies.add(r.customerId);
+    }
+  }
+
+  const typeRows = [...s.typeRows, ["lic", { premium: licPremium, count: lic.length }] as [string, { premium: number; count: number }]]
+    .sort((a, b) => b[1].premium - a[1].premium || b[1].count - a[1].count);
+
+  return {
+    ...s,
+    inForce: s.inForce + lic.length,
+    checkedInForce: s.inForce,
+    licCount: lic.length,
+    priced,
+    missingPremium,
+    totalPremium,
+    families: familyIds.size,
+    perFamily: pricedFamilies.size ? familyPremium / pricedFamilies.size : null,
+    typeRows,
   };
 }
