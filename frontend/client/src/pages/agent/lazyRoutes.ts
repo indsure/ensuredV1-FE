@@ -24,6 +24,7 @@ export const AddPolicy = lazyWithPreload(() => import("@/pages/agent/AddPolicy")
 export const PolicyDetail = lazyWithPreload(() => import("@/pages/agent/PolicyDetail"));
 export const CustomersNew = lazyWithPreload(() => import("@/pages/agent/CustomersNew"));
 export const CustomerDetail = lazyWithPreload(() => import("@/pages/agent/CustomerDetail"));
+export const CustomerReport = lazyWithPreload(() => import("@/pages/agent/CustomerReport"));
 export const LeadsNew = lazyWithPreload(() => import("@/pages/agent/LeadsNew"));
 export const LeadDetail = lazyWithPreload(() => import("@/pages/agent/LeadDetail"));
 export const Claims = lazyWithPreload(() => import("@/pages/agent/Claims"));

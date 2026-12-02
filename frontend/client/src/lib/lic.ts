@@ -221,3 +221,41 @@ export function reminderText(row: LicRow, locale: string, advisor?: string | nul
 export function reminderHref(row: LicRow, locale: string, advisor?: string | null): string {
   return `https://wa.me/?text=${encodeURIComponent(reminderText(row, locale, advisor))}`;
 }
+
+/**
+ * A customer's portfolio numbers with their linked LIC policies added in (founder, 2026-11-30).
+ * LIC's sheets carry premium, frequency and due date but no sum assured, so LIC adds nothing to
+ * cover. Shared by the customer page and the family report so the two can never disagree.
+ */
+export function mergeLicStats(
+  s: import("@/lib/customers").PortfolioStats,
+  linkedLic: LicPolicyRef[],
+  licToday: string,
+): import("@/lib/customers").PortfolioStats & { nextPremium: { date: string; policyId: string; lic?: boolean } | null } {
+  if (linkedLic.length === 0) return s;
+  const byType = { ...s.byType, lic: linkedLic.length };
+  let totalPremium = s.totalPremium;
+  let pricedCount = s.pricedCount;
+  let nextPremium: { date: string; policyId: string; lic?: boolean } | null = s.nextPremium;
+  for (const p of linkedLic) {
+    const row = p.current;
+    if (!row) continue;
+    const yearly = licYearlyPremium(row);
+    if (yearly != null) {
+      totalPremium = (totalPremium ?? 0) + yearly;
+      pricedCount++;
+    }
+    if (row.status !== "paid" && row.dueDate >= licToday && (!nextPremium || row.dueDate < nextPremium.date.slice(0, 10))) {
+      nextPremium = { date: row.dueDate, policyId: p.policyNo, lic: true };
+    }
+  }
+  return {
+    ...s,
+    policyCount: s.policyCount + linkedLic.length,
+    byType,
+    totalPremium,
+    pricedCount,
+    inForceCount: s.inForceCount + linkedLic.length,
+    nextPremium,
+  };
+}

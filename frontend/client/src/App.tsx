@@ -57,6 +57,7 @@ import {
   PolicyDetail,
   CustomersNew,
   CustomerDetail,
+  CustomerReport,
   LeadsNew,
   LeadDetail,
   Claims,
@@ -289,6 +290,9 @@ function App() {
                       </Route>
                       <Route path="/agent/customers">
                         {() => <AgentProtectedRoute><CrmReadOnly><CustomersNew /></CrmReadOnly></AgentProtectedRoute>}
+                      </Route>
+                      <Route path="/agent/customers/:id/report">
+                        {() => <AgentProtectedRoute><CrmReadOnly><CustomerReport /></CrmReadOnly></AgentProtectedRoute>}
                       </Route>
                       <Route path="/agent/customers/:id">
                         {() => <AgentProtectedRoute><CrmReadOnly><CustomerDetail /></CrmReadOnly></AgentProtectedRoute>}
