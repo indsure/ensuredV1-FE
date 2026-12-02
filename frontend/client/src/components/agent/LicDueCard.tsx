@@ -32,17 +32,11 @@ export function LicOverviewStrip() {
  * Home: LIC premium due. Hidden until the advisor has a Premium Due list, and hidden if the
  * read fails: Home has its own error states, and an LIC card that errors for an advisor who
  * never uploaded a sheet would be noise. The LIC page itself shows the error with a retry.
+ * Home reads the LIC sheets once (its tiles count LIC policies too) and passes them in.
  */
-export function LicDueCard() {
+export function LicDueCard({ data }: { data: LicOverview | null }) {
   const { t, locale } = useLanguage();
   const { agent } = useAgent();
-  const [data, setData] = useState<LicOverview | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    fetchLicOverview().then((d) => live && setData(d)).catch(() => {});
-    return () => { live = false; };
-  }, []);
 
   if (!data?.dueList || !data.totals) return null;
   const tt = data.totals;

@@ -15,10 +15,11 @@ import { sameName } from "@shared/personNames";
 import { FreePlanBanner } from "@/components/agent/PaidOnly";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { LicDueCard } from "@/components/agent/LicDueCard";
+import { fetchLicOverview, type LicOverview } from "@/lib/lic";
 import { typeLabel } from "@/lib/insuranceTypes";
 import { fullInr, renewalBuckets, shortInr as shortInrFor } from "@/lib/business";
 import {
-  dueList, HOME_SELECT, splitDue, startOfDay, sumDue, summarise, upcomingBirthdays, LATE_WINDOW_DAYS, MONTH_DAYS, WEEK_DAYS,
+  dueList, HOME_SELECT, splitDue, startOfDay, sumDue, summarise, upcomingBirthdays, withLic, LATE_WINDOW_DAYS, MONTH_DAYS, WEEK_DAYS,
   type Due, type HomeRow,
 } from "@/lib/home";
 import { fetchLeads, isFollowUpDue, telHref, waHref, type Lead } from "@/lib/leads";
@@ -70,6 +71,8 @@ export default function DashboardNew() {
   const [prospectsDue, setProspectsDue] = useState<LeadPolicyWithLead[]>([]);
   const [queue, setQueue] = useState<number | null>(null);
   const [failed, setFailed] = useState<Failed[]>([]);
+  // LIC sheets (null = none uploaded, or the read failed: the tiles then count checked policies only).
+  const [lic, setLic] = useState<LicOverview | null>(null);
   // null until loaded, and stays null if the table is not there yet (migration 039).
   const [replaced, setReplaced] = useState<Set<string>>(new Set());
   const [statuses, setStatuses] = useState<Map<string, RenewalStatus> | null>(null);
@@ -105,7 +108,7 @@ export default function DashboardNew() {
 
       // Side blocks. Each one failing only empties its own block.
       const t0 = startOfDay(new Date());
-      const [cust, leads, prospects, q, f, st, rep, held] = await Promise.allSettled([
+      const [cust, leads, prospects, q, f, st, rep, held, licRes] = await Promise.allSettled([
         fetchAllRows<Person>((from, to) =>
           supabase.from("customers").select("id, name, phone, dob").eq("agent_id", agentId).order("id").range(from, to)),
         fetchLeads(agentId),
@@ -124,7 +127,9 @@ export default function DashboardNew() {
         fetchAllRows<HeldRow>((from, to) =>
           supabase.from("clients").select("id, customer_id, client_phone, holder_details")
             .eq("agent_id", agentId).eq("status", "done").not("holder_details", "is", null).order("id").range(from, to)),
+        fetchLicOverview(),
       ]);
+      setLic(licRes.status === "fulfilled" && licRes.value.dueList ? licRes.value : null);
       setReplaced(rep.status === "fulfilled" ? rep.value : new Set());
       setStatuses(st.status === "fulfilled" ? st.value : null);
       setPeople(cust.status === "fulfilled" ? new Map(cust.value.map((p) => [p.id, p])) : new Map());
@@ -191,7 +196,8 @@ export default function DashboardNew() {
   }
 
   const today = useMemo(() => startOfDay(new Date()), [rows]);
-  const s = useMemo(() => summarise(rows, today), [rows, today]);
+  // LIC policies count in the tiles and the by-type list; s.money (renewal chart) stays checked-only.
+  const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? []), [rows, today, lic]);
   const due = useMemo(() => dueList(rows, today, { replaced }), [rows, today, replaced]);
   const { week, month } = useMemo(() => splitDue(due), [due]);
   const weekShown = typeFilter === "all" ? week : week.filter((d) => d.type === typeFilter);
@@ -327,7 +333,7 @@ export default function DashboardNew() {
 
       {/* LIC premium due (founder, 2026-11-28). Renders nothing until the advisor has
           uploaded an LIC Premium Due list, so advisors without LIC see no empty card. */}
-      <LicDueCard />
+      <LicDueCard data={lic} />
 
       {rows.length > 0 && (
         <>
@@ -350,7 +356,9 @@ export default function DashboardNew() {
             <Tile
               label={t("ahome.t_policies")}
               value={String(s.inForce)}
-              hint={s.addedThisWeek > 0 ? t("ahome.t_added_week", { count: s.addedThisWeek }) : t("ahome.t_none_added")}
+              hint={s.licCount > 0
+                ? t("ahome.t_policies_hint_lic", { checked: s.checkedInForce, lic: s.licCount })
+                : s.addedThisWeek > 0 ? t("ahome.t_added_week", { count: s.addedThisWeek }) : t("ahome.t_none_added")}
             />
             <Tile
               label={t("ahome.t_families")}
@@ -370,7 +378,7 @@ export default function DashboardNew() {
               <Tile
                 label={t("ahome.t_cover")}
                 value={s.totalCover ? shortInr(s.totalCover) : "–"}
-                hint={t("ahome.t_cover_hint")}
+                hint={s.licCount > 0 ? t("ahome.t_cover_hint_lic") : t("ahome.t_cover_hint")}
                 wide
               />
             )}
