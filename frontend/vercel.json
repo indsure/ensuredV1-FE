@@ -401,6 +401,10 @@
       "destination": "/api/advisor-page?slug=:slug"
     },
     {
+      "source": "/find-provider/h/(.*)",
+      "destination": "/app-shell.html"
+    },
+    {
       "source": "/(processing|report|shared|analyze|calculator/report|compare/report|agent|admin|account|login|signup|forgot-password|reset-password|app|pay|corporate|hihihaha)(/.*)?",
       "destination": "/app-shell.html"
     }

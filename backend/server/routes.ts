@@ -22,7 +22,7 @@ import { changeInsuranceType, loadPolicyValueRows, saveExtractedData } from "./s
 import { extractWordingProfile, hashText } from "./services/wordingCompare";
 import { logGeminiUsage, extractUsage, hashActor } from "./services/geminiUsage";
 import { buildComparison, compareMany, type WordingProfile } from "./types/wordingProfile";
-import { filterHospitalNetwork, getHospitalSamples, getNetworkMeta, isKnownInsurer, isKnownPlace, searchHospitals } from "./data/insurance_networks/filter_engine";
+import { filterHospitalNetwork, getHospital, getHospitalSamples, getNetworkMeta, isKnownInsurer, isKnownPlace, searchHospitals } from "./data/insurance_networks/filter_engine";
 import { saveHolderAndLink } from "./services/customerLink";
 import { shareDetails } from "../../shared/dataEntryShare";
 import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type OwnedTable } from "./services/accountData";
@@ -1479,7 +1479,14 @@ export async function registerRoutes(
     const city = str(req.query.city, 60);
     const pincode = str(req.query.pincode, 6);
     const offset = Number.parseInt(str(req.query.offset, 5) || "0", 10);
+    const match = str(req.query.match, 3);
+    const sort = str(req.query.sort, 8);
+    // Pincodes inside the place already searched: "400064,400080".
+    const areas = [...new Set(str(req.query.areas, 7 * 30).split(",").map((x) => x.trim()).filter(Boolean))];
 
+    if (match && match !== "any" && match !== "all") return res.status(400).json({ error: "Bad match." });
+    if (sort && sort !== "insurers" && sort !== "name") return res.status(400).json({ error: "Bad sort." });
+    if (areas.length > 30 || areas.some((x) => !/^[1-9]\d{5}$/.test(x))) return res.status(400).json({ error: "Bad area." });
     if (insurers.length > 15 || insurers.some((x) => !isKnownInsurer(x))) return res.status(400).json({ error: "Unknown insurer." });
     if (state && !isKnownPlace("state", state)) return res.status(400).json({ error: "Unknown state." });
     if (city && !isKnownPlace("city", city)) return res.status(400).json({ error: "Unknown city." });
@@ -1495,10 +1502,25 @@ export async function registerRoutes(
       state: state || undefined,
       city: city || undefined,
       pincode: pincode || undefined,
+      areas,
+      match: match === "all" ? "all" : "any",
+      sort: sort === "name" ? "name" : "insurers",
       offset: Number.isFinite(offset) ? offset : 0,
     });
     if (!result) return res.status(503).json({ error: "Hospital lists are not available right now." });
     res.json(result);
+  });
+
+  // One hospital, for its own page (/find-provider/h/:id), with the insurers
+  // whose lists do not include it.
+  app.get("/api/hospitals/h/:id", (req, res) => {
+    const id = String(req.params.id || "");
+    if (!/^[0-9a-z]{7,8}$/.test(id)) return res.status(404).json({ error: "Hospital not found." });
+    const found = getHospital(id);
+    if (found === null) return res.status(503).json({ error: "Hospital lists are not available right now." });
+    if (!found) return res.status(404).json({ error: "Hospital not found." });
+    res.set("Cache-Control", "public, max-age=3600");
+    res.json(found);
   });
 
   // Old /find-provider page (still on main / indsure.in) loads sample names per

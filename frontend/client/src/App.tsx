@@ -125,6 +125,7 @@ const WhyIndSure = lazy(() => import("@/pages/why-indsure"));
 const Help = lazy(() => import("@/pages/help"));
 const Account = lazy(() => import("@/pages/account"));
 const Hospitals = lazy(() => import("@/pages/hospitals"));
+const HospitalDetail = lazy(() => import("@/pages/hospital-detail"));
 const PrivacyPolicy = lazy(() => import("@/pages/PrivacyPolicy"));
 const TermsOfService = lazy(() => import("@/pages/TermsOfService"));
 const CookiePolicy = lazy(() => import("@/pages/CookiePolicy"));
@@ -404,6 +405,7 @@ function App() {
                       </Route>
 
                       {/* --- Hospitals --- */}
+                      <Route path="/find-provider/h/:id">{(params) => <HospitalDetail id={params.id} />}</Route>
                       <Route path="/find-provider" component={Hospitals} />
                       {/* --- Legal pages --- */}
                       <Route path="/privacy-policy" component={PrivacyPolicy} />
