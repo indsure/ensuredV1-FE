@@ -175,6 +175,8 @@ function cleanName(s: string): string | null {
 
 /** Words that make free text a question ABOUT a policy report. */
 const REPORT_TOPIC = /\b(room|rent|co-?pay|sub-?limits?|waiting|ped|pre-?existing|claim|cover(ed|age)?|sum insured|premium|restor|bonus|ncb|cashless|network|maternity|exclu|deductible|score|verdict|gap|risk|works|cataract|icu|ayush|opd|day ?care|hospital|renewal date|expiry|details?|idv|sum assured|maturity|khatam|kab tak|jaa?nkari)/;
+// 2026-12-03 (a stored miss, "What to fix"): asking what is wrong with the policy is always about it.
+const WHAT_TO_FIX = /\bwhat (to|should i|do i need to|can i) (fix|improve|change)\b|\bwhat'?s (wrong|weak|missing)\b|\bkya (kami|galat|theek karna)\b/;
 const QUESTION = /\?|^(what|how|does|do|is|are|can|will|why|which|when|kya|kitna|kitni|kaun|any)\b/;
 
 /** Should free text be answered from the current report? Only if it is about a policy
@@ -182,7 +184,7 @@ const QUESTION = /\?|^(what|how|does|do|is|are|can|will|why|which|when|kya|kitna
  *  "I didn't catch that", never "the report doesn't cover that". */
 export function isReportQuestion(textRaw: string, reportFresh: boolean): boolean {
   const t = norm(textRaw);
-  if (REPORT_TOPIC.test(t)) return true;
+  if (REPORT_TOPIC.test(t) || WHAT_TO_FIX.test(t)) return true;
   return reportFresh && QUESTION.test(t);
 }
 

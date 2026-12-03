@@ -54,9 +54,9 @@ export function detectLang(text: string): ReplyLang | null {
 /** HINDI / HINGLISH / ENGLISH (and "hindi mein baat karo", "हिंदी में") set the reply language. */
 export function langCommand(text: string): ReplyLang | null {
   const t = text.trim().toLowerCase().replace(/[.!?।]+$/, "");
-  if (/^((reply |talk |speak )?(in )?hindi|hindi (mein|me|please|mode)( (baat|jawab) karo)?|हिंदी( में)?( बात करो| जवाब दो)?)$/.test(t)) return "hindi";
-  if (/^((reply |talk )?(in )?hinglish|hinglish (mein|me|please|mode)( (baat|jawab) karo)?)$/.test(t)) return "hinglish";
-  if (/^((reply |talk |speak )?(in )?english|english (mein|me|please|mode)( (baat|jawab) karo)?|अंग्रेज़ी( में)?|इंग्लिश( में)?)$/.test(t)) return "english";
+  if (/^((reply |talk |speak |answer )?(in )?hindi|hindi (mein|me|please|mode)( (baat|jawab) karo)?|हिंदी( में)?( बात करो| जवाब दो)?)$/.test(t)) return "hindi";
+  if (/^((reply |talk |answer )?(in )?hinglish|hinglish (mein|me|please|mode)( (baat|jawab) karo)?)$/.test(t)) return "hinglish";
+  if (/^((reply |talk |speak |answer )?(in )?english|english (mein|me|please|mode)( (baat|jawab) karo)?|अंग्रेज़ी( में)?|इंग्लिश( में)?)$/.test(t)) return "english";
   return null;
 }
 
@@ -896,8 +896,24 @@ const LINES: Line[] = [
   L("*Open claims:* {x}", "*Chalu claims:* {x}", "*चालू क्लेम:* {x}"),
   L("Reply {x} for the full list.", "Poori list ke liye {x} likhiye.", "पूरी लिस्ट के लिए {x} लिखिए।"),
   L("☀️ Nothing on your list right now: no follow-ups, renewals this week or open claims.", "☀️ Abhi list khaali hai: koi follow-up, is hafte renewal ya chalu claim nahi.", "☀️ अभी लिस्ट ख़ाली है: कोई फॉलो-अप, इस हफ़्ते रिन्यूअल या चालू क्लेम नहीं।"),
-  L("Okay, no more morning briefs. Send MORNING ON to start them again.", "Theek hai, subah ka message band. Phir se shuru karne ke liye MORNING ON.", "ठीक है, सुबह का मैसेज बंद। फिर से शुरू करने के लिए MORNING ON।"),
-  L("Done. You'll get your to-do at 9 AM, Monday to Friday. Send MORNING OFF to stop.", "Ho gaya. Somvar se Shukravar subah 9 baje aaj ka kaam aayega. Band karne ke liye MORNING OFF.", "हो गया। सोमवार से शुक्रवार सुबह 9 बजे आज का काम आएगा। बंद करने के लिए MORNING OFF।"),
+  L("Okay, no more morning briefs or report alerts. Send MORNING ON to start them again.", "Theek hai, subah ka message aur report wale alert band. Phir se shuru karne ke liye MORNING ON.", "ठीक है, सुबह का मैसेज और रिपोर्ट वाले अलर्ट बंद। फिर से शुरू करने के लिए MORNING ON।"),
+  L("Done. You'll get your to-do at 9 AM, Monday to Friday, and a note when a report you shared is opened. Send MORNING OFF to stop.",
+    "Ho gaya. Somvar se Shukravar subah 9 baje aaj ka kaam aayega, aur jab aapki bheji report khulegi tab ek message. Band karne ke liye MORNING OFF.",
+    "हो गया। सोमवार से शुक्रवार सुबह 9 बजे आज का काम आएगा, और जब आपकी भेजी रिपोर्ट खुलेगी तब एक मैसेज। बंद करने के लिए MORNING OFF।"),
+  /* 2026-12-03: quiet-day brief, numbered choices, report-opened note (morning.ts) */
+  L("☀️ Good morning {n}. Nothing due today.", "☀️ Good morning {n}. Aaj kuch due nahi hai.", "☀️ सुप्रभात {n}। आज कुछ बाकी नहीं है।"),
+  L("☀️ Good morning. Nothing due today.", "☀️ Good morning. Aaj kuch due nahi hai.", "☀️ सुप्रभात। आज कुछ बाकी नहीं है।"),
+  L("*In the next 30 days:* 1 renewal, first {name} on {d}", "*Agle 30 din mein:* 1 renewal, {name} ka {d} ko", "*अगले 30 दिन में:* 1 रिन्यूअल, {name} का {d} को"),
+  L("*In the next 30 days:* {n} renewals, first {name} on {d}", "*Agle 30 din mein:* {n} renewals, pehla {name} ka {d} ko", "*अगले 30 दिन में:* {n} रिन्यूअल, पहला {name} का {d} को"),
+  L("Reply with a number:", "Number likhiye:", "नंबर लिखिए:"),
+  L("{n}) Reminder message for {name}", "{n}) {name} ke liye reminder message", "{n}) {name} के लिए याद दिलाने का मैसेज"),
+  L("{n}) Follow-up message for {name}", "{n}) {name} ke liye follow-up message", "{n}) {name} के लिए फॉलो-अप मैसेज"),
+  L("👀 Someone just opened the report for {name} ({ins}). A good moment to call.", "👀 Abhi kisi ne {name} ki report ({ins}) kholi. Call karne ka achha samay hai.", "👀 अभी किसी ने {name} की रिपोर्ट ({ins}) खोली। कॉल करने का अच्छा समय है।"),
+  L("👀 Someone just opened the report for {name}. A good moment to call.", "👀 Abhi kisi ne {name} ki report kholi. Call karne ka achha samay hai.", "👀 अभी किसी ने {name} की रिपोर्ट खोली। कॉल करने का अच्छा समय है।"),
+  L("👀 Someone just opened a report you shared ({ins}). A good moment to call.", "👀 Abhi kisi ne aapki bheji report ({ins}) kholi. Call karne ka achha samay hai.", "👀 अभी किसी ने आपकी भेजी रिपोर्ट ({ins}) खोली। कॉल करने का अच्छा समय है।"),
+  L("👀 Someone just opened a report you shared. A good moment to call.", "👀 Abhi kisi ne aapki bheji report kholi. Call karne ka achha samay hai.", "👀 अभी किसी ने आपकी भेजी रिपोर्ट खोली। कॉल करने का अच्छा समय है।"),
+  L("{n}) Send the report to the customer", "{n}) Report customer ko bhejiye", "{n}) रिपोर्ट कस्टमर को भेजिए"),
+  L("When you're free, just send: {x}", "Jab samay ho, bas yeh bhejiye: {x}", "जब समय हो, बस यह भेजिए: {x}"),
   L("The 9 AM morning brief is part of Sach Assistant, which comes with the paid plan: {url}", "Subah 9 baje ka message Sach Assistant ka hissa hai, jo paid plan ke saath milta hai: {url}", "सुबह 9 बजे का मैसेज Sach Assistant का हिस्सा है, जो पेड प्लान के साथ मिलता है: {url}"),
 
   /* Calculator */
@@ -1018,6 +1034,16 @@ const LINES: Line[] = [
 
 /** Pieces inside a confirm line ("• *Ramesh Kumar* (98123 45678): mark won, follow-up Fri 2 Oct"). */
 const FRAGMENTS: { re: RegExp; hinglish: string; hindi: string }[] = [
+  /* 2026-12-03 brief lines with a list inside (morning.ts): heading and phrase by phrase. */
+  { re: /^\*Time to remind:\*/, hinglish: "*Yaad dilane ka samay:*", hindi: "*याद दिलाने का समय:*" },
+  { re: /\(renews ([^,()]+), (\d+) days\)/g, hinglish: "($1 ko renewal, $2 din)", hindi: "($1 को रिन्यूअल, $2 दिन)" },
+  { re: /^\*Last week:\*/, hinglish: "*Pichhla hafta:*", hindi: "*पिछला हफ़्ता:*" },
+  { re: /\b1 policy added\b/g, hinglish: "1 policy judi", hindi: "1 पॉलिसी जुड़ी" },
+  { re: /\b(\d+) policies added\b/g, hinglish: "$1 policies judi", hindi: "$1 पॉलिसी जुड़ीं" },
+  { re: /\b1 report open\b/g, hinglish: "1 baar report khuli", hindi: "1 बार रिपोर्ट खुली" },
+  { re: /\b(\d+) report opens\b/g, hinglish: "$1 baar report khuli", hindi: "$1 बार रिपोर्ट खुली" },
+  { re: /\b1 lead added\b/g, hinglish: "1 lead judi", hindi: "1 लीड जुड़ी" },
+  { re: /\b(\d+) leads added\b/g, hinglish: "$1 leads judi", hindi: "$1 लीड जुड़ीं" },
   /* Stage 3: a saved or confirmed file, phrase by phrase (names and labels stay as they are). */
   { re: /^✅ (.+?) added to (.+?)\.(?= |$)/, hinglish: "✅ $1, $2 mein jud gaya.", hindi: "✅ $1, $2 में जुड़ गया।" },
   { re: /^• Add (.+?) to (.+?)\.(?= |$)/, hinglish: "• $1, $2 mein jodna.", hindi: "• $1, $2 में जोड़ना।" },

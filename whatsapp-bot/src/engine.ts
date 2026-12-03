@@ -51,6 +51,16 @@ export type ClientSummary = {
   };
 };
 
+/** One renewal in the next 30 days (backend whatsapp/nudges.ts, India dates). */
+export type UpcomingRenewal = { id: string; kind: "client" | "lead"; name: string | null; insurer: string | null; insuranceType: string | null; dueDate: string; daysLeft: number };
+export type BriefExtras = {
+  renewals: UpcomingRenewal[];
+  lastWeek: { checked: number; opened: number; leads: number };
+  lastBriefAt: string | null;
+  lastInboundAt: string | null;
+};
+export type ViewNudge = { agentId: string; waNumber: string; clientId: string; name: string | null; insurer: string | null };
+
 export type RenewalRow = {
   id: string;
   name: string | null;
@@ -134,6 +144,10 @@ export interface Engine {
   /** Advisors due a morning brief today (paid, linked, not opted out, not yet sent). */
   morningRecipients(): Promise<{ agentId: string; waNumber: string; name: string | null }[]>;
   morningOn(agentId: string): Promise<boolean>;
+  /** 2026-12-03: renewals in the next 30 days, last week's numbers, last brief / last message. */
+  briefExtras(agentId: string): Promise<BriefExtras>;
+  /** Advisors due a "report was just opened" nudge, one each. */
+  nudgeViews(): Promise<ViewNudge[]>;
   leadsList(agentId: string): Promise<{ total: number; leads: LeadRow[] }>;
   /** `expect` (the values the bot saved): restore only if nobody changed them since. */
   leadRestore(agentId: string, id: string, before: { status: string | null; next_follow_up: string | null; notes: string | null }, expect?: { status: string | null; next_follow_up: string | null; notes: string | null }): Promise<LeadRow | null>;
@@ -332,6 +346,8 @@ export class HttpEngine implements Engine {
   async sach(agentId: string) { return this.call("/api/internal/wa/sach", { agentId }); }
   async morningRecipients() { return (await this.call("/api/internal/wa/morning/recipients")).recipients; }
   async morningOn(agentId: string) { return !!(await this.call("/api/internal/wa/morning/pref", { agentId })).on; }
+  async briefExtras(agentId: string) { return (await this.call("/api/internal/wa/brief-extras", { agentId })) as BriefExtras; }
+  async nudgeViews() { return (await this.call("/api/internal/wa/nudge/views")).nudges as ViewNudge[]; }
   async understand(agentId: string, text: string, ctx: unknown) {
     return this.call("/api/internal/wa/understand", { method: "POST", agentId, body: { text, ctx } });
   }

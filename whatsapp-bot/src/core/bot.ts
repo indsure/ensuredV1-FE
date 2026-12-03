@@ -46,7 +46,7 @@ import {
   TIER_LABEL, toolShareDraft, type Shareable,
 } from "./tools.js";
 import { log, redact } from "../log.js";
-import { b, dayMonth, planLabel as nicePlan, prettyEngine } from "./format.js";
+import { b, dayMonth, planLabel as nicePlan, prettyEngine, titleName } from "./format.js";
 import {
   CLIENT_ONLY, VALUE_TYPES, claimsReply, detailsReply, followupsReply, leadUpdatedReply, lookupReply,
   nameMatches, parseDraft, parseLeadUpdate, parseBulkFollowUp, parseBulkUpdate, valueReply, viewsReply, leadsListReply, prettyDate, type LeadRow, type LeadUpdate,
@@ -58,8 +58,8 @@ import {
   type CalcState,
 } from "./calcflow.js";
 import type { Action, Context as ModelContext, Understanding } from "./understand.js";
-import { MORNING, inMorningWindow, istClock, morningBrief, sincePreviousWorkday } from "./morning.js";
-import type { CatalogPlan, SachStatus } from "../engine.js";
+import { MORNING, composeBrief, daysSinceBrief, endOfIstDay, inMorningWindow, inNudgeWindow, istClock, sincePreviousWorkday, viewNudge, type Brief } from "./morning.js";
+import type { BriefExtras, CatalogPlan, SachStatus } from "../engine.js";
 import { LANG_SET, detectLang, devanagariToLatin, hasDevanagari, langCommand, localise, type ReplyLang } from "./i18n.js";
 import { outsideCustomer, polish, stripMarkers } from "./style.js";
 
@@ -182,6 +182,16 @@ type LastChange =
   | { kind: "teamMove"; memberId: string; name: string; count: number; token?: string; issued?: number; at: number };
 
 const UNDO_WINDOW_MS = 15 * 60_000;
+/** A reply with numbered choices under it (bot.ts offer() remembers what each number runs). */
+function withNumbers(text: string, options: { label: string }[]): string {
+  return options.length ? `${text}\n\nReply with a number:\n${options.map((o, i) => `${i + 1}) ${o.label}`).join("\n")}` : text;
+}
+
+/** The first `max` different names on a list, tidied. */
+function firstNames(list: (string | null | undefined)[], max: number): string[] {
+  return [...new Set(list.map((n) => titleName(n)).filter(Boolean) as string[])].slice(0, max);
+}
+
 /** Short, unambiguous read-only commands go straight to the rules (no model call). */
 /** A hello on its own: answered by name, with what is waiting today. */
 const GREETING = /^(?:hi+|hello+|hey+|helo|namaste|namaskar|namaskaar|ram ram|jai shri krishna|good (?:morning|afternoon|evening)|gm)(?:\s+(?:ji|sir|madam|bhai|there|team))?[.!🙏 ]*$|^(?:नमस्ते|नमस्कार|राम राम)(?:\s+जी)?[.!।🙏 ]*$/iu;
@@ -284,7 +294,7 @@ export class Bot {
 
   /** The ONLY way the bot sends anything. `to` is always the advisor's own chat. */
   /** Resolves true once WhatsApp took the message, false when the send failed. */
-  private async say(to: string, agentId: string | null, textEn: string, intent: string | null = null): Promise<boolean> {
+  private async say(to: string, agentId: string | null, textEn: string, intent: string | null = null, waMessageId: string | null = null): Promise<boolean> {
     const tr = this.d.transport;
     // Written in English; shown in the advisor's language (fixed wording only, see i18n.ts),
     // then in the house style (style.ts). A customer's message inside is left exactly as is.
@@ -300,8 +310,40 @@ export class Bot {
       return false;
     }
     await this.d.engine
-      .logMessage({ agentId, direction: "out", type: "text", bodyRedacted: redact(text).slice(0, 2000), intent })
+      .logMessage({ ...(waMessageId ? { waMessageId } : {}), agentId, direction: "out", type: "text", bodyRedacted: redact(text).slice(0, 2000), intent })
       .catch(() => {});
+    return true;
+  }
+
+  /**
+   * A message with numbered choices: say() plus the SUGGESTED state, so a reply "2" runs the
+   * second choice exactly as if typed (the same mechanism as the help menu).
+   * - Never while a question is open (AWAITING_*): a number then answers that question. The
+   *   choices are still shown, as plain text to type.
+   * - From a tick (brief, nudge): not over a list the advisor asked for in the last 15 minutes,
+   *   numbers valid until `until` (end of the IST day), and the old report is not made
+   *   "fresh" again (pending.fromTick, see onText).
+   */
+  private async offer(agentId: string, to: string, textEn: string, options: Suggestion[], tag: string,
+    o: { fromTick?: boolean; until?: number; waMessageId?: string | null } = {}): Promise<boolean> {
+    if (!options.length) return this.say(to, agentId, textEn, tag, o.waMessageId ?? null);
+    const conv = await this.loadConv(agentId, to);
+    // Busy: a question is open, the advisor asked for a list in the last 15 minutes, or an
+    // earlier tick's choices (the brief) are still live, so a nudge never renumbers them.
+    const busy = conv.state.startsWith("AWAITING")
+      || (!!o.fromTick && conv.state === "SUGGESTED" && (conv.pending?.fromTick
+          ? this.now() <= Number(conv.pending?.until ?? 0)
+          : this.now() - Number(conv.pending?.at ?? 0) <= this.t.stateTimeoutMs));
+    if (busy) {
+      const plain = textEn.replace(/\n\nReply with a number:\n[\s\S]*$/, "")
+        + `\n\nWhen you're free, just send: ${options.map((x) => x.command).join(" / ")}`;
+      return this.say(to, agentId, plain, tag, o.waMessageId ?? null);
+    }
+    // Remember the numbers only once WhatsApp took the message.
+    if (!(await this.say(to, agentId, textEn, tag, o.waMessageId ?? null))) return false;
+    await this.setState(agentId, to, "SUGGESTED", conv.currentClientId, {
+      options, at: this.now(), ...(o.until ? { until: o.until } : {}), ...(o.fromTick ? { fromTick: true } : {}),
+    });
     return true;
   }
 
@@ -918,10 +960,14 @@ export class Bot {
     let text = typed;
     if (conv.state === "SUGGESTED") {
       const options = (conv.pending?.options as Suggestion[] | undefined) ?? [];
-      const fresh = this.now() - Number(conv.pending?.at ?? 0) <= this.t.stateTimeoutMs;
+      // Choices on an unprompted message (brief, nudge) carry their own end time.
+      const until = Number(conv.pending?.until ?? 0);
+      const fresh = until ? this.now() <= until : this.now() - Number(conv.pending?.at ?? 0) <= this.t.stateTimeoutMs;
       const n = fresh ? pickNumber(typed, options.length) : null;
       await this.rest(agentId, to, conv.currentClientId);
-      conv = { ...conv, state: conv.currentClientId ? "REPORT_READY" : "IDLE", pending: { to } };
+      // A tick's write moved updatedAt, which must not make an old report "fresh" again.
+      const updatedAt = conv.pending?.fromTick ? null : conv.updatedAt;
+      conv = { ...conv, state: conv.currentClientId ? "REPORT_READY" : "IDLE", pending: { to }, updatedAt };
       if (n) text = options[n - 1].command;
     }
     // The model (paid plan) reads the advisor's own words (or the picked command); it is told
@@ -1071,7 +1117,7 @@ export class Bot {
       case "more":
         return this.say(to, agentId, T.more(), "more");
       case "renewals":
-        return this.say(to, agentId, renewalsReply(await this.d.engine.renewals(agentId), this.d.links), "renewals");
+        return this.showRenewals(agentId, to);
       case "remind":
         return this.remind(agentId, to, namedPerson(text), langIn(text) ?? "english");
       case "share":
@@ -1174,7 +1220,7 @@ export class Bot {
         }
         const person = r.policies[0]?.policyholderName || r.leads[0]?.name;
         if (person) this.lastPerson.set(agentId, person);
-        return this.say(to, agentId, await this.withLeadPolicies(agentId, lookupReply(this.d.links, q, r.policies, r.leads), r.leads), "lookup");
+        return this.showLookup(agentId, to, q, r, await this.withLeadPolicies(agentId, lookupReply(this.d.links, q, r.policies, r.leads), r.leads));
       }
       case "surrender":
         return this.surrender(agentId, conv, to, text);
@@ -1289,17 +1335,31 @@ export class Bot {
       "sach_limit");
   }
 
-  private async buildBrief(agentId: string, name: string | null): Promise<string | null> {
+  private async buildBrief(agentId: string, name: string | null): Promise<{ brief: Brief | null; extras: BriefExtras | null }> {
     const e = this.d.engine;
-    const [followups, renewals, views, claims] = await Promise.all([e.followups(agentId), e.renewals(agentId), e.views(agentId), e.claims(agentId, null)]);
-    return morningBrief({ name, followups, renewals, views, claims, sinceMs: sincePreviousWorkday(this.now()) });
+    const [followups, renewals, views, claims, extras] = await Promise.all([
+      e.followups(agentId), e.renewals(agentId), e.views(agentId), e.claims(agentId, null),
+      // The extra lines are optional: without them the brief is built as before.
+      e.briefExtras(agentId).catch((err) => {
+        log.error("brief extras failed", { error: err?.message });
+        return null;
+      }),
+    ]);
+    const now = this.now();
+    const brief = composeBrief({
+      name, followups, renewals, views, claims, sinceMs: sincePreviousWorkday(now), extras,
+      monday: istClock(now).weekday === 1, gap: daysSinceBrief(now, extras?.lastBriefAt ?? null),
+    });
+    return { brief, extras };
   }
 
   private async today(agentId: string, to: string) {
     const s = await this.d.engine.sach(agentId);
     if (!s.paid) return this.say(to, agentId, MORNING.paidOnly(this.d.teamLink), "sach_paid_only");
     const profile = await this.d.engine.profile(agentId);
-    return this.say(to, agentId, (await this.buildBrief(agentId, profile.name)) ?? MORNING.empty(), "today");
+    const { brief } = await this.buildBrief(agentId, profile.name);
+    if (!brief) return this.say(to, agentId, MORNING.empty(), "today");
+    return this.offer(agentId, to, brief.text, brief.options, "today");
   }
 
   /**
@@ -1318,14 +1378,22 @@ export class Bot {
     try {
       const list = await this.d.engine.morningRecipients();
       for (const r of list) {
-        const brief = await this.buildBrief(r.agentId, r.name).catch((e) => {
+        const built = await this.buildBrief(r.agentId, r.name).catch((e) => {
           log.error("morning brief failed", { error: e?.message });
           return null;
         });
+        const brief = built?.brief;
         if (!brief) continue;
+        // A brief with nothing due today (only things coming up) goes only to advisors who
+        // still use the bot (wrote in the last 14 days): a daily note nobody answers is how
+        // a personal number gets reported.
+        if (!brief.dueToday && !this.recentlyActive(built?.extras?.lastInboundAt ?? null)) continue;
         await this.langOf(r.agentId);
         if (sent > 0) await this.sleep(20_000 + Math.floor(Math.random() * 20_000));
-        if (!(await this.say(`${r.waNumber}@s.whatsapp.net`, r.agentId, brief, "morning_brief"))) {
+        const to = `${r.waNumber}@s.whatsapp.net`;
+        const ok = await this.withLock(r.agentId, () =>
+          this.offer(r.agentId, to, brief.text, brief.options, "morning_brief", { fromTick: true, until: endOfIstDay(this.now()) }));
+        if (!ok) {
           // WhatsApp is not taking messages. Stop, and try the rest on a later tick
           // while the morning window is open: an unsent brief is not logged, so the
           // backend still lists that advisor.
@@ -1339,6 +1407,57 @@ export class Bot {
       log.error("morning run failed", { error: e?.message });
     } finally {
       this.morningRunning = false;
+    }
+    return sent;
+  }
+
+  /** Wrote to the bot in the last 14 days. */
+  private recentlyActive(lastInboundAt: string | null): boolean {
+    const t = lastInboundAt ? Date.parse(lastInboundAt) : NaN;
+    return !isNaN(t) && this.now() - t <= 14 * 86_400_000;
+  }
+
+  private nudgeRunning = false;
+  /** A second guard in case logging a nudge failed (say() does not throw on a failed log),
+   *  for as long as this process runs: when each report and each advisor was last nudged. */
+  private readonly nudgedClient = new Map<string, number>();
+  private readonly nudgedAgent = new Map<string, number>();
+
+  /**
+   * Called every 10 minutes by index.ts. Monday to Saturday, 9:30 AM to 8 PM IST: "Ramesh
+   * Shah's report was just opened", one per advisor, 20-40 seconds apart. The backend decides
+   * who is due (paid, linked, not MORNING OFF, wrote in the last 14 days, not nudged in the
+   * last 2 hours, that client not nudged in 7 days, the view came after today's brief). Each
+   * nudge is logged with wa_message_id nudge:<client>:<date>, which is what that check reads.
+   */
+  async nudgeTick(): Promise<number> {
+    if (!inNudgeWindow(this.now()) || this.nudgeRunning || this.morningRunning) return 0;
+    this.nudgeRunning = true;
+    let sent = 0;
+    try {
+      const list = await this.d.engine.nudgeViews();
+      for (const n of list) {
+        if (this.morningRunning) break; // the brief has the socket; try again next tick
+        const now = this.now();
+        if (now - (this.nudgedClient.get(n.clientId) ?? -Infinity) < 7 * 86_400_000) continue;
+        if (now - (this.nudgedAgent.get(n.agentId) ?? -Infinity) < 2 * 3600_000) continue;
+        const { text, option } = viewNudge(n.name, n.insurer);
+        await this.langOf(n.agentId);
+        if (sent > 0) await this.sleep(20_000 + Math.floor(Math.random() * 20_000));
+        const to = `${n.waNumber}@s.whatsapp.net`;
+        const id = `nudge:${n.clientId}:${istClock(this.now()).iso}`;
+        const body = option ? `${text}\n\nReply with a number:\n1) ${option.label}` : text;
+        const ok = await this.withLock(n.agentId, () =>
+          this.offer(n.agentId, to, body, option ? [option] : [], "nudge_view", { fromTick: true, until: endOfIstDay(this.now()), waMessageId: id }));
+        if (!ok) break; // not logged, so the backend lists it again next tick
+        this.nudgedClient.set(n.clientId, this.now());
+        this.nudgedAgent.set(n.agentId, this.now());
+        sent++;
+      }
+    } catch (e: any) {
+      log.error("nudge run failed", { error: e?.message });
+    } finally {
+      this.nudgeRunning = false;
     }
     return sent;
   }
@@ -2042,7 +2161,7 @@ export class Bot {
       case "unknown": return clarify ? this.say(to, agentId, clarify, "unknown") : this.menu(agentId, to, "Sorry, I didn't get that. Try saying it another way, or pick a number below.", "unknown");
       case "ask_report": return this.ask(agentId, conv, to, text, a.name);
       case "share": return this.shareStart(agentId, conv, to, text, { name: a.name, phone: a.phone, lang });
-      case "renewals": return this.say(to, agentId, renewalsReply(await e.renewals(agentId), this.d.links), "renewals");
+      case "renewals": return this.showRenewals(agentId, to);
       case "followups": return this.showFollowups(agentId, to);
       case "list_leads": return this.say(to, agentId, leadsListReply(this.d.links, await e.leadsList(agentId)), "list_leads");
       case "checks": {
@@ -2067,7 +2186,7 @@ export class Bot {
         }
         const person = r.policies[0]?.policyholderName || r.leads[0]?.name;
         if (person) this.lastPerson.set(agentId, person);
-        return this.say(to, agentId, lookupReply(this.d.links, q, r.policies, r.leads), "lookup");
+        return this.showLookup(agentId, to, q, r, lookupReply(this.d.links, q, r.policies, r.leads));
       }
       case "list_clients": {
         const type = typeIn(a.policy_type || text);
@@ -2431,7 +2550,30 @@ export class Bot {
   private async showFollowups(agentId: string, to: string) {
     const rows = await this.d.engine.followups(agentId);
     this.lastFollowups.set(agentId, rows);
-    return this.say(to, agentId, followupsReply(this.d.links, rows), "followups");
+    const opts = firstNames(rows.map((r) => r.name), 2).map((n) => ({ label: `Follow-up message for ${n}`, command: `follow up message for ${n}` }));
+    return this.offer(agentId, to, withNumbers(followupsReply(this.d.links, rows), opts), opts, "followups");
+  }
+
+  /** RENEWALS, with a ready reminder for the first two as numbered choices (every row here
+   *  is one REMIND can find: it reads the same list). */
+  private async showRenewals(agentId: string, to: string) {
+    const data = await this.d.engine.renewals(agentId);
+    const rows = [...data.leads, ...data.customers].sort((a, c) => Number(a.days_left) - Number(c.days_left));
+    const opts = firstNames(rows.map((r) => r.name), 2).map((n) => ({ label: `Reminder message for ${n}`, command: `remind ${n}` }));
+    const reply = renewalsReply(data, this.d.links);
+    const body = opts.length ? reply.replace(/\n\nReply REMIND and a name for a ready-to-send reminder, for example: REMIND \S+$/, "") : reply;
+    return this.offer(agentId, to, withNumbers(body, opts), opts, "renewals");
+  }
+
+  /** A lookup that found one person: share the report (one policy) and a follow-up message. */
+  private async showLookup(agentId: string, to: string, q: string, r: { policies: ClientSummary[]; leads: LeadRow[] }, reply: string) {
+    const names = [...new Set([...r.policies.map((p) => titleName(p.policyholderName)), ...r.leads.map((l) => titleName(l.name))].filter(Boolean) as string[])];
+    const opts: Suggestion[] = [];
+    if (names.length === 1) {
+      if (r.policies.length === 1) opts.push({ label: "Send the report to the customer", command: "share" });
+      opts.push({ label: `Follow-up message for ${names[0]}`, command: `follow up message for ${names[0]}` });
+    }
+    return this.offer(agentId, to, withNumbers(reply, opts), opts, "lookup");
   }
 
   /** One new follow-up date for every lead on the follow-up list, after one YES. */

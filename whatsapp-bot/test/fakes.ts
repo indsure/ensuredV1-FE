@@ -187,6 +187,11 @@ export class FakeEngine implements Engine {
   morningList: { agentId: string; waNumber: string; name: string | null }[] = [];
   async morningRecipients() { return this.morningList; }
   async morningOn() { return true; }
+  /** 2026-12-03 brief extras; null = the backend gave none (brief built the old way). */
+  extrasData: any = null;
+  async briefExtras() { return this.extrasData; }
+  nudgeList: { agentId: string; waNumber: string; clientId: string; name: string | null; insurer: string | null }[] = [];
+  async nudgeViews() { return this.nudgeList; }
   async understand(_a: string, text: string, ctx: any) {
     this.understandCalls.push({ text, ctx });
     if (this.sachReason) return { enabled: false, understanding: null, reason: this.sachReason, usage: { ...this.sachData } };

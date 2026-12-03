@@ -105,7 +105,8 @@ test("brief: follow-ups, overdue, renewals this week, opened reports, open claim
   assert.match(brief, /\*Opened their report:\* Neha Jain/);
   assert.doesNotMatch(brief, /Last Month/);
   assert.match(brief, /\*Open claims:\* 1 \(1 insurer query waiting\)/);
-  assert.match(brief, /Reply FOLLOW UPS, RENEWALS, CLAIMS for the full list\./);
+  // 2026-12-03: numbered choices instead of "Reply FOLLOW UPS, RENEWALS, CLAIMS for the full list."
+  assert.match(brief, /Reply with a number:\n1\) Today's follow-ups\n2\) Reminder message for Vikram Shah\n3\) Renewals due\n4\) Follow-up message for Neha Jain$/);
   assert.doesNotMatch(brief, /—/);
 });
 
