@@ -60,6 +60,11 @@ export interface HospitalOut {
     kind: HospitalKind;
     /** On WIDELY_ACCEPTED_MIN or more of our lists. */
     wide: boolean;
+    /** Area name for the pincode, from India Post's directory, when we have it. */
+    area: string | null;
+    /** Centre of the pincode (not the hospital itself), when India Post gives one. */
+    lat: number | null;
+    lng: number | null;
     name: string;
     address: string;
     city: string;
@@ -83,6 +88,14 @@ let stateName = new Map<string, string>();
 let haystack: string[] = []; // lower-case "name | city | address" per row
 let nameLower: string[] = [];
 let nameCity: string[] = []; // lower-case "name | city" per row
+/**
+ * pincodes.json, built by backend/scripts/build-pincodes.mjs from India Post's
+ * All India Pincode Directory (data.gov.in, GODL): pincode -> [lat, lng, area].
+ * Optional: without it the finder works, just with no area names or map.
+ */
+type PinInfo = { lat: number | null; lng: number | null; area: string | null };
+let pinInfo = new Map<string, PinInfo>();
+let pinSource: { source: string; updated: string | null } | null = null;
 let idOf: string[] = [];
 let kindOf: HospitalKind[] = [];
 let byId = new Map<string, number>();
@@ -131,6 +144,12 @@ function ensureLoaded(): Payload | null {
         const start = Date.now();
         const file = path.join(__dirname, 'hospitals.json');
         const payload: Payload = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        const pinFile = path.join(__dirname, 'pincodes.json');
+        if (fs.existsSync(pinFile)) {
+            const raw = JSON.parse(fs.readFileSync(pinFile, 'utf-8')) as { source: string; updated: string | null; pins: Record<string, [number | null, number | null, string | null]> };
+            pinSource = { source: raw.source, updated: raw.updated };
+            for (const [pin, [lat, lng, area]] of Object.entries(raw.pins)) pinInfo.set(pin, { lat, lng, area });
+        }
         slugToIdx = new Map(payload.insurers.map((m, i) => [m.slug, i]));
         payload.hospitals.forEach((h, i) => {
             const [name, address, city, state, pin] = h;
@@ -161,10 +180,14 @@ function ensureLoaded(): Payload | null {
 
 const toOut = (d: Payload, i: number): HospitalOut => {
     const h = d.hospitals[i];
+    const info = h[4] ? pinInfo.get(h[4]) : undefined;
     return {
     id: idOf[i],
     kind: kindOf[i],
     wide: h[5].length >= WIDELY_ACCEPTED_MIN,
+    area: info?.area ?? null,
+    lat: info?.lat ?? null,
+    lng: info?.lng ?? null,
     name: h[0],
     address: h[1],
     city: h[2],
@@ -211,6 +234,7 @@ export function getNetworkMeta() {
         },
         insurers: d.insurers,
         states,
+        pincodes: pinSource,
     };
 }
 
@@ -311,7 +335,10 @@ export function searchHospitals(p: SearchParams) {
         if (pin) perPin.set(pin, (perPin.get(pin) || 0) + 1);
     }
     const pinCounts = [...perPin.entries()]
-        .map(([pin, count]) => ({ pin, count }))
+        .map(([pin, count]) => {
+            const info = pinInfo.get(pin);
+            return { pin, count, area: info?.area ?? null, lat: info?.lat ?? null, lng: info?.lng ?? null };
+        })
         .sort((a, b) => b.count - a.count || a.pin.localeCompare(b.pin));
 
     const kindCounts: Record<string, number> = {};
@@ -382,6 +409,37 @@ export function getHospital(id: string) {
         insurers: d.insurers,
         samePinTotal: samePin.length,
         samePin: samePin.slice(0, 6).map((j) => toOut(d, j)),
+    };
+}
+
+/* ── Use my location ──────────────────────────────────────────────────── */
+
+/**
+ * The pincode with hospitals whose centre is closest to a point. The point
+ * is used for this one calculation and never stored or logged.
+ */
+export function nearestPincode(lat: number, lng: number) {
+    const d = ensureLoaded();
+    if (!d) return null;
+    const rad = Math.PI / 180;
+    let best: { pin: string; km: number } | null = null;
+    for (const pin of byPin.keys()) {
+        const info = pinInfo.get(pin);
+        if (info?.lat == null || info.lng == null) continue;
+        const dLat = (info.lat - lat) * rad;
+        const dLng = (info.lng - lng) * rad;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat * rad) * Math.cos(info.lat * rad) * Math.sin(dLng / 2) ** 2;
+        const km = 12742 * Math.asin(Math.sqrt(a));
+        if (!best || km < best.km) best = { pin, km };
+    }
+    if (!best) return undefined;
+    const first = d.hospitals[byPin.get(best.pin)![0]];
+    return {
+        pincode: best.pin,
+        area: pinInfo.get(best.pin)?.area ?? null,
+        city: first[2],
+        state: first[3],
+        km: Math.round(best.km * 10) / 10,
     };
 }
 

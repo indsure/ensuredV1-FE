@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { Check, ChevronDown, Info, MapPin, Plus, Search, Share2, Star, X } from "lucide-react";
+import { Check, ChevronDown, Info, LocateFixed, Map as MapIcon, MapPin, Plus, Search, Share2, Star, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { KIND_ORDER, mapsUrl, useListDates, type Hospital, type HospitalKind, type InsurerMeta } from "@/lib/hospitals";
 import { HospitalIllustration, KIND_TONE, KindIcon } from "@/components/hospitals/parts";
+import { HospitalMap, type MapPoint } from "@/components/hospitals/HospitalMap";
 
 /*
  * Cashless hospital finder (v2).
@@ -38,7 +39,7 @@ interface SearchResult {
     limit: number;
     results: Hospital[];
     insurerCounts: { insurer_slug: string; hospital_count: number }[];
-    pinCounts: { pin: string; count: number }[];
+    pinCounts: MapPoint[];
     kindCounts: Partial<Record<HospitalKind, number>>;
     wideCount: number;
     beforeKindWide: number;
@@ -147,6 +148,18 @@ export default function HospitalFinder() {
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [allAreas, setAllAreas] = useState(false);
+    const [bigMap, setBigMap] = useState(false);
+    const [locating, setLocating] = useState(false);
+    const [locNote, setLocNote] = useState<string | null>(null);
+    // The side map card shows only on wide screens. Checked in script, not just
+    // CSS, so a phone never downloads the map library until "Map" is tapped.
+    const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches);
+    useEffect(() => {
+        const mq = window.matchMedia("(min-width: 1024px)");
+        const on = () => setWide(mq.matches);
+        mq.addEventListener("change", on);
+        return () => mq.removeEventListener("change", on);
+    }, []);
     const resultsRef = useRef<HTMLDivElement>(null);
     const pickerRef = useRef<HTMLDivElement>(null);
     const placeRef = useRef<HTMLInputElement>(null);
@@ -186,6 +199,14 @@ export default function HospitalFinder() {
         document.addEventListener("pointerdown", onDown);
         return () => document.removeEventListener("pointerdown", onDown);
     }, [pickerOpen]);
+
+    // The big map closes with Escape, like the insurer picker.
+    useEffect(() => {
+        if (!bigMap) return;
+        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setBigMap(false); };
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, [bigMap]);
 
     const toggleInsurer = (slug: string) => {
         setInsurer((cur) => {
@@ -286,6 +307,44 @@ export default function HospitalFinder() {
         if (!placeText.trim()) placeRef.current?.focus();
     };
 
+    /** "Use my location": the browser asks first; the point goes to our server in a
+     *  request body, is used to find the nearest pincode, and is not kept. */
+    const useLocation = () => {
+        setLocNote(null);
+        if (!("geolocation" in navigator)) { setLocNote(t("hosp.loc_denied")); return; }
+        setLocating(true);
+        navigator.geolocation.getCurrentPosition(
+            async (pos) => {
+                try {
+                    const r = await apiFetch("/api/hospitals/near", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+                    });
+                    const body = await r.json().catch(() => null);
+                    if (!r.ok || !body?.pincode) { setLocNote(body?.error || t("hosp.loc_none")); return; }
+                    setPlaceText(body.pincode);
+                    setLocNote(t("hosp.loc_found", { area: body.area || body.city, pin: body.pincode }));
+                    searchWith({ city: "", state: "", pincode: body.pincode });
+                } catch {
+                    setLocNote(t("hosp.err_load"));
+                } finally {
+                    setLocating(false);
+                }
+            },
+            () => { setLocating(false); setLocNote(t("hosp.loc_denied")); },
+            { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 },
+        );
+    };
+
+    const pickFromMap = (pin: string) => {
+        setBigMap(false);
+        if (!asked) return;
+        // A pincode search has one area already; otherwise narrow to the tapped one.
+        if (asked.pincode) return;
+        refine({ areas: pin });
+    };
+
     const refine = (patch: Partial<Query>) => {
         if (!asked) return;
         run({ ...asked, ...patch }, "replace");
@@ -320,8 +379,11 @@ export default function HospitalFinder() {
         const base = asked.pincode || asked.city || asked.state;
         const a = list(asked.areas);
         if (!a.length) return base;
-        return `${base} (${a.slice(0, 3).join(", ")}${a.length > 3 ? ` +${a.length - 3}` : ""})`;
+        const nameOf = (pin: string) => result?.pinCounts.find((p) => p.pin === pin)?.area || pin;
+        return `${base} (${a.slice(0, 2).map(nameOf).join(", ")}${a.length > 2 ? ` +${a.length - 2}` : ""})`;
     })();
+    const mapPoints = (result?.pinCounts ?? []).filter((p) => p.lat != null && p.lng != null);
+    const hasMap = mapPoints.length > 0;
     const askedIns = asked ? list(asked.insurer) : [];
     const allMode = !!asked && asked.match === "all" && askedIns.length > 1;
     const kindWord = asked?.kind ? t(`hosp.kp_${asked.kind}`) : t("hosp.kp_any");
@@ -473,6 +535,9 @@ export default function HospitalFinder() {
                                         {allCities.map((c) => <option key={`${c.name}|${c.state}`} value={`${c.name}, ${c.state}`} />)}
                                     </datalist>
                                     <span id="hf-place-help" className="block text-[13px] text-[#78716C]">{t("hosp.f_place_help")}</span>
+                                    <button type="button" onClick={useLocation} disabled={locating} className="mt-1 inline-flex items-center gap-1.5 min-h-[32px] text-[14px] font-semibold text-[var(--color-teal-700)] disabled:opacity-60">
+                                        <LocateFixed className="w-4 h-4" aria-hidden="true" />{locating ? t("hosp.loc_finding") : t("hosp.loc_btn")}
+                                    </button>
                                 </div>
 
                                 {/* Hospital name */}
@@ -507,6 +572,7 @@ export default function HospitalFinder() {
                                     {(metaError || lastTried.current) && <button type="button" onClick={retry} className="font-semibold underline min-h-[36px]">{t("hosp.retry")}</button>}
                                 </div>
                             )}
+                            {locNote && <p role="status" className="mt-3 text-[15px] text-[#6B3A0C]">{locNote}</p>}
                         </div>
                         <HospitalIllustration className="hidden md:block w-[220px] h-[150px] shrink-0" />
                     </div>
@@ -609,17 +675,19 @@ export default function HospitalFinder() {
                                 {showAreaFilter && (
                                     <details className="relative shrink-0 group">
                                         <summary className={`${chip} ${pickedAreas.length ? chipOn : chipOff} list-none cursor-pointer whitespace-nowrap [&::-webkit-details-marker]:hidden`}>
-                                            {pickedAreas.length ? t("hosp.area_n", { n: pickedAreas.length }) : t("hosp.area_btn")}
+                                            {pickedAreas.length === 1
+                                                ? (pins.find((p) => p.pin === pickedAreas[0])?.area || pickedAreas[0])
+                                                : pickedAreas.length ? t("hosp.area_n", { n: pickedAreas.length }) : t("hosp.area_btn")}
                                             <ChevronDown className="w-4 h-4 group-open:rotate-180 transition-transform" aria-hidden="true" />
                                         </summary>
-                                        <div className="absolute z-30 mt-2 w-[280px] rounded-3xl border border-[#EFE6D8] bg-white p-3 shadow-[0_24px_60px_-20px_rgba(60,40,10,0.4)]">
+                                        <div className="absolute z-30 mt-2 w-[320px] rounded-3xl border border-[#EFE6D8] bg-white p-3 shadow-[0_24px_60px_-20px_rgba(60,40,10,0.4)]">
                                             <fieldset>
                                                 <legend className="text-[14px] font-bold mb-1 px-1">{t("hosp.area_h")}</legend>
                                                 <div className={`space-y-0.5 ${allAreas ? "max-h-[320px] overflow-y-auto pr-1" : ""}`}>
                                                     {areaRows.map((p) => (
                                                         <label key={p.pin} className="flex items-center gap-3 min-h-[40px] px-1 text-[16px] cursor-pointer">
                                                             <input type="checkbox" checked={pickedAreas.includes(p.pin)} onChange={() => toggleArea(p.pin)} className="w-[18px] h-[18px] accent-[var(--color-teal-600)]" />
-                                                            <span className="tabular-nums">{p.pin}</span>
+                                                            <span className="min-w-0 truncate">{p.area ? <>{p.area} <span className="text-[#78716C] tabular-nums">{p.pin}</span></> : <span className="tabular-nums">{p.pin}</span>}</span>
                                                             <span className="ml-auto tabular-nums text-[#78716C]">{p.count}</span>
                                                         </label>
                                                     ))}
@@ -647,6 +715,11 @@ export default function HospitalFinder() {
                                     <option value="name">{t("hosp.sort_name")}</option>
                                 </select>
 
+                                {hasMap && (
+                                    <button type="button" onClick={() => setBigMap(true)} className={`${chip} ${chipOff} lg:hidden font-semibold`}>
+                                        <MapIcon className="w-4 h-4" aria-hidden="true" />{t("hosp.map_btn")}
+                                    </button>
+                                )}
                                 <span className="hidden lg:block flex-1" />
                                 {answer && answer.tone !== "no" && shown && shown.results.length > 0 && shareUrl && (
                                     <a href={shareUrl} target="_blank" rel="noopener noreferrer" className={`${chip} whitespace-nowrap border-[var(--color-teal-600)] bg-white text-[var(--color-teal-700)] font-semibold`}>
@@ -704,7 +777,18 @@ export default function HospitalFinder() {
                                 </section>
 
                                 {/* Side: the lists behind this answer */}
-                                <aside className="flex-[1_1_300px] lg:max-w-[360px] min-w-0">
+                                <aside className="flex-[1_1_300px] lg:max-w-[360px] min-w-0 space-y-4">
+                                    {hasMap && wide && (
+                                        <div className="rounded-3xl bg-white border border-[#EFE6D8] overflow-hidden">
+                                            {!bigMap && (
+                                                <HospitalMap points={mapPoints} selected={pickedAreas.length ? pickedAreas : asked.pincode ? [asked.pincode] : []} onPick={pickFromMap} className="h-[280px]" label={t("hosp.map_label")} />
+                                            )}
+                                            <div className="p-4">
+                                                <p className="text-[14px] text-[#57534E] leading-relaxed">{t("hosp.map_caption")}</p>
+                                                <button type="button" onClick={() => setBigMap(true)} className="mt-3 w-full min-h-[44px] rounded-2xl bg-[#F6EEDF] text-[#6B3A0C] font-semibold text-[15px]">{t("hosp.map_big")}</button>
+                                            </div>
+                                        </div>
+                                    )}
                                     <div className="rounded-3xl bg-white border border-[#EFE6D8] p-5">
                                         <h2 className="text-[17px] font-bold text-[var(--color-navy-900)] mb-2">{t("hosp.lists_used")}</h2>
                                         {askedIns.length ? (
@@ -731,7 +815,7 @@ export default function HospitalFinder() {
                 </div>
 
                 {/* ── How it works + which lists we hold ─────────────────── */}
-                <section className="container-editorial pb-16 pt-6 grid gap-6 lg:grid-cols-2">
+                <section className="container-editorial pb-16 pt-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
                     <div className="rounded-3xl bg-white border border-[#EFE6D8] p-6 sm:p-8 space-y-3">
                         <h2 className="text-2xl font-serif font-bold text-[var(--color-navy-900)]">{t("hosp.how_h")}</h2>
                         <p className="text-[17px] leading-relaxed text-[#57534E]">{t("hosp.how1")}</p>
@@ -780,6 +864,21 @@ export default function HospitalFinder() {
                 </section>
             </main>
 
+            {bigMap && result && asked && (
+                <div className="fixed inset-0 z-[60] bg-[#FBF7F0] flex flex-col" role="dialog" aria-modal="true" aria-label={t("hosp.map_label")}>
+                    <div className="flex items-center gap-3 px-4 py-3 border-b border-[#EFE6D8] bg-white">
+                        <div className="flex-1 min-w-0">
+                            <p className="text-[16px] font-bold truncate text-[var(--color-navy-900)]">{answer ? (answer.em ? `${answer.text} ${answer.em}` : answer.text) : place}</p>
+                            <p className="text-[13px] text-[#78716C]">{t("hosp.map_caption")}</p>
+                        </div>
+                        <button type="button" onClick={() => setBigMap(false)} autoFocus className="min-h-[44px] px-4 rounded-2xl border border-[#D6CBB8] font-semibold text-[15px] inline-flex items-center gap-1.5">
+                            <X className="w-4 h-4" aria-hidden="true" />{t("hosp.map_close")}
+                        </button>
+                    </div>
+                    <HospitalMap points={mapPoints} selected={pickedAreas.length ? pickedAreas : asked.pincode ? [asked.pincode] : []} onPick={pickFromMap} className="flex-1" label={t("hosp.map_label")} />
+                </div>
+            )}
+
             <Footer />
         </div>
     );
@@ -805,7 +904,7 @@ function HospitalCard({ h, label, picked, t }: { h: Hospital; label: (s: string)
                 </span>
                 <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-bold tracking-[0.04em] uppercase" style={{ color: tone.fg }}>
-                        {t(`hosp.k_${h.kind}`)} · {h.city}
+                        {t(`hosp.k_${h.kind}`)} · {h.area || h.city}
                     </p>
                     <Link href={`/find-provider/h/${h.id}`} className="block mt-0.5 font-serif text-[21px] sm:text-[22px] font-bold leading-snug text-[var(--color-navy-900)] hover:text-[var(--color-teal-700)]">
                         {h.name}

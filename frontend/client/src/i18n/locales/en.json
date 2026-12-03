@@ -4748,7 +4748,18 @@
     "kp_dental": "dental hospitals",
     "kp_multi": "multispeciality hospitals",
     "kp_general": "other hospitals",
-    "r_wide_on": "Showing only hospitals on 12 or more of our 15 lists."
+    "r_wide_on": "Showing only hospitals on 12 or more of our 15 lists.",
+    "map_btn": "Map",
+    "map_big": "Bigger map",
+    "map_close": "Close map",
+    "map_label": "Map of hospitals by pincode",
+    "map_caption": "Each circle sits at the centre of a pincode and shows how many hospitals are there. Tap one to see that area.",
+    "loc_btn": "Use my location",
+    "loc_finding": "Finding you...",
+    "loc_denied": "We could not get your location. Allow location for this site, or type your city or pincode.",
+    "loc_none": "We could not find hospitals near you. Type your city or pincode instead.",
+    "loc_found": "Showing hospitals in {{area}} ({{pin}}), the area with hospitals nearest you.",
+    "d_map_caption": "The pin is the centre of {{pin}}, so it is close to the hospital, not exact."
   },
   "crumbs": {
     "home": "Home",

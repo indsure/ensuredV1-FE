@@ -8,6 +8,7 @@ import { useSEO } from "@/hooks/use-seo";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { mapsUrl, useListDates, type Hospital, type InsurerMeta } from "@/lib/hospitals";
 import { KIND_TONE, KindIcon } from "@/components/hospitals/parts";
+import { HospitalMap } from "@/components/hospitals/HospitalMap";
 
 /*
  * One hospital (v2): which of our insurer lists include it, insurer by
@@ -113,7 +114,7 @@ export default function HospitalDetail({ id }: { id: string }) {
                                 <div className="flex-[1_1_560px] min-w-0">
                                     <div className="flex flex-wrap gap-2 mb-3">
                                         <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-bold" style={{ color: tone.fg, background: tone.bg }}>
-                                            <KindIcon kind={h.kind} size={15} />{t(`hosp.k_${h.kind}`)} · {h.city}
+                                            <KindIcon kind={h.kind} size={15} />{t(`hosp.k_${h.kind}`)} · {h.area || h.city}
                                         </span>
                                         {h.wide && (
                                             <span className="inline-flex items-center gap-1 rounded-full bg-[#FDEBD3] text-[#9A4A0E] font-bold text-[13px] px-3 py-1">
@@ -173,6 +174,12 @@ export default function HospitalDetail({ id }: { id: string }) {
                         </section>
 
                         <div className="flex-[1_1_300px] lg:max-w-[380px] min-w-0 space-y-5">
+                            {h.lat != null && h.lng != null && h.pincode && (
+                                <div className="rounded-3xl bg-white border border-[#EFE6D8] overflow-hidden">
+                                    <HospitalMap single points={[{ pin: h.pincode, count: 1, area: h.area, lat: h.lat, lng: h.lng }]} className="h-[200px]" label={t("hosp.map_label")} />
+                                    <p className="px-4 py-3 text-[13px] text-[#78716C]">{t("hosp.d_map_caption", { pin: h.pincode })}</p>
+                                </div>
+                            )}
                             <section className="rounded-3xl bg-[#FDF3E4] border border-[#F5D9B0] p-5 sm:p-6">
                                 <h2 className="text-[18px] font-bold mb-2 text-[#6B3A0C]">{t("hosp.d_before")}</h2>
                                 <ol className="list-decimal pl-5 space-y-1.5 text-[16px] text-[#6B3A0C] leading-relaxed">
@@ -184,7 +191,7 @@ export default function HospitalDetail({ id }: { id: string }) {
 
                             {data.samePin.length > 0 && (
                                 <section className="rounded-3xl bg-white border border-[#EFE6D8] p-5 sm:p-6">
-                                    <h2 className="text-[18px] font-bold text-[var(--color-navy-900)]">{t("hosp.d_same_pin_h", { pin: h.pincode ?? "" })}</h2>
+                                    <h2 className="text-[18px] font-bold text-[var(--color-navy-900)]">{t("hosp.d_same_pin_h", { pin: h.area ? `${h.area} (${h.pincode})` : h.pincode ?? "" })}</h2>
                                     <p className="text-[14px] text-[#78716C] mb-3">{t("hosp.d_same_pin_n", { n: data.samePinTotal })}</p>
                                     <ul className="space-y-1">
                                         {data.samePin.map((o) => (

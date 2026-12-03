@@ -20,6 +20,11 @@ export interface Hospital {
     kind: HospitalKind;
     /** On 12 or more of our 15 lists. */
     wide: boolean;
+    /** India Post area name for the pincode, when known. */
+    area: string | null;
+    /** Centre of the pincode, not the hospital itself. */
+    lat: number | null;
+    lng: number | null;
     name: string;
     address: string;
     city: string;
