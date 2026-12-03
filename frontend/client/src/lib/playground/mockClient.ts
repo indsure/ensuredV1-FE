@@ -715,7 +715,8 @@ export function installPlaygroundFetch(): void {
     const url = typeof input === "string" ? input : input?.url ?? "";
     // Asked per call, not once at install: the patch outlives the portal page
     // that installed it, and off the portal every request must be real.
-    if (url && url.includes("/api/") && isPlaygroundMode()) {
+    // Hospital lists are public and read only, so the demo shows the real ones.
+    if (url && url.includes("/api/") && !url.includes("/api/hospitals/") && isPlaygroundMode()) {
       // Small delay so the "reading both wordings…" spinner reads as real work.
       if (url.includes("/api/compare/") || url.includes("/api/agent/compare")) {
         await new Promise((r) => setTimeout(r, 900));

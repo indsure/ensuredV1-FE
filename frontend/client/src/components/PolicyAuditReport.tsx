@@ -36,6 +36,7 @@ import { PolicyPDFDocument, registerPdfFonts, type PdfMeta } from './PolicyPDFDo
 import { buildPdfBrand, fileStem, type AdvisorIdentity, type PdfBrand } from "@/lib/pdfBrand";
 import { apiFetch } from "@/lib/api";
 import { LeadCollectionCTA } from "./LeadCollectionCTA";
+import { ReportHospitals } from "./hospitals/ReportHospitals";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { tOr } from "@/i18n";
 import { formatPolicyDate, policyTermYears, readPremium } from "@/lib/policyFacts";
@@ -62,11 +63,11 @@ const INSURER_SLUGS: [RegExp, string][] = [
     [/star health/i, "star_health"],
     [/care health|religare/i, "care_health"],
     [/niva|max bupa/i, "niva_bupa"],
-    [/hdfc/i, "hdfc_ergo"],
+    [/hdfc|apollo munich/i, "hdfc_ergo"],
     [/icici/i, "icici_lombard"],
     [/aditya birla|\babhi\b/i, "aditya_birla"],
     [/bajaj/i, "bajaj_allianz"],
-    [/tata aig/i, "tata_aig"],
+    [/tata[s-]*aig/i, "tata_aig"],
     [/reliance/i, "reliance"],
     [/manipal|cigna/i, "manipal_cigna"],
     [/kotak/i, "kotak_general"],
@@ -75,8 +76,11 @@ const INSURER_SLUGS: [RegExp, string][] = [
     [/zuno|edelweiss/i, "zuno"],
     [/galaxy/i, "galaxy_health"],
 ];
+/** Life insurers share brand words with the general insurers above (HDFC Life,
+ *  ICICI Prudential, Bajaj Allianz Life ...). Their hospital lists are not ours. */
+const LIFE_INSURER = /life|prudential|nippon|tokio/i;
 function insurerSlugFor(name?: string | null): string | null {
-    if (!name) return null;
+    if (!name || LIFE_INSURER.test(name)) return null;
     return INSURER_SLUGS.find(([re]) => re.test(name))?.[1] ?? null;
 }
 
@@ -301,8 +305,6 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     const [showDeductions, setShowDeductions] = useState(false);
     const [showLeadForm, setShowLeadForm] = useState(false);
     const leadFormRef = useRef<HTMLDivElement>(null);
-    const [hospitalCount, setHospitalCount] = useState<number | null>(null);
-    const [insurerHospitalCount, setInsurerHospitalCount] = useState<number | null>(null);
     const [openBreakdown, setOpenBreakdown] = useState<Record<string, boolean>>({});
     const auditId = useRef(Math.random().toString(36).substr(2, 9).toUpperCase());
 
@@ -666,20 +668,28 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     const portingRec = data.recommendations?.should_port_to_better_policy;
     // Other cover uploaded with this policy. Absent on every pre-feature report.
     const otherCover = data.other_cover ?? [];
-    const coverStack = data.cover_stack;
 
-    // hospital_count_in_zone is `number | string | null` in the schema, and the
-    // model does put prose in it — "unclear", "not specified". Rendered raw under
-    // the words "unique empanelled hospitals" that reads as a broken report, so
-    // anything that is not a real count becomes a dash.
+    // The insurer for the cashless block. The model's reading comes first. The
+    // regex pre-pass (pdfMeta) cannot tell the issuer from a previous insurer in a
+    // portability table, so it is dropped when it names that previous insurer.
+    const hospInsurer = (() => {
+        if (data.identity?.insurer_name) return insurerSlugFor(data.identity.insurer_name);
+        const fromMeta = insurerSlugFor(pdfMeta?.insurer);
+        const prev = insurerSlugFor(data.identity?.previous_insurer);
+        return fromMeta && fromMeta !== prev ? fromMeta : null;
+    })();
+    // When that block cannot show (insurer or city not in our lists), the policy's
+    // own count, if the model read a real number, stays in the network card.
+    const [hospBlockShown, setHospBlockShown] = useState(false);
     const rawZoneCount = data.network_limitations?.hospital_count_in_zone;
     const zoneCount =
         typeof rawZoneCount === "number"
-            ? rawZoneCount
-            : typeof rawZoneCount === "string" && /\d/.test(rawZoneCount)
-                ? rawZoneCount.trim()   // keep useful shapes like "450+" or "200-300"
+            ? rawZoneCount.toLocaleString("en-IN")
+            : typeof rawZoneCount === "string" && /d/.test(rawZoneCount) && rawZoneCount.length <= 20
+                ? rawZoneCount.trim()
                 : null;
-    const countFallback = zoneCount ?? "—";
+    const coverStack = data.cover_stack;
+
 
     // Answer 3. Every finding the old "Coverage overview", "Key failure points"
     // and deduction table carried, filed under the rule it describes.
@@ -753,30 +763,6 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     const [scoreOpen, setScoreOpen] = useState(detailsOpen);
     const [policyOpen, setPolicyOpen] = useState(detailsOpen);
 
-    useEffect(() => {
-        const city = data.identity?.city;
-        if (!city) return;
-
-        apiFetch(`/api/hospitals/filter?city=${encodeURIComponent(city)}`)
-            .then(r => r.json())
-            .then((result) => {
-                const cityRow = result.cityLevel?.[0];
-                if (!cityRow) return;
-
-                // The API counts each hospital once. Adding the per-insurer
-                // counts, as this used to, counted a hospital on ten networks
-                // ten times.
-                setHospitalCount(typeof cityRow.unique_hospital_count === "number" ? cityRow.unique_hospital_count : null);
-
-                // The policy's own insurer, from the row that owns the report.
-                // This used to match against the insured people's names, which
-                // never names the insurer. No confident match = no number.
-                const slug = insurerSlugFor(pdfMeta?.insurer);
-                const matched = slug ? cityRow.insurers?.find((ins: any) => ins.insurer_slug === slug) : null;
-                setInsurerHospitalCount(matched?.hospital_count ?? null);
-            })
-            .catch(() => { });
-    }, [data.identity?.city, pdfMeta?.insurer]);
 
     return (
         <div className={`font-sans text-[var(--color-navy-900)] ${!hideNav ? 'min-h-screen bg-[var(--color-cream-main)] pb-20' : 'bg-transparent'}`}>
@@ -1132,6 +1118,8 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                         </section>
                     );
                 })()}
+                {/* Where can you go cashless? The policy's insurer + city, from the lists we hold. */}
+                <ReportHospitals insurerSlug={hospInsurer} city={data.identity?.city} onShown={setHospBlockShown} />
                 {/* 3b. OTHER COVER HELD + TOTAL STACK.
                        Only rendered when other cover was uploaded with the policy —
                        every report produced before this feature simply has none. */}
@@ -1937,32 +1925,12 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                                 <Hospital className="w-4 h-4 text-[var(--color-text-muted)]" />
                             </div>
                             <div className="p-6">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
-                                    <div>
-                                        <div className="text-xs text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-                                            {t("rpt.cashless_in", { city: data.identity?.city || t("rpt.your_city") })}
-                                        </div>
-                                        <div className="text-2xl font-bold text-[var(--color-navy-900)]">
-                                            {hospitalCount !== null
-                                                ? hospitalCount.toLocaleString("en-IN")
-                                                : countFallback}
-                                        </div>
-                                        <div className="text-xs text-slate-400 mt-0.5">{t("rpt.unique_hosp")}</div>
+                                {!hospBlockShown && zoneCount && (
+                                    <div className="mb-4">
+                                        <div className="text-[14px] text-[var(--color-text-secondary)] mb-1">{t("rpt_hosp.zone")}</div>
+                                        <div className="text-2xl font-bold text-[var(--color-navy-900)]">{zoneCount}</div>
                                     </div>
-
-                                    {insurerHospitalCount !== null && (
-                                        <div>
-                                            <div className="text-xs text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-                                                {t("rpt.insurer_network")}
-                                            </div>
-                                            <div className="text-2xl font-bold text-[var(--color-green-primary)]">
-                                                {insurerHospitalCount?.toLocaleString("en-IN")}
-                                            </div>
-                                            <div className="text-xs text-slate-400 mt-0.5">{t("rpt.accepting")}</div>
-                                        </div>
-                                    )}
-                                </div>
-
+                                )}
                                 {data.network_limitations?.major_hospitals_included?.length > 0 && (
                                     <div className="mb-4">
                                         <div className="text-xs text-[var(--color-text-secondary)] uppercase tracking-wider mb-2">{t("rpt.chains")}</div>
