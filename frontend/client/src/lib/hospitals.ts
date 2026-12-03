@@ -10,8 +10,16 @@ export interface InsurerMeta {
     hospitals: number;
 }
 
+/** Kind of care, read from the hospital's name on the server. */
+export type HospitalKind = "eye" | "maternity" | "cancer" | "heart" | "kidney" | "bones" | "dental" | "multi" | "general";
+/** Order the kinds appear in filters; "general" is never offered as a filter. */
+export const KIND_ORDER: HospitalKind[] = ["eye", "maternity", "multi", "heart", "cancer", "kidney", "bones", "dental"];
+
 export interface Hospital {
     id: string;
+    kind: HospitalKind;
+    /** On 12 or more of our 15 lists. */
+    wide: boolean;
     name: string;
     address: string;
     city: string;

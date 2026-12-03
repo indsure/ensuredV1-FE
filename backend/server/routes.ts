@@ -22,7 +22,7 @@ import { changeInsuranceType, loadPolicyValueRows, saveExtractedData } from "./s
 import { extractWordingProfile, hashText } from "./services/wordingCompare";
 import { logGeminiUsage, extractUsage, hashActor } from "./services/geminiUsage";
 import { buildComparison, compareMany, type WordingProfile } from "./types/wordingProfile";
-import { filterHospitalNetwork, getHospital, getHospitalSamples, getNetworkMeta, isKnownInsurer, isKnownPlace, searchHospitals } from "./data/insurance_networks/filter_engine";
+import { filterHospitalNetwork, getHospital, getHospitalSamples, getNetworkMeta, HOSPITAL_KINDS, isKnownInsurer, isKnownPlace, searchHospitals, type HospitalKind } from "./data/insurance_networks/filter_engine";
 import { saveHolderAndLink } from "./services/customerLink";
 import { shareDetails } from "../../shared/dataEntryShare";
 import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type OwnedTable } from "./services/accountData";
@@ -1484,7 +1484,11 @@ export async function registerRoutes(
     // Pincodes inside the place already searched: "400064,400080".
     const areas = [...new Set(str(req.query.areas, 7 * 30).split(",").map((x) => x.trim()).filter(Boolean))];
 
+    const kind = str(req.query.kind, 12);
+    const wide = str(req.query.wide, 1);
     if (match && match !== "any" && match !== "all") return res.status(400).json({ error: "Bad match." });
+    if (kind && !HOSPITAL_KINDS.includes(kind as HospitalKind)) return res.status(400).json({ error: "Bad kind." });
+    if (wide && wide !== "1") return res.status(400).json({ error: "Bad wide." });
     if (sort && sort !== "insurers" && sort !== "name") return res.status(400).json({ error: "Bad sort." });
     if (areas.length > 30 || areas.some((x) => !/^[1-9]\d{5}$/.test(x))) return res.status(400).json({ error: "Bad area." });
     if (insurers.length > 15 || insurers.some((x) => !isKnownInsurer(x))) return res.status(400).json({ error: "Unknown insurer." });
@@ -1505,6 +1509,8 @@ export async function registerRoutes(
       areas,
       match: match === "all" ? "all" : "any",
       sort: sort === "name" ? "name" : "insurers",
+      kind: (kind || undefined) as HospitalKind | undefined,
+      wide: wide === "1",
       offset: Number.isFinite(offset) ? offset : 0,
     });
     if (!result) return res.status(503).json({ error: "Hospital lists are not available right now." });

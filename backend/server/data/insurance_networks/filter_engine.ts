@@ -32,9 +32,34 @@ interface Payload {
     hospitals: Row[];
 }
 
+/** Kind of care, read from the hospital's name; "general" when the name does not say. */
+export type HospitalKind = 'eye' | 'maternity' | 'cancer' | 'heart' | 'kidney' | 'bones' | 'dental' | 'multi' | 'general';
+export const HOSPITAL_KINDS: HospitalKind[] = ['eye', 'maternity', 'cancer', 'heart', 'kidney', 'bones', 'dental', 'multi', 'general'];
+
+/** "On 12 or more of our 15 lists": a hospital most insurers give cashless at. */
+export const WIDELY_ACCEPTED_MIN = 12;
+
+/** First match wins, so a "Multispeciality Eye Hospital" is an eye hospital. */
+const KIND_RULES: [HospitalKind, RegExp][] = [
+    ['eye', /\b(eye|netralaya|nethralaya|vision|retina|lasik|ophthalm\w*)\b/i],
+    ['maternity', /\b(maternity|mother|women|womens|children|childrens|child|ivf|fertility|matru)\b/i],
+    ['cancer', /\b(cancer|onco\w*|tumou?r)\b/i],
+    ['heart', /\b(heart|cardi\w*)\b/i],
+    ['kidney', /\b(kidney|nephro\w*|dialysis|urolog\w*|uro)\b/i],
+    ['bones', /\b(ortho\w*|bone|joint|spine)\b/i],
+    ['dental', /\b(dental|dentist\w*)\b/i],
+    ['multi', /\b(multi ?speciality|multi ?specialty|multispeciality|multispecialty|super ?speciality|super ?specialty|superspeciality|medical college|institute of medical)\b/i],
+];
+export function kindFromName(name: string): HospitalKind {
+    return (KIND_RULES.find(([, re]) => re.test(name)) ?? ['general'])[0];
+}
+
 export interface HospitalOut {
     /** Stable while the hospital's name, pincode and city stay the same. */
     id: string;
+    kind: HospitalKind;
+    /** On WIDELY_ACCEPTED_MIN or more of our lists. */
+    wide: boolean;
     name: string;
     address: string;
     city: string;
@@ -59,6 +84,7 @@ let haystack: string[] = []; // lower-case "name | city | address" per row
 let nameLower: string[] = [];
 let nameCity: string[] = []; // lower-case "name | city" per row
 let idOf: string[] = [];
+let kindOf: HospitalKind[] = [];
 let byId = new Map<string, number>();
 
 /** FNV-1a, so a hospital's id survives a rebuild of hospitals.json that keeps
@@ -121,6 +147,7 @@ function ensureLoaded(): Payload | null {
             let id = hashId(`${nameLower[i]}|${pin ?? ''}|${c}`);
             for (let n = 2; byId.has(id); n++) id = hashId(`${nameLower[i]}|${pin ?? ''}|${c}|${n}`);
             idOf[i] = id;
+            kindOf[i] = kindFromName(name);
             byId.set(id, i);
         });
         data = payload;
@@ -136,6 +163,8 @@ const toOut = (d: Payload, i: number): HospitalOut => {
     const h = d.hospitals[i];
     return {
     id: idOf[i],
+    kind: kindOf[i],
+    wide: h[5].length >= WIDELY_ACCEPTED_MIN,
     name: h[0],
     address: h[1],
     city: h[2],
@@ -199,6 +228,10 @@ export interface SearchParams {
     /** Pincodes to keep, inside the city or pincode already searched. */
     areas?: string[];
     sort?: 'insurers' | 'name';
+    /** Only this kind of care. */
+    kind?: HospitalKind;
+    /** Only hospitals on WIDELY_ACCEPTED_MIN or more lists. */
+    wide?: boolean;
     offset?: number;
     limit?: number;
 }
@@ -256,29 +289,39 @@ export function searchHospitals(p: SearchParams) {
     const insurerCounts = countByInsurer(d, matched);
     const totalAnyInsurer = matched.length;
 
-    // 3. Narrow by insurer.
-    let anyCount = matched.length;
-    let allCount = matched.length;
-    if (wanted.length) {
-        anyCount = matched.filter(takesAny).length;
-        allCount = matched.filter(takesAll).length;
-        matched = matched.filter(takes);
-    }
+    // 3. The four filters: insurers (any or all), area, kind of care and
+    // "widely accepted". Each filter's counts respect the other three, so the
+    // number on a choice is what tapping it would show.
+    const pre = matched;
+    const areas = new Set(p.areas ?? []);
+    const isWide = (i: number) => d.hospitals[i][5].length >= WIDELY_ACCEPTED_MIN;
+    const insOk = (i: number) => !wanted.length || takes(i);
+    const areaOk = (i: number) => !areas.size || areas.has(d.hospitals[i][4] ?? '');
+    const kindOk = (i: number) => !p.kind || kindOf[i] === p.kind;
+    const wideOk = (i: number) => !p.wide || isWide(i);
 
-    // 4. Areas: counts per pincode before the area filter, so each choice
-    // shows what it would leave.
+    const others3 = (i: number) => areaOk(i) && kindOk(i) && wideOk(i);
+    const anyCount = wanted.length ? pre.filter((i) => takesAny(i) && others3(i)).length : pre.filter(others3).length;
+    const allCount = wanted.length ? pre.filter((i) => takesAll(i) && others3(i)).length : pre.filter(others3).length;
+
     const perPin = new Map<string, number>();
-    for (const i of matched) {
+    for (const i of pre) {
+        if (!(insOk(i) && kindOk(i) && wideOk(i))) continue;
         const pin = d.hospitals[i][4];
         if (pin) perPin.set(pin, (perPin.get(pin) || 0) + 1);
     }
     const pinCounts = [...perPin.entries()]
         .map(([pin, count]) => ({ pin, count }))
         .sort((a, b) => b.count - a.count || a.pin.localeCompare(b.pin));
-    const areas = new Set(p.areas ?? []);
-    if (areas.size) matched = matched.filter((i) => areas.has(d.hospitals[i][4] ?? ''));
 
-    // 5. Order.
+    const kindCounts: Record<string, number> = {};
+    for (const i of pre) if (insOk(i) && areaOk(i) && wideOk(i)) kindCounts[kindOf[i]] = (kindCounts[kindOf[i]] || 0) + 1;
+    const wideCount = pre.filter((i) => insOk(i) && areaOk(i) && kindOk(i) && isWide(i)).length;
+    const beforeKindWide = pre.filter((i) => insOk(i) && areaOk(i)).length;
+
+    matched = pre.filter((i) => insOk(i) && areaOk(i) && kindOk(i) && wideOk(i));
+
+    // 4. Order.
     const byName = (a: number, b: number) => d.hospitals[a][0].localeCompare(d.hospitals[b][0]);
     if (p.sort === 'name') {
         matched.sort(byName);
@@ -315,6 +358,9 @@ export function searchHospitals(p: SearchParams) {
         results: matched.slice(offset, offset + limit).map((i) => toOut(d, i)),
         insurerCounts,
         pinCounts,
+        kindCounts,
+        wideCount,
+        beforeKindWide,
         nearby,
     };
 }
@@ -326,10 +372,16 @@ export function getHospital(id: string) {
     const i = byId.get(id);
     if (i === undefined) return undefined;
     const h = toOut(d, i);
+    // Other hospitals in the same pincode, widest network first.
+    const pin = d.hospitals[i][4];
+    const samePin = pin ? (byPin.get(pin) ?? []).filter((j) => j !== i) : [];
+    samePin.sort((a, b) => d.hospitals[b][5].length - d.hospitals[a][5].length || d.hospitals[a][0].localeCompare(d.hospitals[b][0]));
     return {
         hospital: h,
         notOn: d.insurers.filter((m) => !h.insurers.includes(m.slug)).map((m) => m.slug),
         insurers: d.insurers,
+        samePinTotal: samePin.length,
+        samePin: samePin.slice(0, 6).map((j) => toOut(d, j)),
     };
 }
 
