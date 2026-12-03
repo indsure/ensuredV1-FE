@@ -240,3 +240,41 @@ export function joinNames(names: string[], and = "and"): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} ${and} ${names[names.length - 1]}`;
 }
+
+/* ── Action plan (founder picked design C, 2026-12-03) ─────────────────── */
+
+/** One line of the plan. Page and PDF word it themselves; the logic lives here once. */
+export type TodoItem =
+  | { kind: "switch"; renews: string | null; holders: string[]; reason: SharedProblemKey | null }
+  | { kind: "ask"; types: string[] }
+  | { kind: "none" };
+
+/**
+ * The to-do list: one "compare better plans" line per renewal date (earliest first), each with the
+ * structured problem its policies share, then "ask about" the types not on file. Never empty.
+ */
+export function buildTodo(model: FamilyReportModel): TodoItem[] {
+  const out: TodoItem[] = [];
+  for (const g of model.switchGroups) {
+    const reason = model.shared.find((s) => g.holders.some((h) => s.holders.some((x) => x.toLowerCase() === h.toLowerCase())))?.key ?? null;
+    out.push({ kind: "switch", renews: g.renews, holders: g.holders, reason });
+  }
+  if (model.notOnFile.length) out.push({ kind: "ask", types: model.notOnFile });
+  if (out.length === 0) out.push({ kind: "none" });
+  return out;
+}
+
+/** Holders whose policy renews on `date` (the plan's date banner). */
+export function renewingOn(model: FamilyReportModel, date: string | null): string[] {
+  if (!date) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const c of model.cards) {
+    if (c.renews !== date.slice(0, 10) || !c.holder) continue;
+    const k = c.holder.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(c.holder);
+  }
+  return out;
+}

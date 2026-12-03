@@ -8,7 +8,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCard, buildFamilyReport, joinNames, problemsOf, safeMembers, type FamilyReportInput } from "../../../shared/familyReport";
+import { buildCard, buildFamilyReport, buildTodo, joinNames, problemsOf, renewingOn, safeMembers, type FamilyReportInput } from "../../../shared/familyReport";
 
 const capped = {
   final_verdict: { summary: "Big bills get cut.", key_failure_points: ["a", "b", "c", "d"] },
@@ -135,4 +135,25 @@ test("card order: health to switch, other health, then other types", () => {
     health("s", "C", 40, "2027-06-01"),
   ]);
   assert.deepEqual(m.cards.map((c) => c.id), ["s", "k", "m"]);
+});
+
+test("action plan: one switch line per date with its shared problem, then ask, never empty", () => {
+  const m = buildFamilyReport([
+    health("p1", "Rajesh Mehta", 65, "2026-12-13"),
+    health("p2", "Amit Mehta", 30, "2026-12-13"),
+    health("p3", "Rohan Mehta", 25, "2027-01-05"),
+  ]);
+  const todo = buildTodo(m);
+  assert.deepEqual(todo[0], { kind: "switch", renews: "2026-12-13", holders: ["Amit Mehta", "Rajesh Mehta"], reason: "room_rent" });
+  assert.equal(todo[1].kind, "switch");
+  assert.deepEqual(todo[2], { kind: "ask", types: ["term", "life", "motor"] });
+  assert.deepEqual(renewingOn(m, "2026-12-13"), ["Amit Mehta", "Rajesh Mehta"]);
+  assert.deepEqual(renewingOn(m, null), []);
+  const all = buildFamilyReport([
+    health("k", "A", 90, null, { ...capped, claim_risk_analysis: {} }),
+    { id: "t", type: "term", holder: "A", insurer: null, plan: null, cover: 1, renews: null, score: null, report: null },
+    { id: "l", type: "life", holder: "A", insurer: null, plan: null, cover: 1, renews: null, score: null, report: null },
+    { id: "m", type: "motor", holder: "A", insurer: null, plan: null, cover: 1, renews: null, score: null, report: null },
+  ]);
+  assert.deepEqual(buildTodo(all), [{ kind: "none" }]);
 });
