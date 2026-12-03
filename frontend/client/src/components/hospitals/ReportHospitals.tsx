@@ -7,7 +7,8 @@ import { KIND_TONE, KindIcon } from "@/components/hospitals/parts";
 import { HospitalPanel } from "@/components/hospitals/HospitalPanel";
 
 /*
- * "Where can you go cashless?" inside a health policy report (answer 2).
+ * "Where can you go cashless?" inside a health policy report's Network & Access
+ * card (founder, 2026-12-03: moved there from answer 2).
  * It needs the policy's insurer (one of the lists we hold) and a city the
  * hospital search knows. Without both it renders nothing, rather than a count
  * that belongs to nobody.
@@ -41,11 +42,13 @@ export function cityForSearch(raw?: string | null): string | null {
     return c.length >= 2 ? c : null;
 }
 
-export function ReportHospitals({ insurerSlug, city: rawCity, onShown }: {
+export function ReportHospitals({ insurerSlug, city: rawCity, onShown, inCard = false }: {
     insurerSlug: string | null;
     city?: string | null;
     /** Told whether the block is on screen, so the report can fall back to the policy's own count. */
     onShown?: (shown: boolean) => void;
+    /** Inside a card that already has a header: no big heading, no outer box. */
+    inCard?: boolean;
 }) {
     const { t } = useLanguage();
     const { fmtDate } = useListDates();
@@ -93,14 +96,14 @@ export function ReportHospitals({ insurerSlug, city: rawCity, onShown }: {
     const ins = facts.meta.label;
 
     return (
-        <section className="mb-16 print:hidden" aria-labelledby="rpt-hosp-h">
-            <div className="flex items-center gap-3 mb-2">
-                <HospitalIcon className="w-6 h-6 text-[var(--color-teal-600)]" aria-hidden="true" />
-                <h3 id="rpt-hosp-h" className="font-serif text-2xl text-[var(--color-navy-900)]">{t("rpt_hosp.title")}</h3>
+        <section className={inCard ? "mb-6 pb-6 border-b border-[var(--color-border-light)] print:hidden" : "mb-16 print:hidden"} aria-labelledby="rpt-hosp-h">
+            <div className={`flex items-center gap-3 ${inCard ? "mb-1" : "mb-2"}`}>
+                <HospitalIcon className={`${inCard ? "w-5 h-5" : "w-6 h-6"} text-[var(--color-teal-600)]`} aria-hidden="true" />
+                <h3 id="rpt-hosp-h" className={inCard ? "font-serif text-xl text-[var(--color-navy-900)]" : "font-serif text-2xl text-[var(--color-navy-900)]"}>{t("rpt_hosp.title")}</h3>
             </div>
-            <p className="text-[15px] text-[var(--color-text-secondary)] mb-6">{t("rpt_hosp.sub", { ins, date: fmtDate(facts.meta.listDate) })}</p>
+            <p className={`text-[15px] text-[var(--color-text-secondary)] ${inCard ? "mb-5" : "mb-6"}`}>{t("rpt_hosp.sub", { ins, date: fmtDate(facts.meta.listDate) })}</p>
 
-            <div className="bg-white border border-[var(--color-border-light)] rounded-2xl p-5 sm:p-6 space-y-6">
+            <div className={inCard ? "space-y-6" : "bg-white border border-[var(--color-border-light)] rounded-2xl p-5 sm:p-6 space-y-6"}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <div>
                         <p className="text-[14px] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">{t("rpt_hosp.f_ins", { ins, city: facts.city })}</p>

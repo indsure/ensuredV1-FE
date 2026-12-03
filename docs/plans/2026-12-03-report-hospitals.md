@@ -95,3 +95,7 @@ None. Placement inside answer 2 instead of a new numbered answer is decided from
 | 11 | Focus, stale title | FIXED: focus goes to the search box when opened with a name; title shows the loading text while loading |
 | 12 | dvh, 13px text, disabled share link | FIXED |
 | 13 | Plan text vs code | FIXED in the sections above |
+
+## 8. Founder change 2026-12-03
+
+After seeing it on beta: "remove the where can you go cashless and put it under network and access". The block now sits at the top of the Network & Access card in the policy details (compact: no own box, smaller heading). Answer 2 no longer has it. The policy details section is folded by default, so readers open it to see the block.
