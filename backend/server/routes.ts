@@ -22,7 +22,7 @@ import { changeInsuranceType, loadPolicyValueRows, saveExtractedData } from "./s
 import { extractWordingProfile, hashText } from "./services/wordingCompare";
 import { logGeminiUsage, extractUsage, hashActor } from "./services/geminiUsage";
 import { buildComparison, compareMany, type WordingProfile } from "./types/wordingProfile";
-import { filterHospitalNetwork, getHospital, getHospitalSamples, getNetworkMeta, HOSPITAL_KINDS, isKnownInsurer, isKnownPlace, searchHospitals, type HospitalKind } from "./data/insurance_networks/filter_engine";
+import { filterHospitalNetwork, getHospital, getHospitalSamples, getNetworkMeta, HOSPITAL_KINDS, isKnownInsurer, isKnownPlace, nearestPincode, searchHospitals, type HospitalKind } from "./data/insurance_networks/filter_engine";
 import { saveHolderAndLink } from "./services/customerLink";
 import { shareDetails } from "../../shared/dataEntryShare";
 import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type OwnedTable } from "./services/accountData";
@@ -1515,6 +1515,21 @@ export async function registerRoutes(
     });
     if (!result) return res.status(503).json({ error: "Hospital lists are not available right now." });
     res.json(result);
+  });
+
+  // "Use my location": the pincode with hospitals nearest to the phone. The
+  // point comes in the body, not the URL, so it never lands in access logs,
+  // and it is used for this answer only, never stored.
+  app.post("/api/hospitals/near", (req, res) => {
+    const lat = Number(req.body?.lat);
+    const lng = Number(req.body?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 6 || lat > 38 || lng < 68 || lng > 98) {
+      return res.status(400).json({ error: "That location is outside India." });
+    }
+    const near = nearestPincode(lat, lng);
+    if (near === null) return res.status(503).json({ error: "Hospital lists are not available right now." });
+    if (!near) return res.status(404).json({ error: "No area found near you." });
+    res.json(near);
   });
 
   // One hospital, for its own page (/find-provider/h/:id), with the insurers
