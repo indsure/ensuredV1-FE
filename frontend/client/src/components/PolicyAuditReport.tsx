@@ -37,6 +37,7 @@ import { buildPdfBrand, fileStem, type AdvisorIdentity, type PdfBrand } from "@/
 import { apiFetch } from "@/lib/api";
 import { LeadCollectionCTA } from "./LeadCollectionCTA";
 import { ReportHospitals } from "./hospitals/ReportHospitals";
+import { insurerSlug } from "@shared/hospitalMatch";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { tOr } from "@/i18n";
 import { formatPolicyDate, policyTermYears, readPremium } from "@/lib/policyFacts";
@@ -57,32 +58,8 @@ const DEDUCTION_CATEGORY_LABELS: Record<string, string> = {
     NET_COVER: "Net cover penalty",
 };
 
-/** Insurer name as printed on a policy -> the slug in /api/hospitals. Only
- *  insurers whose network list we hold; anything else returns null. */
-const INSURER_SLUGS: [RegExp, string][] = [
-    [/star health/i, "star_health"],
-    [/care health|religare/i, "care_health"],
-    [/niva|max bupa/i, "niva_bupa"],
-    [/hdfc|apollo munich/i, "hdfc_ergo"],
-    [/icici/i, "icici_lombard"],
-    [/aditya birla|\babhi\b/i, "aditya_birla"],
-    [/bajaj/i, "bajaj_allianz"],
-    [/tata[s-]*aig/i, "tata_aig"],
-    [/reliance/i, "reliance"],
-    [/manipal|cigna/i, "manipal_cigna"],
-    [/kotak/i, "kotak_general"],
-    [/magma/i, "magma_hdi"],
-    [/universal sompo/i, "universal_sompo"],
-    [/zuno|edelweiss/i, "zuno"],
-    [/galaxy/i, "galaxy_health"],
-];
-/** Life insurers share brand words with the general insurers above (HDFC Life,
- *  ICICI Prudential, Bajaj Allianz Life ...). Their hospital lists are not ours. */
-const LIFE_INSURER = /life|prudential|nippon|tokio/i;
-function insurerSlugFor(name?: string | null): string | null {
-    if (!name || LIFE_INSURER.test(name)) return null;
-    return INSURER_SLUGS.find(([re]) => re.test(name))?.[1] ?? null;
-}
+/** Insurer name -> hospital list slug (shared, unit-tested). */
+const insurerSlugFor = insurerSlug;
 
 interface PolicyAuditReportProps {
     data: ForensicAuditReport;
@@ -685,7 +662,7 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     const zoneCount =
         typeof rawZoneCount === "number"
             ? rawZoneCount.toLocaleString("en-IN")
-            : typeof rawZoneCount === "string" && /d/.test(rawZoneCount) && rawZoneCount.length <= 20
+            : typeof rawZoneCount === "string" && /\d/.test(rawZoneCount) && rawZoneCount.length <= 20
                 ? rawZoneCount.trim()
                 : null;
     const coverStack = data.cover_stack;

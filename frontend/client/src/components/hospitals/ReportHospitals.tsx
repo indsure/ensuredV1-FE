@@ -5,6 +5,7 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { mapsUrl, useListDates, type Hospital, type InsurerMeta } from "@/lib/hospitals";
 import { KIND_TONE, KindIcon } from "@/components/hospitals/parts";
 import { HospitalPanel } from "@/components/hospitals/HospitalPanel";
+import { cityForSearch } from "@shared/hospitalMatch";
 
 /*
  * "Where can you go cashless?" inside a health policy report's Network & Access
@@ -28,18 +29,6 @@ interface Facts {
     /** The five are general hospitals (else: the first five of the whole list). */
     general: boolean;
     city: string;
-}
-
-/** "Pune, Maharashtra" -> "Pune", "Pune 411001" -> "Pune", "Mumbai Suburban" -> "Mumbai".
- *  The search takes a city name on its own. */
-export function cityForSearch(raw?: string | null): string | null {
-    const c = (raw ?? "")
-        .split(",")[0]
-        .replace(/[-s]*d{6}/g, " ")
-        .replace(/s+(suburban|urban|rural|district|city)$/i, "")
-        .replace(/s+/g, " ")
-        .trim();
-    return c.length >= 2 ? c : null;
 }
 
 export function ReportHospitals({ insurerSlug, city: rawCity, onShown, inCard = false }: {
