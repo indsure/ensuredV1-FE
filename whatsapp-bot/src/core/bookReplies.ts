@@ -123,12 +123,22 @@ export function portfolioReply(l: Links, q: string, d: PortfolioData): string {
     if (p.nextPremium) out.push(`Next premium: ${p.nextPremium.date}${p.nextPremium.name ? ` (${p.nextPremium.name})` : ""}`);
     if (p.shouldSwitch) out.push(`Should switch: ${plural(p.shouldSwitch, "health policy", "health policies")} scored under 70`);
   }
-  if (p.recommended !== null && p.gap !== null) {
-    out.push("", `Health cover: ${inr(p.healthCover)} of ${inr(p.recommended)} recommended (last calculator).`);
-    out.push(p.gap > 0 ? `Gap: ${inr(p.gap)} short.` : "Covered enough by that calculation.");
-  } else {
-    out.push("", `Health cover: ${inr(p.healthCover) ?? "₹0"}. No calculator saved for this customer, so no gap to show. Try: calculator for ${d.customer.name}`);
+  /* No "Gap: X short" (founder decision, 2026-12-02/03, same as the portal's customer page and
+     family report): the calculator sizes one family floater, while a customer usually holds
+     individual policies that each pay only for their own holder, so subtracting their sum from
+     the floater overstates what the family can claim. Show the calculator's figure beside each
+     health policy's own cover instead. `p.gap` is still sent by the backend and is ignored. */
+  const health = p.policies.filter((x) => x.insuranceType === "health");
+  out.push("");
+  if (p.recommended !== null) out.push(`Calculator suggests ${inr(p.recommended)} as a family floater (last calculator).`);
+  if (health.length) {
+    out.push("Health cover, policy by policy (each pays only for the people it names):");
+    for (const x of health.slice(0, 5)) {
+      out.push(`• ${[x.insurer, x.policyName].filter(Boolean).join(" ") || typeName("health")}: ${inr(x.cover) ?? "cover not read"}`);
+    }
+    if (health.length > 5) out.push(`…and ${health.length - 5} more in the portal.`);
   }
+  if (p.recommended === null) out.push(`No calculator saved for this customer yet. Try: calculator for ${d.customer.name}`);
   out.push(`${l.origin}/agent/customers/${d.customer.id}`);
   return out.join("\n");
 }

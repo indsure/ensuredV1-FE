@@ -528,10 +528,9 @@ const LINES: Line[] = [
   L("Yearly premium on file (non-health): {x}", "Saalana premium record mein (health chhodkar): {x}", "सालाना प्रीमियम रिकॉर्ड में (हेल्थ छोड़कर): {x}"),
   L("Next premium: {x}", "Agla premium: {x}", "अगला प्रीमियम: {x}"),
   L("Should switch: {x} scored under 70", "Badalni chahiye: {x} ka score 70 se kam", "बदलनी चाहिए: {x} का स्कोर 70 से कम"),
-  L("Health cover: {a} of {b} recommended (last calculator).", "Health cover: {b} mein se {a} (pichhla calculator).", "हेल्थ कवर: {b} में से {a} (पिछला कैलकुलेटर)।"),
-  L("Gap: {x} short.", "Kami: {x}.", "कमी: {x}।"),
-  L("Covered enough by that calculation.", "Us calculation ke hisaab se cover kaafi hai.", "उस हिसाब से कवर काफ़ी है।"),
-  L("Health cover: {a}. No calculator saved for this customer, so no gap to show. Try: calculator for {name}", "Health cover: {a}. Is customer ka koi calculator save nahi hai, isliye kami nahi bata sakte. Try kijiye: calculator for {name}", "हेल्थ कवर: {a}। इस कस्टमर का कोई कैलकुलेटर सेव नहीं है, इसलिए कमी नहीं बता सकते। आज़माइए: calculator for {name}"),
+  L("Calculator suggests {a} as a family floater (last calculator).", "Calculator {a} ka family floater sujhata hai (pichhla calculator).", "कैलकुलेटर {a} का फ़ैमिली फ़्लोटर सुझाता है (पिछला कैलकुलेटर)।"),
+  L("Health cover, policy by policy (each pays only for the people it names):", "Health cover, har policy ka alag (har policy sirf usme likhe logon ka kharcha deti hai):", "हेल्थ कवर, हर पॉलिसी का अलग (हर पॉलिसी सिर्फ़ उसमें लिखे लोगों का खर्च देती है):"),
+  L("No calculator saved for this customer yet. Try: calculator for {name}", "Is customer ka abhi koi calculator save nahi hai. Try kijiye: calculator for {name}", "इस कस्टमर का अभी कोई कैलकुलेटर सेव नहीं है। आज़माइए: calculator for {name}"),
 
   L("No life or term policies yet. Send one as a PDF to add it.", "Abhi koi life ya term policy nahi hai. Jodne ke liye PDF bhejiye.", "अभी कोई लाइफ़ या टर्म पॉलिसी नहीं है। जोड़ने के लिए PDF भेजिए।"),
   L("📋 Surrender values: {x}", "📋 Surrender values: {x}", "📋 सरेंडर वैल्यू: {x}"),
