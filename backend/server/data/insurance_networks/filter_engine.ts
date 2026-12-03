@@ -41,8 +41,8 @@ export const WIDELY_ACCEPTED_MIN = 12;
 
 /** First match wins, so a "Multispeciality Eye Hospital" is an eye hospital. */
 const KIND_RULES: [HospitalKind, RegExp][] = [
-    ['eye', /\b(eye|netralaya|nethralaya|vision|retina|lasik|ophthalm\w*)\b/i],
-    ['maternity', /\b(maternity|mother|women|womens|children|childrens|child|ivf|fertility|matru)\b/i],
+    ['eye', /\b(eye|sight|netra|nethra|netralaya|nethralaya|vision|retina|lasik|ophthalm\w*)\b/i],
+    ['maternity', /\b(maternity|mother|motherhood|cradle|cloud ?nine|women|womens|children|childrens|child|kids|ivf|fertility|matru)\b/i],
     ['cancer', /\b(cancer|onco\w*|tumou?r)\b/i],
     ['heart', /\b(heart|cardi\w*)\b/i],
     ['kidney', /\b(kidney|nephro\w*|dialysis|urolog\w*|uro)\b/i],
