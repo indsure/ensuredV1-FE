@@ -1118,8 +1118,6 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                         </section>
                     );
                 })()}
-                {/* Where can you go cashless? The policy's insurer + city, from the lists we hold. */}
-                <ReportHospitals insurerSlug={hospInsurer} city={data.identity?.city} onShown={setHospBlockShown} />
                 {/* 3b. OTHER COVER HELD + TOTAL STACK.
                        Only rendered when other cover was uploaded with the policy —
                        every report produced before this feature simply has none. */}
@@ -1925,6 +1923,8 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                                 <Hospital className="w-4 h-4 text-[var(--color-text-muted)]" />
                             </div>
                             <div className="p-6">
+                                {/* Where can you go cashless? The policy's insurer + city, from the lists we hold. */}
+                                <ReportHospitals insurerSlug={hospInsurer} city={data.identity?.city} onShown={setHospBlockShown} inCard />
                                 {!hospBlockShown && zoneCount && (
                                     <div className="mb-4">
                                         <div className="text-[14px] text-[var(--color-text-secondary)] mb-1">{t("rpt_hosp.zone")}</div>
