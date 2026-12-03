@@ -75,7 +75,7 @@ test("should switch: health under 70 only, lowest first; a motor 18 is never lis
   assert.match(transport.last(), /none right now/);
 });
 
-test("portfolio: cover, next premium and the gap against the saved calculator", async () => {
+test("portfolio: cover, next premium, and the calculator beside each policy (no summed gap)", async () => {
   const { bot, transport, engine } = makeBot();
   engine.now = NOW;
   engine.customerRows = [{ id: "c1", name: "Sunita Rao", phone: null, city: "Pune" }, { id: "c2", name: "Sunil Mehta", phone: null, city: null }];
@@ -86,14 +86,17 @@ test("portfolio: cover, next premium and the gap against the saved calculator", 
   await bot.handle(text("is Sunita covered enough?"));
   const r = transport.last();
   assert.match(r, /Sunita Rao\*: 1 policy/);
-  assert.match(r, /Health cover: ₹10,00,000 of ₹25,00,000 recommended/);
-  assert.match(r, /Gap: ₹15,00,000 short/);
+  assert.match(r, /Calculator suggests ₹25,00,000 as a family floater/);
+  assert.match(r, /policy by policy/);
+  assert.match(r, /• Care Supreme: ₹10,00,000/);
+  assert.doesNotMatch(r, /Gap:|short\./);
   assert.match(r, /\/agent\/customers\/c1/);
   await bot.handle(text("Suni portfolio"));
   assert.match(transport.last(), /More than one customer matches/);
   engine.calcFor.clear();
   await bot.handle(text("Sunita Rao portfolio"));
-  assert.match(transport.last(), /No calculator saved for this customer, so no gap to show/);
+  assert.match(transport.last(), /No calculator saved for this customer yet/);
+  assert.match(transport.last(), /• Care Supreme: ₹10,00,000/);
 });
 
 test("surrender values across the book: the portal's own book code, totals kept apart", async () => {
