@@ -61,10 +61,17 @@ export const T = {
     `This is taking longer than usual. I'll message you when it's ready. You can also check it in the portal: ${url}`,
   notPdf: () => "I can only read PDF files. Could you send me the insurer's original PDF?",
   tooLarge: () => "This file is over 25MB, which is too big to read. The insurer's original PDF is usually much smaller.",
+  filedAsOther: () => "I couldn't tell what kind of policy this is, so I'll read it as Other. You can change the type later in the portal.",
   nonHealth: (type: PolicyType, customer: string | null) =>
-    `Saved ${TYPE_LABEL[type]} policy${customer ? ` for ${customer}` : ""} to your book. Scores are for health policies only right now, so this one has its key details filled in, no score. This used data entry, not a policy check.`,
+    `Saved ${type === "other" ? "this policy under Other" : `${TYPE_LABEL[type]} policy`}${customer ? ` for ${customer}` : ""} to your book. Scores are for health policies only right now, so this one has its key details filled in, no score. This used data entry, not a policy check.`,
   couldNotRead: (reason: string, fix: string) =>
     `I couldn't read this policy: ${reason}. ${fix}. It's waiting in Needs Attention in the portal.`,
+  /** After a failed check: what the advisor can reply. A "not a health policy" answer would only
+   *  fail again as health, so that one points at the type instead. Its own line (i18n is per line). */
+  retryHint: (error: string) =>
+    /does not appear to be a readable health/i.test(error)
+      ? "\nIf it is another kind of policy, tell me, for example: this is a motor policy."
+      : "\nReply RETRY to try again.",
   outOfChecks: (url: string) => `You've used all your policy checks for now. Message the IndSure team to get more: ${url}`,
   outOfDataEntry: (url: string) =>
     `You've used all your data entry for now, so I couldn't save this policy. Message the IndSure team to get more: ${url}`,
@@ -88,6 +95,12 @@ export const T = {
       "• \"Share the report with Ramesh\"",
       "• \"Send me Ramesh's policy PDF\"",
       "• \"Premium is 14,500\" to fix a detail",
+      "• \"This is a motor policy\" to change its type · RETRY after a failed check",
+      "• \"Find P/123456/2026\" to find a policy by its number",
+      "",
+      "*LIC*",
+      "• Send your LIC Premium Due list or Commission sheet PDF and I'll save it",
+      "• \"LIC due\" · \"LIC policy 912345678\" · \"LIC plan 936\"",
       "",
       "*Customers and leads*",
       "• \"Find Sunita\"",
@@ -97,6 +110,8 @@ export const T = {
       "• \"Who should I call today?\" · \"Renewals\"",
       "• \"Who opened my report?\"",
       "• \"Diwali message for Ramesh in Hindi\"",
+      "• \"Birthdays\" · \"Sunita's family\"",
+      "• \"Critical illness riders\" · \"Riders from Care\"",
       "",
       "*Claims*",
       "• \"Open a claim for Sunita\"",
@@ -136,8 +151,17 @@ export const T = {
   hindiPolicy: () => "This policy is written in Hindi. I can only read English policies for now, so no policy check was used.",
   pickType: () =>
     "What kind of policy is this? Reply with a number:\n1) Health\n2) Motor\n3) Life\n4) Term\n5) Travel\n6) Property\n7) Fire\n8) Marine\n9) Contractor all risk\n10) Other",
-  duplicate: (url: string) =>
-    `You've already checked this exact file. Here's the report: ${url}\nRun a fresh check? It uses 1 policy check. Reply YES or NO.`,
+  notAPolicy: () =>
+    "This doesn't look like an insurance policy to me, so I haven't saved it and nothing was used.\nIf it is a policy, tell me what kind and I'll save it.\n" + T.pickType(),
+  /** dataEntry: a non-health file, read again with data entry rather than a policy check. */
+  duplicate: (url: string, dataEntry = false) =>
+    dataEntry
+      ? `You've already sent this exact file. Here it is: ${url}\nRead it again? It uses 1 data entry. Reply YES or NO.`
+      : `You've already checked this exact file. Here's the report: ${url}\nRun a fresh check? It uses 1 policy check. Reply YES or NO.`,
+  dupAsk: (dataEntry = false) =>
+    dataEntry
+      ? "Reply YES to read it again (it uses 1 data entry), or NO to keep the saved copy."
+      : "Reply YES to run a fresh check (it uses 1 policy check), or NO to keep the existing report.",
   dupNo: () => "Okay, no new check. Ask me anything about it, or reply SHARE.",
   whoseIsIt: () => "Whose policy is this? Reply with the customer's name or phone number, or SKIP to leave it unassigned.",
   pickCustomer: (names: string[]) =>
@@ -217,6 +241,14 @@ function checks(n: number): string {
 export function failureReasonFix(error: string | null | undefined): { reason: string; fix: string } {
   const e = String(error || "").toLowerCase();
   if (/password|encrypt/.test(e)) return { reason: "the PDF is password-protected", fix: "Remove the password and send it again" };
+  // The health check's own answer for a document that is not a health policy. Checked before
+  // the "readable" scan rule below, which it would otherwise match. No check is charged.
+  if (/does not appear to be a readable health/.test(e))
+    return {
+      // The engine gives this same answer for a health policy it could barely read, so say both.
+      reason: "it doesn't look like a health policy, or too little of it could be read",
+      fix: "If it is a scan, ask for the insurer's original PDF. No policy check was used",
+    };
   if (/scan|blurr|readable|no text|could not find a policy|image/.test(e))
     return { reason: "the scan is too unclear to read", fix: "Ask the customer for the insurer's original PDF" };
   if (/timeout|timed out/.test(e)) return { reason: "it took too long to read", fix: "Try sending it again in a few minutes" };

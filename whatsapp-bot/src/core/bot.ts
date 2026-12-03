@@ -16,7 +16,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { Engine, ClaimEditRow, ClientSummary, PolicyFields, RenewalRow } from "../engine.js";
 import type { InboundMessage, Transport } from "../transport/types.js";
-import { MIN_TEXT, inspectPdf, looksLikePdf, POLICY_TYPES, sameInsured, type Inspection, type PolicyType } from "./pdfInspect.js";
+import { MIN_TEXT, inspectPdf, looksLikePdf, looksLikePolicy, pdfHeaderAt, POLICY_TYPES, sameInsured, type Inspection, type PolicyType } from "./pdfInspect.js";
+import { insurerWord, parseExtra, licPlanReply, ridersReply, typeWord } from "./extras.js";
+import { birthdaysReply, familyReply, leadPolicyLines, licDueReply, licPolicyReply, licRefusedReply, licSavedReply, licSheetKind, planPickLines, typeName } from "./extrasReplies.js";
+import { resolvePartnerCompanies } from "../shared/data/insurer-aliases.js";
 import {
   bookAsk, isAlone, isCourtesy, isNo, isReportQuestion, isSkip, isYes, langIn, linkCode, namedPerson, parseCaption, parsePair, pickNumber, portfolioName, ruleIntent, statusName,
 } from "./intents.js";
@@ -43,7 +46,7 @@ import {
   TIER_LABEL, toolShareDraft, type Shareable,
 } from "./tools.js";
 import { log, redact } from "../log.js";
-import { b, dayMonth, planLabel as nicePlan, prettyEngine } from "./format.js";
+import { b, dayMonth, planLabel as nicePlan, prettyEngine, titleName } from "./format.js";
 import {
   CLIENT_ONLY, VALUE_TYPES, claimsReply, detailsReply, followupsReply, leadUpdatedReply, lookupReply,
   nameMatches, parseDraft, parseLeadUpdate, parseBulkFollowUp, parseBulkUpdate, valueReply, viewsReply, leadsListReply, prettyDate, type LeadRow, type LeadUpdate,
@@ -55,8 +58,8 @@ import {
   type CalcState,
 } from "./calcflow.js";
 import type { Action, Context as ModelContext, Understanding } from "./understand.js";
-import { MORNING, inMorningWindow, istClock, morningBrief, sincePreviousWorkday } from "./morning.js";
-import type { CatalogPlan, SachStatus } from "../engine.js";
+import { MORNING, composeBrief, daysSinceBrief, endOfIstDay, inMorningWindow, inNudgeWindow, istClock, sincePreviousWorkday, viewNudge, type Brief } from "./morning.js";
+import type { BriefExtras, CatalogPlan, SachStatus } from "../engine.js";
 import { LANG_SET, detectLang, devanagariToLatin, hasDevanagari, langCommand, localise, type ReplyLang } from "./i18n.js";
 import { outsideCustomer, polish, stripMarkers } from "./style.js";
 
@@ -147,7 +150,9 @@ type Op =
   | { kind: "claimDocSend"; claimId: string; name: string; docIds: string[]; count: number; to: string }
   /* Stage 4 */
   | { kind: "acctEdit"; what: "page" | "profile"; key: string; from: unknown; to: unknown }
-  | { kind: "teamMove"; memberId: string; name: string; count: number; left: number };
+  | { kind: "teamMove"; memberId: string; name: string; count: number; left: number }
+  /* 2026-11-30: change a policy's type, or retry a failed check (no undo: another change of type is the way back) */
+  | { kind: "retype"; clientId: string; policy: string; from: string; to: PolicyType; mode: "rerun" | "patch"; cost: string; note: string | null; retry: boolean };
 
 type LeadBits = { status: string | null; next_follow_up: string | null; notes: string | null };
 /** What the last saved change was, so UNDO can put things back (15 minutes). */
@@ -177,13 +182,25 @@ type LastChange =
   | { kind: "teamMove"; memberId: string; name: string; count: number; token?: string; issued?: number; at: number };
 
 const UNDO_WINDOW_MS = 15 * 60_000;
+/** A reply with numbered choices under it (bot.ts offer() remembers what each number runs). */
+function withNumbers(text: string, options: { label: string }[]): string {
+  return options.length ? `${text}\n\nReply with a number:\n${options.map((o, i) => `${i + 1}) ${o.label}`).join("\n")}` : text;
+}
+
+/** The first `max` different names on a list, tidied. */
+function firstNames(list: (string | null | undefined)[], max: number): string[] {
+  return [...new Set(list.map((n) => titleName(n)).filter(Boolean) as string[])].slice(0, max);
+}
+
 /** Short, unambiguous read-only commands go straight to the rules (no model call). */
 /** A hello on its own: answered by name, with what is waiting today. */
 const GREETING = /^(?:hi+|hello+|hey+|helo|namaste|namaskar|namaskaar|ram ram|jai shri krishna|good (?:morning|afternoon|evening)|gm)(?:\s+(?:ji|sir|madam|bhai|there|team))?[.!🙏 ]*$|^(?:नमस्ते|नमस्कार|राम राम)(?:\s+जी)?[.!।🙏 ]*$/iu;
 
 /** Read-only views whose rules match a whole question, at any length. The model's form has
  *  no action for them, so sending these to it (paid plans) would lose the answer. */
-const ALWAYS_RULE = new Set(["queue", "status", "book", "portfolio", "values", "insights", "pagestats", "edit", "convert", "addcustomer", "file", "policyfix", "unshare", "claimedit", "liferecord", "claimdocs", "docsend", "policypdf", "account"]);
+const ALWAYS_RULE = new Set(["queue", "status", "book", "portfolio", "values", "insights", "pagestats", "edit", "convert", "addcustomer", "file", "policyfix", "unshare", "claimedit", "liferecord", "claimdocs", "docsend", "policypdf", "account", "extra"]);
+// States that hold a PDF on a question: a type or retry reply answers it (see the intent rules).
+const HOLDING_STATES = new Set(["AWAITING_TYPE", "AWAITING_TOPUP", "AWAITING_DUP_CONFIRM", "AWAITING_CUSTOMER"]);
 
 const FAST_RULE = new Set(["help", "howcheck", "howfind", "leadlist", "queue", "status", "book", "portfolio", "values", "insights", "pagestats", "more", "website", "renewals", "followups", "checks", "views", "claims", "clients", "calc", "compare", "share", "remind", "lookup", "draft", "surrender", "balance", "today", "morning_off", "morning_on"]);
 
@@ -277,7 +294,7 @@ export class Bot {
 
   /** The ONLY way the bot sends anything. `to` is always the advisor's own chat. */
   /** Resolves true once WhatsApp took the message, false when the send failed. */
-  private async say(to: string, agentId: string | null, textEn: string, intent: string | null = null): Promise<boolean> {
+  private async say(to: string, agentId: string | null, textEn: string, intent: string | null = null, waMessageId: string | null = null): Promise<boolean> {
     const tr = this.d.transport;
     // Written in English; shown in the advisor's language (fixed wording only, see i18n.ts),
     // then in the house style (style.ts). A customer's message inside is left exactly as is.
@@ -293,8 +310,40 @@ export class Bot {
       return false;
     }
     await this.d.engine
-      .logMessage({ agentId, direction: "out", type: "text", bodyRedacted: redact(text).slice(0, 2000), intent })
+      .logMessage({ ...(waMessageId ? { waMessageId } : {}), agentId, direction: "out", type: "text", bodyRedacted: redact(text).slice(0, 2000), intent })
       .catch(() => {});
+    return true;
+  }
+
+  /**
+   * A message with numbered choices: say() plus the SUGGESTED state, so a reply "2" runs the
+   * second choice exactly as if typed (the same mechanism as the help menu).
+   * - Never while a question is open (AWAITING_*): a number then answers that question. The
+   *   choices are still shown, as plain text to type.
+   * - From a tick (brief, nudge): not over a list the advisor asked for in the last 15 minutes,
+   *   numbers valid until `until` (end of the IST day), and the old report is not made
+   *   "fresh" again (pending.fromTick, see onText).
+   */
+  private async offer(agentId: string, to: string, textEn: string, options: Suggestion[], tag: string,
+    o: { fromTick?: boolean; until?: number; waMessageId?: string | null } = {}): Promise<boolean> {
+    if (!options.length) return this.say(to, agentId, textEn, tag, o.waMessageId ?? null);
+    const conv = await this.loadConv(agentId, to);
+    // Busy: a question is open, the advisor asked for a list in the last 15 minutes, or an
+    // earlier tick's choices (the brief) are still live, so a nudge never renumbers them.
+    const busy = conv.state.startsWith("AWAITING")
+      || (!!o.fromTick && conv.state === "SUGGESTED" && (conv.pending?.fromTick
+          ? this.now() <= Number(conv.pending?.until ?? 0)
+          : this.now() - Number(conv.pending?.at ?? 0) <= this.t.stateTimeoutMs));
+    if (busy) {
+      const plain = textEn.replace(/\n\nReply with a number:\n[\s\S]*$/, "")
+        + `\n\nWhen you're free, just send: ${options.map((x) => x.command).join(" / ")}`;
+      return this.say(to, agentId, plain, tag, o.waMessageId ?? null);
+    }
+    // Remember the numbers only once WhatsApp took the message.
+    if (!(await this.say(to, agentId, textEn, tag, o.waMessageId ?? null))) return false;
+    await this.setState(agentId, to, "SUGGESTED", conv.currentClientId, {
+      options, at: this.now(), ...(o.until ? { until: o.until } : {}), ...(o.fromTick ? { fromTick: true } : {}),
+    });
     return true;
   }
 
@@ -494,8 +543,14 @@ export class Bot {
 
     await this.say(to, agentId, T.received(), "analyze");
 
-    const buf = await this.d.transport.downloadMedia(msg);
-    if (!looksLikePdf(buf)) return this.say(to, agentId, T.notPdf(), "not_pdf");
+    const raw = await this.d.transport.downloadMedia(msg);
+    if (!looksLikePdf(raw)) {
+      // Only the size and the first bytes (a file signature, no content) so a refusal can be traced.
+      log.warn("pdf refused: no %PDF- header", { bytes: raw?.length ?? 0, head: raw ? raw.subarray(0, 8).toString("hex") : "", mime: msg.mimeType || "" });
+      return this.say(to, agentId, T.notPdf(), "not_pdf");
+    }
+    // Bytes before the header are dropped, so the hash and the stored file are the PDF itself.
+    const buf = raw.subarray(pdfHeaderAt(raw));
     if (buf.length > MAX_BYTES) return this.say(to, agentId, T.tooLarge(), "too_large");
 
     const sha = sha256(buf);
@@ -504,6 +559,9 @@ export class Bot {
     if (insp.kind === "unreadable") {
       return this.say(to, agentId, "I couldn't open this PDF. Please send the insurer's original PDF. No policy check was used.", "unreadable");
     }
+    // An LIC Premium Due list or Commission sheet is not a policy: it goes to Policies > LIC.
+    const lic = licSheetKind(insp.text);
+    if (lic && (await this.licSheetIn(agentId, to, buf, msg.fileName || "lic-sheet.pdf", lic))) return;
     if (insp.hindi) return this.say(to, agentId, T.hindiPolicy(), "hindi");
 
     await fs.mkdir(this.d.tmpDir, { recursive: true });
@@ -520,17 +578,27 @@ export class Bot {
 
     const isHealth = insp.guess === "health" || !!insp.topUp;
     const existing = await this.d.engine.jobByHash(agentId, sha);
+    // A readable policy that fits none of the keyword families is filed under Other, with
+    // no question (founder, 2026-11-30). Two cases still ask: a scan, where nothing could be
+    // read (a scanned health policy filed as Other would lose its score), and a document that
+    // does not look like a policy at all (a GST certificate would spend a data entry).
+    const unsure = !insp.guess && !isHealth;
+    const scanned = insp.text.replace(/\s/g, "").length < MIN_TEXT;
+    const policyLike = !scanned && looksLikePolicy(insp.text);
+    const type: PolicyType | null = insp.guess ?? (unsure && policyLike ? "other" : null);
+    const lead = insp.guess ? null : T.filedAsOther();
+    const ask = () => (unsure && !scanned && !policyLike ? T.notAPolicy() : T.pickType());
 
     if (holding) {
       // Another health PDF: maybe the super top-up, maybe another customer. Ask, never guess.
       if (isHealth) return this.addHeld(agentId, to, conv, holding, this.heldItem(file, insp, existing));
-      // A motor or life policy has nothing to pair with: it runs, and the question stays.
-      if (insp.guess) {
+      // A motor, life or Other policy has nothing to pair with: it runs, and the question stays.
+      if (type) {
         if (existing) {
           await fs.rm(file.path, { force: true }).catch(() => {});
           return this.say(to, agentId, T.alreadyChecked(file.name.replace(/\.pdf$/i, ""), portalPolicyUrl(this.d.links, existing)), "duplicate");
         }
-        return this.enqueue(agentId, to, file, insp.guess);
+        return this.enqueue(agentId, to, file, type, null, lead);
       }
       await fs.rm(file.path, { force: true }).catch(() => {});
       return this.say(to, agentId, T.answerFirst(holding[0].label), "answer_first");
@@ -549,14 +617,17 @@ export class Bot {
       return this.addHeld(agentId, to, conv, [], item);
     }
     if (existing) {
-      await this.setState(agentId, to, "AWAITING_DUP_CONFIRM", conv.currentClientId, { file, type: insp.guess, existing });
-      return this.say(to, agentId, T.duplicate(portalPolicyUrl(this.d.links, existing)), "duplicate");
+      await this.setState(agentId, to, "AWAITING_DUP_CONFIRM", conv.currentClientId, { file, type, existing });
+      // Known type here is never health (health is handled above): a re-read uses data entry.
+      // Unknown type (a scan, or not policy-like) may still become a health check, so it keeps
+      // the policy-check wording.
+      return this.say(to, agentId, T.duplicate(portalPolicyUrl(this.d.links, existing), !!type), "duplicate");
     }
-    if (!insp.guess) {
+    if (!type) {
       await this.setState(agentId, to, "AWAITING_TYPE", conv.currentClientId, { file, item: this.heldItem(file, insp, null) });
-      return this.say(to, agentId, T.pickType(), "pick_type");
+      return this.say(to, agentId, ask(), "pick_type");
     }
-    await this.enqueue(agentId, to, file, insp.guess);
+    await this.enqueue(agentId, to, file, type, null, lead);
   }
 
   /* ══ Base policy + super top-up (one check for both) ══════════════════ */
@@ -770,7 +841,9 @@ export class Bot {
         const c = await e.getClient(agentId, clientId).catch(() => null);
         const { reason, fix } = failureReasonFix(c?.errorMessage || (st.status === "error" ? st.error : ""));
         await e.updateJob(agentId, jobRowId, { status: "needs_attention", failureReason: c?.errorMessage || "error" });
-        return this.say(to, agentId, T.couldNotRead(reason, fix), "failed");
+        // RETRY and "this is a motor policy" act on the policy we are on: this one.
+        this.setLast(agentId, { kind: "policy", clientId });
+        return this.say(to, agentId, T.couldNotRead(reason, fix) + T.retryHint(c?.errorMessage || ""), "failed");
       }
       if (!saidStill && elapsed >= this.t.stillWorkingMs) {
         saidStill = true;
@@ -887,10 +960,14 @@ export class Bot {
     let text = typed;
     if (conv.state === "SUGGESTED") {
       const options = (conv.pending?.options as Suggestion[] | undefined) ?? [];
-      const fresh = this.now() - Number(conv.pending?.at ?? 0) <= this.t.stateTimeoutMs;
+      // Choices on an unprompted message (brief, nudge) carry their own end time.
+      const until = Number(conv.pending?.until ?? 0);
+      const fresh = until ? this.now() <= until : this.now() - Number(conv.pending?.at ?? 0) <= this.t.stateTimeoutMs;
       const n = fresh ? pickNumber(typed, options.length) : null;
       await this.rest(agentId, to, conv.currentClientId);
-      conv = { ...conv, state: conv.currentClientId ? "REPORT_READY" : "IDLE", pending: { to } };
+      // A tick's write moved updatedAt, which must not make an old report "fresh" again.
+      const updatedAt = conv.pending?.fromTick ? null : conv.updatedAt;
+      conv = { ...conv, state: conv.currentClientId ? "REPORT_READY" : "IDLE", pending: { to }, updatedAt };
       if (n) text = options[n - 1].command;
     }
     // The model (paid plan) reads the advisor's own words (or the picked command); it is told
@@ -918,6 +995,10 @@ export class Bot {
     // While the bot waits for a new value, the reply IS the value ("Website" as a lead's source),
     // never a command; only CANCEL gets out.
     if (conv.state === "AWAITING_EDIT_VALUE" && intent !== "cancel") intent = null;
+    // While a PDF is held on a question ("What kind of policy is this?", the top-up question,
+    // "whose policy?"), "this is a motor policy" and RETRY are answers to it, never a change to
+    // another policy (2026-11-30).
+    if (intent === "extra" && HOLDING_STATES.has(conv.state) && /^(retype|retry)$/.test(parseExtra(text)?.kind ?? "")) intent = null;
 
     if (intent === "cancel") {
       await this.dropHeldFile(conv);
@@ -1036,7 +1117,7 @@ export class Bot {
       case "more":
         return this.say(to, agentId, T.more(), "more");
       case "renewals":
-        return this.say(to, agentId, renewalsReply(await this.d.engine.renewals(agentId), this.d.links), "renewals");
+        return this.showRenewals(agentId, to);
       case "remind":
         return this.remind(agentId, to, namedPerson(text), langIn(text) ?? "english");
       case "share":
@@ -1126,6 +1207,9 @@ export class Bot {
       /* Stage 4: My Page, profile, team, help pages */
       case "account":
         return this.accountStart(agentId, conv, to, text);
+      /* 2026-11-30 gap list (extras.ts) */
+      case "extra":
+        return this.extra(agentId, conv, to, text);
       case "lookup": {
         const q = text.replace(/^(find|search|lookup|look up|who is|details (of|for))\s+/i, "").trim();
         const r = await this.d.engine.lookup(agentId, q);
@@ -1136,7 +1220,7 @@ export class Bot {
         }
         const person = r.policies[0]?.policyholderName || r.leads[0]?.name;
         if (person) this.lastPerson.set(agentId, person);
-        return this.say(to, agentId, lookupReply(this.d.links, q, r.policies, r.leads), "lookup");
+        return this.showLookup(agentId, to, q, r, await this.withLeadPolicies(agentId, lookupReply(this.d.links, q, r.policies, r.leads), r.leads));
       }
       case "surrender":
         return this.surrender(agentId, conv, to, text);
@@ -1144,6 +1228,12 @@ export class Bot {
         return this.draft(agentId, conv, to, text);
       case "clients": {
         const type = typeIn(text);
+        // "my Star policies", "show Care policies": an insurer, not a type (2026-11-30).
+        const ins = !type ? insurerWord(text) : null;
+        if (ins) {
+          const r = await this.d.engine.lookupInsurer(agentId, ins);
+          return this.say(to, agentId, lookupReply(this.d.links, ins, r.policies, []), "lookup");
+        }
         return this.say(to, agentId, clientsReply(this.d.links, type, await this.d.engine.policies(agentId, type)), "clients");
       }
     }
@@ -1245,17 +1335,31 @@ export class Bot {
       "sach_limit");
   }
 
-  private async buildBrief(agentId: string, name: string | null): Promise<string | null> {
+  private async buildBrief(agentId: string, name: string | null): Promise<{ brief: Brief | null; extras: BriefExtras | null }> {
     const e = this.d.engine;
-    const [followups, renewals, views, claims] = await Promise.all([e.followups(agentId), e.renewals(agentId), e.views(agentId), e.claims(agentId, null)]);
-    return morningBrief({ name, followups, renewals, views, claims, sinceMs: sincePreviousWorkday(this.now()) });
+    const [followups, renewals, views, claims, extras] = await Promise.all([
+      e.followups(agentId), e.renewals(agentId), e.views(agentId), e.claims(agentId, null),
+      // The extra lines are optional: without them the brief is built as before.
+      e.briefExtras(agentId).catch((err) => {
+        log.error("brief extras failed", { error: err?.message });
+        return null;
+      }),
+    ]);
+    const now = this.now();
+    const brief = composeBrief({
+      name, followups, renewals, views, claims, sinceMs: sincePreviousWorkday(now), extras,
+      monday: istClock(now).weekday === 1, gap: daysSinceBrief(now, extras?.lastBriefAt ?? null),
+    });
+    return { brief, extras };
   }
 
   private async today(agentId: string, to: string) {
     const s = await this.d.engine.sach(agentId);
     if (!s.paid) return this.say(to, agentId, MORNING.paidOnly(this.d.teamLink), "sach_paid_only");
     const profile = await this.d.engine.profile(agentId);
-    return this.say(to, agentId, (await this.buildBrief(agentId, profile.name)) ?? MORNING.empty(), "today");
+    const { brief } = await this.buildBrief(agentId, profile.name);
+    if (!brief) return this.say(to, agentId, MORNING.empty(), "today");
+    return this.offer(agentId, to, brief.text, brief.options, "today");
   }
 
   /**
@@ -1274,14 +1378,22 @@ export class Bot {
     try {
       const list = await this.d.engine.morningRecipients();
       for (const r of list) {
-        const brief = await this.buildBrief(r.agentId, r.name).catch((e) => {
+        const built = await this.buildBrief(r.agentId, r.name).catch((e) => {
           log.error("morning brief failed", { error: e?.message });
           return null;
         });
+        const brief = built?.brief;
         if (!brief) continue;
+        // A brief with nothing due today (only things coming up) goes only to advisors who
+        // still use the bot (wrote in the last 14 days): a daily note nobody answers is how
+        // a personal number gets reported.
+        if (!brief.dueToday && !this.recentlyActive(built?.extras?.lastInboundAt ?? null)) continue;
         await this.langOf(r.agentId);
         if (sent > 0) await this.sleep(20_000 + Math.floor(Math.random() * 20_000));
-        if (!(await this.say(`${r.waNumber}@s.whatsapp.net`, r.agentId, brief, "morning_brief"))) {
+        const to = `${r.waNumber}@s.whatsapp.net`;
+        const ok = await this.withLock(r.agentId, () =>
+          this.offer(r.agentId, to, brief.text, brief.options, "morning_brief", { fromTick: true, until: endOfIstDay(this.now()) }));
+        if (!ok) {
           // WhatsApp is not taking messages. Stop, and try the rest on a later tick
           // while the morning window is open: an unsent brief is not logged, so the
           // backend still lists that advisor.
@@ -1299,6 +1411,57 @@ export class Bot {
     return sent;
   }
 
+  /** Wrote to the bot in the last 14 days. */
+  private recentlyActive(lastInboundAt: string | null): boolean {
+    const t = lastInboundAt ? Date.parse(lastInboundAt) : NaN;
+    return !isNaN(t) && this.now() - t <= 14 * 86_400_000;
+  }
+
+  private nudgeRunning = false;
+  /** A second guard in case logging a nudge failed (say() does not throw on a failed log),
+   *  for as long as this process runs: when each report and each advisor was last nudged. */
+  private readonly nudgedClient = new Map<string, number>();
+  private readonly nudgedAgent = new Map<string, number>();
+
+  /**
+   * Called every 10 minutes by index.ts. Monday to Saturday, 9:30 AM to 8 PM IST: "Ramesh
+   * Shah's report was just opened", one per advisor, 20-40 seconds apart. The backend decides
+   * who is due (paid, linked, not MORNING OFF, wrote in the last 14 days, not nudged in the
+   * last 2 hours, that client not nudged in 7 days, the view came after today's brief). Each
+   * nudge is logged with wa_message_id nudge:<client>:<date>, which is what that check reads.
+   */
+  async nudgeTick(): Promise<number> {
+    if (!inNudgeWindow(this.now()) || this.nudgeRunning || this.morningRunning) return 0;
+    this.nudgeRunning = true;
+    let sent = 0;
+    try {
+      const list = await this.d.engine.nudgeViews();
+      for (const n of list) {
+        if (this.morningRunning) break; // the brief has the socket; try again next tick
+        const now = this.now();
+        if (now - (this.nudgedClient.get(n.clientId) ?? -Infinity) < 7 * 86_400_000) continue;
+        if (now - (this.nudgedAgent.get(n.agentId) ?? -Infinity) < 2 * 3600_000) continue;
+        const { text, option } = viewNudge(n.name, n.insurer);
+        await this.langOf(n.agentId);
+        if (sent > 0) await this.sleep(20_000 + Math.floor(Math.random() * 20_000));
+        const to = `${n.waNumber}@s.whatsapp.net`;
+        const id = `nudge:${n.clientId}:${istClock(this.now()).iso}`;
+        const body = option ? `${text}\n\nReply with a number:\n1) ${option.label}` : text;
+        const ok = await this.withLock(n.agentId, () =>
+          this.offer(n.agentId, to, body, option ? [option] : [], "nudge_view", { fromTick: true, until: endOfIstDay(this.now()), waMessageId: id }));
+        if (!ok) break; // not logged, so the backend lists it again next tick
+        this.nudgedClient.set(n.clientId, this.now());
+        this.nudgedAgent.set(n.agentId, this.now());
+        sent++;
+      }
+    } catch (e: any) {
+      log.error("nudge run failed", { error: e?.message });
+    } finally {
+      this.nudgeRunning = false;
+    }
+    return sent;
+  }
+
   /** Returns true when the reply was consumed by the pending question. */
   private async onAwaiting(agentId: string, conv: Conv, to: string, text: string): Promise<boolean> {
     if (conv.state.startsWith("AWAITING_EDIT") || conv.state === "AWAITING_FILE_PICK") return this.onEditAwaiting(agentId, conv, to, text);
@@ -1307,7 +1470,10 @@ export class Bot {
       case "AWAITING_TOPUP":
         return this.onTopUpReply(agentId, conv, to, text);
       case "AWAITING_TYPE": {
-        const n = pickNumber(text, POLICY_TYPES.length);
+        // A number, or the type in words ("motor", "this is a term policy").
+        const said = parseExtra(text);
+        const word = said?.kind === "retype" ? said.to : typeWord(text);
+        const n = pickNumber(text, POLICY_TYPES.length) ?? (word ? POLICY_TYPES.indexOf(word) + 1 : null);
         if (!n) { await this.say(to, agentId, T.pickType(), "pick_type"); return true; }
         // Health goes through the super top-up question like any other health PDF.
         if (POLICY_TYPES[n - 1] === "health" && p.item) {
@@ -1345,7 +1511,7 @@ export class Bot {
           await this.say(to, agentId, T.dupNo(), "dup_no");
           return true;
         }
-        await this.say(to, agentId, "Reply YES to run a fresh check (it uses 1 policy check), or NO to keep the existing report.", "dup_ask");
+        await this.say(to, agentId, T.dupAsk(!!p.type && p.type !== "health"), "dup_ask");
         return true;
       }
       case "AWAITING_CUSTOMER": {
@@ -1748,7 +1914,15 @@ export class Bot {
     this.setLast(agentId, { kind: "calc", url, name: cs.customer?.name ?? null, phone: cs.customer?.phone ?? null, total: result.totalProtection, structure: structureLine(result) } as any);
     if (cs.customer) this.lastPerson.set(agentId, cs.customer.name);
     await this.rest(agentId, to, conv.currentClientId);
-    return this.say(to, agentId, calcResultReply(this.d.links, cs, result, uuid), "calc_done");
+    await this.say(to, agentId, calcResultReply(this.d.links, cs, result, uuid), "calc_done");
+    // The report's plan picks, from the same function as the portal (planMatchFor), on the
+    // cover the report ranks by (AgentCalculator: coverageBreakdown.finalOptimal, in lakhs).
+    const optimal = (result as any)?.coverageBreakdown?.finalOptimal;
+    if (Number.isFinite(optimal) && optimal > 0) {
+      const picks = await this.d.engine.planMatch(agentId, cs.inputs, Math.round(optimal / 1e5)).catch(() => null);
+      const text = picks ? planPickLines(picks) : "";
+      if (text) await this.say(to, agentId, text, "calc_plans");
+    }
   }
 
   /* ══ Compare (phase 1b, catalogue only: no model cost) ════════════════ */
@@ -1987,7 +2161,7 @@ export class Bot {
       case "unknown": return clarify ? this.say(to, agentId, clarify, "unknown") : this.menu(agentId, to, "Sorry, I didn't get that. Try saying it another way, or pick a number below.", "unknown");
       case "ask_report": return this.ask(agentId, conv, to, text, a.name);
       case "share": return this.shareStart(agentId, conv, to, text, { name: a.name, phone: a.phone, lang });
-      case "renewals": return this.say(to, agentId, renewalsReply(await e.renewals(agentId), this.d.links), "renewals");
+      case "renewals": return this.showRenewals(agentId, to);
       case "followups": return this.showFollowups(agentId, to);
       case "list_leads": return this.say(to, agentId, leadsListReply(this.d.links, await e.leadsList(agentId)), "list_leads");
       case "checks": {
@@ -2012,7 +2186,7 @@ export class Bot {
         }
         const person = r.policies[0]?.policyholderName || r.leads[0]?.name;
         if (person) this.lastPerson.set(agentId, person);
-        return this.say(to, agentId, lookupReply(this.d.links, q, r.policies, r.leads), "lookup");
+        return this.showLookup(agentId, to, q, r, lookupReply(this.d.links, q, r.policies, r.leads));
       }
       case "list_clients": {
         const type = typeIn(a.policy_type || text);
@@ -2101,6 +2275,11 @@ export class Bot {
       if (op.key === "published") return op.to ? `Make your page live. Anyone with the link can see it` : `Take your page offline. Visitors see that it is not active`;
       return `${op.what === "page" ? "Your page" : "Your profile"}: ${ACCT_LABEL[op.key]} ${showAcct(op.key, op.from)} → ${showAcct(op.key, op.to)}`;
     }
+    if (op.kind === "retype") {
+      return op.retry
+        ? `Try ${op.policy} again. ${op.cost}`
+        : `Read ${op.policy} again as ${typeName(op.to)}. ${op.cost}${op.note ? `. ${op.note}` : ""}`;
+    }
     if (op.kind === "teamMove") return `Move ${op.count} policy ${op.count === 1 ? "check" : "checks"} from you to ${b(op.name)}. You will have ${op.left} left`;
     if (op.kind === "claimDocs") return `Add ${op.labels.length === 1 ? op.labels[0] : `${op.labels.length} files (${op.labels.join(", ")})`} to ${op.name}.${op.purgeOn ? ` Kept until ${prettyDate(op.purgeOn)}, then deleted.` : " Kept 30 days from today, then deleted."}`;
     if (op.kind === "claimDocSession") return `Files you send in the next 15 minutes go into ${op.name}. Name each one in its caption, like "final bill". Any other message ends it.${op.purgeOn ? ` Kept until ${prettyDate(op.purgeOn)}, then deleted.` : " Kept 30 days from the first file, then deleted."}`;
@@ -2176,6 +2355,8 @@ export class Bot {
             : c.kind === "lifeRecord" ? `Undone: the record on ${c.name} is removed. The policy's history keeps it, marked removed.`
             : c.kind === "convert" ? `Undone: ${b(c.name)} is a lead again.${this.takeUndoNote(agentId)}`
             : `Undone: ${b(c.name)} is back as it was.`);
+        } else if (op.kind === "retype") {
+          out.push(await this.runRetype(agentId, to, op));
         } else {
           const r = await this.applyEdit(agentId, op);
           out.push(r.text);
@@ -2195,11 +2376,172 @@ export class Bot {
       );
     }
     // A change with no undo (a logged query, an extension) is now the latest: UNDO must not reach past it.
-    if (ops.some((o) => ["claimQuery", "claimExtend", "claimDocSession", "claimDocSend"].includes(o.kind))) this.lastChange.delete(agentId);
+    if (ops.some((o) => ["claimQuery", "claimExtend", "claimDocSession", "claimDocSend", "retype"].includes(o.kind))) this.lastChange.delete(agentId);
     if (changes.length === 1) this.lastChange.set(agentId, changes[0]);
     else if (changes.length > 1) this.lastChange.set(agentId, { kind: "bulk", items: changes, name: `${changes.length} leads`, at: this.now() });
     await this.saveConv(agentId, { state: conv.currentClientId ? "REPORT_READY" : "IDLE", currentClientId: conv.currentClientId, pending: { to }, updatedAt: null });
-    return this.say(to, agentId, out.join("\n\n") + (ops.some((o) => !["undo", "claimQuery", "claimExtend", "claimDocSession", "claimDocSend"].includes(o.kind)) ? "\n\nMade a mistake? Just reply UNDO within 15 minutes." : ""), "confirm_saved");
+    return this.say(to, agentId, out.join("\n\n") + (ops.some((o) => !["undo", "claimQuery", "claimExtend", "claimDocSession", "claimDocSend", "retype"].includes(o.kind)) ? "\n\nMade a mistake? Just reply UNDO within 15 minutes." : ""), "confirm_saved");
+  }
+
+  /* ══ 2026-11-30 gap list (extras.ts, extrasReplies.ts; plan docs/plans/2026-11-30-wa-bot-gaps.md) ══ */
+
+  /** One lead found: add the policies they hold today (lead_policies) under its line. */
+  private async withLeadPolicies(agentId: string, reply: string, leads: LeadRow[]): Promise<string> {
+    if (leads.length !== 1) return reply;
+    const rows = await this.d.engine.leadPolicies(agentId, leads[0].id).catch(() => []);
+    const extra = leadPolicyLines(rows);
+    if (!extra.length) return reply;
+    const lines = reply.split("\n");
+    const at = lines.findIndex((l) => l.startsWith("• Lead:"));
+    if (at < 0) return reply;
+    let end = at + 1;
+    while (end < lines.length && lines[end].startsWith("   ")) end++;
+    lines.splice(end, 0, ...extra);
+    return lines.join("\n");
+  }
+
+  private async extra(agentId: string, conv: Conv, to: string, text: string) {
+    const x = parseExtra(text);
+    const e = this.d.engine;
+    if (!x) return this.menu(agentId, to, null, "help");
+    switch (x.kind) {
+      case "lic_plan":
+        return this.say(to, agentId, licPlanReply(x.no), "lic_plan");
+      case "riders": {
+        const partners = await e.profile(agentId).then((p: any) => (p?.partneredCompanies ?? []) as string[]).catch(() => [] as string[]);
+        return this.say(to, agentId, ridersReply(x, resolvePartnerCompanies(partners)), "riders");
+      }
+      case "lic_due":
+        return this.say(to, agentId, licDueReply(this.d.links, await e.licOverview(agentId)), "lic_due");
+      case "lic_policy":
+        return this.say(to, agentId, licPolicyReply(this.d.links, x.policyNo, await e.licPolicy(agentId, x.policyNo)), "lic_policy");
+      case "birthdays":
+        return this.say(to, agentId, birthdaysReply(await e.birthdays(agentId, /\bmonth\b|30/i.test(text) ? 30 : 7)), "birthdays");
+      case "family": {
+        const found = (await e.searchCustomers(agentId, x.name)).filter((c: any) => nameMatches(x.name, c.name));
+        if (!found.length) return this.say(to, agentId, `I couldn't find a customer called "${x.name}". Try: find ${x.name}`, "family");
+        if (found.length > 1) return this.say(to, agentId, `I found ${found.length} customers called "${x.name}": ${found.slice(0, 5).map((c: any) => c.name).join(", ")}. Please use the full name, for example: ${found[0].name}'s family`, "family");
+        const f = await e.family(agentId, found[0].id);
+        if (!f) return this.say(to, agentId, `I couldn't find a customer called "${x.name}".`, "family");
+        this.lastPerson.set(agentId, found[0].name);
+        return this.say(to, agentId, familyReply(this.d.links, found[0].name, f), "family");
+      }
+      case "retype":
+      case "retry":
+        return this.retypeStart(agentId, conv, to, x);
+    }
+  }
+
+  /** Change the type of the policy we are on, or retry it after a failed check. Asks YES first,
+   *  and never offers what the backend guard refuses (whatsapp/routes.ts rerunAllowed). */
+  private async retypeStart(agentId: string, conv: Conv, to: string, x: { kind: "retype"; to: PolicyType } | { kind: "retry" }) {
+    const clientId = this.currentPolicy(agentId, conv);
+    const portal = (id: string) => portalPolicyUrl(this.d.links, id);
+    if (!clientId) {
+      return this.say(to, agentId, x.kind === "retry"
+        ? "Which policy should I try again? Find it first, for example: find Ramesh. Then reply RETRY."
+        : "Which policy? Find it first, for example: find Ramesh. Then tell me its type, for example: this is a motor policy.", "retype");
+    }
+    const c = await this.d.engine.getClient(agentId, clientId);
+    if (!c) return this.say(to, agentId, T.noReport(), "retype");
+    if (c.status === "processing" || c.status === "pending") return this.say(to, agentId, T.stillChecking(), "retype");
+    const stored = (c.insuranceType || "health") as PolicyType;
+    const label = `${c.policyholderName ? `${c.policyholderName}'s ` : ""}${typeName(stored)} policy`;
+    const hasReport = !!(c as any).report;
+    const failed = c.status === "error";
+
+    let target: PolicyType;
+    if (x.kind === "retry") {
+      if (!failed) {
+        return this.say(to, agentId, stored === "health"
+          ? `${label} is already checked. I can't check a finished policy again from WhatsApp, because that would replace its report. You can do it in the portal: ${portal(clientId)}`
+          : `${label} is already saved. To read it again, open it in the portal: ${portal(clientId)}`, "retype");
+      }
+      target = stored;
+    } else {
+      target = x.to;
+      if (target === stored) return this.say(to, agentId, `${label} is already saved as ${typeName(stored)}.`, "retype");
+    }
+    if (hasReport) return this.say(to, agentId, `${label} has a report on it, so I won't change it from WhatsApp. Please use "Change policy type" in the portal: ${portal(clientId)}`, "retype");
+
+    const lifeLane = (t: string) => t === "life" || t === "term";
+    let mode: "rerun" | "patch" = "rerun";
+    let cost: string;
+    let note: string | null = null;
+    if (!failed && lifeLane(stored) && lifeLane(target)) {
+      mode = "patch";
+      cost = "It doesn't read the PDF again and uses nothing";
+    } else if (!failed && stored === "health") {
+      return this.say(to, agentId, `${label} has its check on it, so I won't change it from WhatsApp. Please use "Change policy type" in the portal: ${portal(clientId)}`, "retype");
+    } else if (target === "health" && stored !== "health") {
+      return this.say(to, agentId, `Reading ${label} as health would clear the details saved on it (payments, loans, quotes). Please do it in the portal, where you can check first: ${portal(clientId)}`, "retype");
+    } else if (target === "health") {
+      cost = "It uses 1 policy check, only if the check works";
+    } else {
+      cost = "It uses 1 data entry, only if the reading works";
+      if (!failed) note = "Details you corrected by hand will be read again from the PDF";
+    }
+    return this.confirm(agentId, conv, to, [{ kind: "retype", clientId, policy: label, from: stored, to: target, mode, cost, note, retry: x.kind === "retry" }]);
+  }
+
+  /** After YES: start the re-read (or the free life <-> term switch) and report back. */
+  private async runRetype(agentId: string, to: string, op: Extract<Op, { kind: "retype" }>): Promise<string> {
+    const e = this.d.engine;
+    if (op.mode === "patch") {
+      const r = await e.lifeTermType(agentId, op.clientId, op.to as "life" | "term");
+      if (!r.ok) return r.message ? `I couldn't change it: ${r.message}` : "I couldn't change it from here. Please use Change policy type in the portal.";
+      return `Done: ${op.policy.replace(/ policy$/, "")} is now saved as ${typeName(op.to)}. ${portalPolicyUrl(this.d.links, op.clientId)}`;
+    }
+    const r = await e.rerun(agentId, op.clientId, op.to);
+    if (!r.ok) {
+      if (r.error === "NO_CREDITS") return T.outOfChecks(this.d.teamLink);
+      if (r.error === "NO_OCR_CREDITS") return T.outOfDataEntry(this.d.teamLink);
+      if (r.error === "NO_PDF") return "The original PDF isn't stored for this policy, so I can't read it again. Please send the PDF again.";
+      if (r.error === "BUSY") return T.stillChecking();
+      return `I can't do that from WhatsApp for this policy. Please use Change policy type in the portal: ${portalPolicyUrl(this.d.links, op.clientId)}`;
+    }
+    void this.followClient(agentId, to, op.clientId, this.now(), op.to, op.from).catch((err) => log.error("retype follow failed", { error: err?.message }));
+    return op.retry ? "Trying it again now. I'll message you when it's done." : `Reading it again as ${typeName(op.to)} now. I'll message you when it's done.`;
+  }
+
+  /** Poll a re-read to the end (the rerun route has no job id), then report like a new check. */
+  private async followClient(agentId: string, to: string, clientId: string, startedAt: number, want: string, was: string) {
+    const e = this.d.engine;
+    for (;;) {
+      await this.sleep(this.t.pollMs);
+      const c = await e.getClient(agentId, clientId).catch(() => null);
+      // A failed read of a saved policy as another type puts it back exactly as it was (the
+      // rerun route), so "done" with the old type means it did not work: never call that saved.
+      if (c?.status === "done" && (c.insuranceType || "health") !== want) {
+        return this.say(to, agentId, `I couldn't read it as ${typeName(want)}, so it's still saved as ${typeName(c.insuranceType || was)}, exactly as before. Nothing was used. ${portalPolicyUrl(this.d.links, clientId)}`, "retype_failed");
+      }
+      if (c?.status === "done") return this.withLock(agentId, () => this.reportDone(agentId, to, c, clientId, { name: null, phone: null }));
+      if (c?.status === "error") {
+        const { reason, fix } = failureReasonFix(c.errorMessage || "");
+        this.setLast(agentId, { kind: "policy", clientId });
+        return this.say(to, agentId, T.couldNotRead(reason, fix) + T.retryHint(c.errorMessage || ""), "failed");
+      }
+      if (this.now() - startedAt >= this.t.giveUpMs) return this.say(to, agentId, T.gaveUp(portalPolicyUrl(this.d.links, clientId)), "gave_up");
+    }
+  }
+
+  /** An LIC Premium Due list or Commission sheet sent as a PDF: saved through the portal's own
+   *  upload route. False when the portal says it is not an LIC sheet after all (the PDF then goes
+   *  on as a policy). */
+  private async licSheetIn(agentId: string, to: string, buf: Buffer, fileName: string, kind: "due" | "commission"): Promise<boolean> {
+    const r = await this.d.engine.licUpload(agentId, buf, fileName, kind);
+    if (r.ok) {
+      await this.say(to, agentId, licSavedReply(this.d.links, r.body), "lic_saved");
+      return true;
+    }
+    if (r.error === "NOT_LIC_SHEET" || r.error === "WRONG_KIND") return false;
+    let text = licRefusedReply(r.error, r.message);
+    if (r.error === "ALREADY_UPLOADED") {
+      const ov = await this.d.engine.licOverview(agentId).catch(() => null);
+      if (ov?.totals) text += "\n\n" + licDueReply(this.d.links, ov);
+    }
+    await this.say(to, agentId, text, "lic_refused");
+    return true;
   }
 
   /** The follow-up list, remembered so "sabke reminders 1st November" means these leads. */
@@ -2208,7 +2550,30 @@ export class Bot {
   private async showFollowups(agentId: string, to: string) {
     const rows = await this.d.engine.followups(agentId);
     this.lastFollowups.set(agentId, rows);
-    return this.say(to, agentId, followupsReply(this.d.links, rows), "followups");
+    const opts = firstNames(rows.map((r) => r.name), 2).map((n) => ({ label: `Follow-up message for ${n}`, command: `follow up message for ${n}` }));
+    return this.offer(agentId, to, withNumbers(followupsReply(this.d.links, rows), opts), opts, "followups");
+  }
+
+  /** RENEWALS, with a ready reminder for the first two as numbered choices (every row here
+   *  is one REMIND can find: it reads the same list). */
+  private async showRenewals(agentId: string, to: string) {
+    const data = await this.d.engine.renewals(agentId);
+    const rows = [...data.leads, ...data.customers].sort((a, c) => Number(a.days_left) - Number(c.days_left));
+    const opts = firstNames(rows.map((r) => r.name), 2).map((n) => ({ label: `Reminder message for ${n}`, command: `remind ${n}` }));
+    const reply = renewalsReply(data, this.d.links);
+    const body = opts.length ? reply.replace(/\n\nReply REMIND and a name for a ready-to-send reminder, for example: REMIND \S+$/, "") : reply;
+    return this.offer(agentId, to, withNumbers(body, opts), opts, "renewals");
+  }
+
+  /** A lookup that found one person: share the report (one policy) and a follow-up message. */
+  private async showLookup(agentId: string, to: string, q: string, r: { policies: ClientSummary[]; leads: LeadRow[] }, reply: string) {
+    const names = [...new Set([...r.policies.map((p) => titleName(p.policyholderName)), ...r.leads.map((l) => titleName(l.name))].filter(Boolean) as string[])];
+    const opts: Suggestion[] = [];
+    if (names.length === 1) {
+      if (r.policies.length === 1) opts.push({ label: "Send the report to the customer", command: "share" });
+      opts.push({ label: `Follow-up message for ${names[0]}`, command: `follow up message for ${names[0]}` });
+    }
+    return this.offer(agentId, to, withNumbers(reply, opts), opts, "lookup");
   }
 
   /** One new follow-up date for every lead on the follow-up list, after one YES. */

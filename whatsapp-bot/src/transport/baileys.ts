@@ -21,6 +21,7 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   initAuthCreds,
   makeCacheableSignalKeyStore,
   proto,
@@ -124,7 +125,11 @@ export class BaileysTransport implements Transport {
     }, (msg) => log.error(`ALERT ${msg}`));
     // The version lookup is a download from GitHub. Without a time limit a hung request
     // stalled the reconnect forever; on timeout Baileys' built-in version is used.
-    const latest = await withTimeout(fetchLatestBaileysVersion(), 10_000, { version: undefined } as any);
+    // WhatsApp Web's own current version first: Baileys' list lags behind, and on 2026-12-01 its
+    // older number made WhatsApp refuse every new link with 405, so no pairing code came.
+    // A linked session still connected on the old number. Baileys' list is the fallback.
+    const web = await withTimeout(fetchLatestWaWebVersion({}), 10_000, { version: undefined } as any);
+    const latest = web?.version ? web : await withTimeout(fetchLatestBaileysVersion(), 10_000, { version: undefined } as any);
     if (myGen !== this.gen) return; // a newer start() took over while we waited
     this.registered = !!state.creds.registered;
 

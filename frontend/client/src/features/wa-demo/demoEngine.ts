@@ -234,6 +234,10 @@ export class DemoEngine implements Engine {
   }
   async morningRecipients() { return []; }
   async morningOn() { return true; }
+  // The demo has no backend: no extra brief lines (the bot then builds the brief from the
+  // demo's own renewals, as before) and no nudges.
+  async briefExtras(): Promise<never> { throw new Error("not in the demo"); }
+  async nudgeViews() { return []; }
   async saveCalculator() { return uid("demo-calc"); }
 
   /* ── Leads ── */

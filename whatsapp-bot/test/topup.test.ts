@@ -94,10 +94,25 @@ test("base and top-up sent at the same moment: one question, one combined check"
   assert.ok(engine.analyzeCalls[0].companion);
 });
 
-test("an unrecognised PDF while waiting is turned away; the held policy is kept", async () => {
+test("an unrecognised readable PDF while waiting is filed under Other; the held policy is kept", async () => {
   const { bot, transport, engine } = makeBot();
   await bot.handle(pdf(transport, "HEALTH base NAME=Ramesh_Kumar"));
-  await bot.handle(pdf(transport, "UNKNOWN"));
+  await bot.handle(pdf(transport, "UNKNOWN Policy No 12 insured premium period of insurance sum insured insurance company exclusions"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 1);
+  assert.equal(engine.analyzeCalls[0].type, "other");
+  assert.equal(engine.conv.state, "AWAITING_TOPUP");
+  assert.equal(engine.conv.pending.held.length, 1);
+  await bot.handle(text("no"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 2);
+  assert.equal(engine.analyzeCalls[1].type, "health");
+});
+
+test("an unrecognised SCAN while waiting is turned away; the held policy is kept", async () => {
+  const { bot, transport, engine } = makeBot();
+  await bot.handle(pdf(transport, "HEALTH base NAME=Ramesh_Kumar"));
+  await bot.handle(pdf(transport, "UNKNOWN SCAN"));
   assert.match(transport.last(), /Please answer about Ramesh Kumar first, then send this one again\. No policy check was used\./);
   assert.equal(engine.conv.state, "AWAITING_TOPUP");
   assert.equal(engine.conv.pending.held.length, 1);

@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { guessType, devanagariShare, looksLikePdf, inspectPdf } from "../src/core/pdfInspect.js";
+import { guessType, commercialTitle, devanagariShare, looksLikePdf, looksLikePolicy, inspectPdf, pdfHeaderAt } from "../src/core/pdfInspect.js";
 import { parseCaption, ruleIntent, namedPerson, linkCode } from "../src/core/intents.js";
 import { redact } from "../src/log.js";
 import { captionIsFileName } from "../src/core/bot.js";
-import { waMeLink, inr } from "../src/core/templates.js";
+import { waMeLink, inr, T } from "../src/core/templates.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -23,6 +23,8 @@ test("the bot's copy of the backend's edit rules is identical (no runtime import
   const a = fs.readFileSync(path.resolve(here, "../src/shared/editRules.ts"), "utf8");
   const b = fs.readFileSync(path.resolve(here, "../../backend/server/whatsapp/editRules.ts"), "utf8");
   assert.equal(a, b, "editRules.ts drifted: run npm run sync");
+  const lic = fs.readFileSync(path.resolve(here, "../src/shared/licPlans.ts"), "utf8");
+  assert.equal(lic, fs.readFileSync(path.resolve(here, "../../shared/licPlans.ts"), "utf8"), "licPlans.ts drifted: run npm run sync");
   const bot = fs.readFileSync(path.resolve(here, "../src/core/bot.ts"), "utf8");
   assert.ok(!bot.includes("backend/server/whatsapp/edits"), "the bot must not import backend edits.ts");
 });
@@ -35,6 +37,41 @@ test("type guess: clear health and motor texts, ambiguous text asks", () => {
   assert.equal(guessType("Premium receipt. Thank you for your payment.").guess, null);
 });
 
+test("type guess: a travel policy that ties with health on medical words is travel; a health plan is not", () => {
+  const travel = "Travel insurance policy. Trip cancellation, flight delay, baggage loss, passport loss, overseas medical " +
+    "expenses, destination country. Hospitalisation, cashless at network hospital, ICU, pre-existing, day care, room rent.";
+  const r = guessType(travel);
+  assert.ok(r.scores.travel >= 6 && r.scores.health >= r.scores.travel - 1, JSON.stringify(r.scores));
+  assert.equal(r.guess, "travel");
+  // A health plan with a few travel words (global cover) stays health.
+  const health = "Health insurance policy. Hospitalisation, room rent, pre-existing, cashless, day care, co-pay, restoration, " +
+    "no claim bonus, ayush, domiciliary, sub-limit, ICU, network hospital. Overseas emergency cover, international travel.";
+  assert.equal(guessType(health).guess, "health");
+});
+
+test("type guess: a WC, EC or group personal accident title files under Other; a motor citing the WC Act stays motor", () => {
+  const borrowed = " Paid driver, vehicle, registration no, chassis no, engine no, third party liability, own damage." +
+    " Hospitalisation, room rent, cashless at network hospital, ICU, day care, co-payment, pre-existing.";
+  for (const title of ["Workmen's Compensation Policy Schedule", "WORKMENS COMPENSATION INSURANCE", "Employees’ Compensation and Public Liability Endorsement", "Group Personal Accident Policy - Employee Benefits"]) {
+    assert.equal(guessType(title + borrowed).guess, null, title);
+    assert.equal(commercialTitle(title + borrowed), true, title);
+  }
+  const motor = "Private car package policy. IDV 6,40,000. Registration No MH12AB1234, chassis no, engine no, own damage premium, " +
+    "third party liability, NCB 20%. Legal liability to paid driver under the Workmen's Compensation Act, 1923.";
+  assert.equal(guessType(motor).guess, "motor");
+  // Only the title counts: a health wording that mentions group personal accident far down stays health.
+  const health = "Health insurance policy. Hospitalisation, room rent, pre-existing, cashless, day care, co-pay, ICU, network hospital. " + "x ".repeat(2500) + "Group personal accident cover is not part of this policy.";
+  assert.equal(guessType(health).guess, "health");
+});
+
+test("looks like a policy: a schedule does, a GST certificate and an LIC premium-due list do not", () => {
+  const schedule = "Cattle and livestock insurance product policy schedule. Policy No OG-27. Period of insurance from 26-Oct-26. " +
+    "Insured name Ravi Mehta. Sum insured 1,00,000. Premium 4,200. Bajaj General Insurance Limited. Exclusions apply.";
+  assert.equal(looksLikePolicy(schedule), true);
+  assert.equal(looksLikePolicy("Form GST REG-06 Registration Certificate. Legal name of business. Trade name. Address of principal place of business."), false);
+  assert.equal(looksLikePolicy("Premium due list. SrNo PolicyNo Name Due Date Plan/Term Mode Premium Agency 1 912345678 Asha 29-12-2025 SGL 1,75,000"), false);
+});
+
 test("Hindi share", () => {
   assert.ok(devanagariShare("यह पॉलिसी हिंदी में है policy") > 0.4);
   assert.ok(devanagariShare("This policy is in English") < 0.1);
@@ -43,6 +80,12 @@ test("Hindi share", () => {
 test("PDF magic bytes", () => {
   assert.ok(looksLikePdf(Buffer.from("%PDF-1.7\n...")));
   assert.ok(!looksLikePdf(Buffer.from("PK\u0003\u0004 docx")));
+  // A few bytes before the header (a BOM, a blank line, portal junk) is still a PDF, as in Acrobat.
+  const padded = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0x0d, 0x0a]), Buffer.from("%PDF-1.4\n...")]);
+  assert.ok(looksLikePdf(padded));
+  assert.equal(pdfHeaderAt(padded), 5);
+  assert.ok(!looksLikePdf(Buffer.concat([Buffer.alloc(1100, 0x20), Buffer.from("%PDF-1.4")])));
+  assert.ok(!looksLikePdf(Buffer.from("<html><body>Session expired</body></html>")));
 });
 
 test("real pdfjs read of a generated text PDF", async () => {
@@ -128,4 +171,14 @@ test("a caption that is just the file name is not a customer", () => {
   assert.equal(captionIsFileName("scan.PDF", null), true);
   assert.equal(captionIsFileName("Ramesh Kumar 9812345678", "Policy Kit.pdf"), false);
   assert.equal(captionIsFileName("", "x.pdf"), false);
+});
+
+test("failure reason: 'not a readable health policy' says so, not 'the scan is unclear'", async () => {
+  const { failureReasonFix } = await import("../src/core/templates.js");
+  const r = failureReasonFix("Document does not appear to be a readable health insurance policy.");
+  assert.equal(r.reason, "it doesn't look like a health policy, or too little of it could be read");
+  assert.match(r.fix, /original PDF.*No policy check was used/);
+  assert.match(T.retryHint("Document does not appear to be a readable health insurance policy."), /this is a motor policy/);
+  assert.match(T.retryHint("timeout"), /Reply RETRY/);
+  assert.equal(failureReasonFix("scanned image, no text").reason, "the scan is too unclear to read");
 });

@@ -9,6 +9,7 @@ import { parseDocSend, parseDocSession, parsePolicyPdf } from "./docParse.js";
 import { parseHowto, parsePageAsk, parseProfileAsk, parseTeamAsk } from "./accountParse.js";
 import { parseLifeAsk } from "./lifeParse.js";
 import { parseAddCustomer, parseConvert, parseEditAsk, parseFile, parsePolicyFix, parseUnshare } from "./editParse.js";
+import { parseExtra } from "./extras.js";
 
 export type Intent =
   | "link" | "unlink" | "cancel" | "help" | "renewals" | "remind" | "share" | "ask" | "unknown"
@@ -23,6 +24,8 @@ export type Intent =
   | "edit" | "convert" | "addcustomer" | "file"
   // Stage 2b: policies (fix a saved detail or client detail; stop sharing a report)
   | "policyfix" | "unshare"
+  // 2026-11-30 gap list (extras.ts): LIC, riders, birthdays, family, weakest, change type, retry
+  | "extra"
   // Stage 2c: claims (open, details, stage, insurer query, extend)
   | "claimedit"
   // Stage 2d: life records (premium paid, loan, insurer figures, status)
@@ -80,6 +83,9 @@ export function ruleIntent(textRaw: string): Intent | null {
   if (parseClaimAsk(t)) return "claimedit";
   // A life record states a figure ("Ramesh's surrender value is 1.2 lakh"); asking for one stays a lookup.
   if (parseLifeAsk(t)) return "liferecord";
+  // The 2026-11-30 additions (LIC sheets and plans, riders, birthdays, family, weakest policies,
+  // change type, retry). Before the Hindi and book rules, which read "LIC" as a life policy.
+  if (parseExtra(t)) return "extra";
   const hindi = hindiIntent(t);
   if (hindi) return hindi;
   if (/^(more|all commands|everything|full menu|help all|all features|what else)[.!?]*$/.test(t)) return "more";
@@ -169,6 +175,8 @@ function cleanName(s: string): string | null {
 
 /** Words that make free text a question ABOUT a policy report. */
 const REPORT_TOPIC = /\b(room|rent|co-?pay|sub-?limits?|waiting|ped|pre-?existing|claim|cover(ed|age)?|sum insured|premium|restor|bonus|ncb|cashless|network|maternity|exclu|deductible|score|verdict|gap|risk|works|cataract|icu|ayush|opd|day ?care|hospital|renewal date|expiry|details?|idv|sum assured|maturity|khatam|kab tak|jaa?nkari)/;
+// 2026-12-03 (a stored miss, "What to fix"): asking what is wrong with the policy is always about it.
+const WHAT_TO_FIX = /\bwhat (to|should i|do i need to|can i) (fix|improve|change)\b|\bwhat'?s (wrong|weak|missing)\b|\bkya (kami|galat|theek karna)\b/;
 const QUESTION = /\?|^(what|how|does|do|is|are|can|will|why|which|when|kya|kitna|kitni|kaun|any)\b/;
 
 /** Should free text be answered from the current report? Only if it is about a policy
@@ -176,7 +184,7 @@ const QUESTION = /\?|^(what|how|does|do|is|are|can|will|why|which|when|kya|kitna
  *  "I didn't catch that", never "the report doesn't cover that". */
 export function isReportQuestion(textRaw: string, reportFresh: boolean): boolean {
   const t = norm(textRaw);
-  if (REPORT_TOPIC.test(t)) return true;
+  if (REPORT_TOPIC.test(t) || WHAT_TO_FIX.test(t)) return true;
   return reportFresh && QUESTION.test(t);
 }
 

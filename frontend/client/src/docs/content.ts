@@ -44,7 +44,7 @@ export type DocPage = {
 export type DocSection = { title: string; pages: DocPage[] };
 
 /** When the text and screenshots were last checked against the product. */
-export const DOCS_UPDATED = "2026-09-24";
+export const DOCS_UPDATED = "2026-11-30";
 
 export const DOC_SECTIONS: DocSection[] = [
   {
@@ -154,12 +154,12 @@ export const DOC_SECTIONS: DocSection[] = [
               "**Check a Policy**: the green button at the top. The thing you will do most, always one press away.",
               "**Home**: your Overview (renewals, your book in rupees, who is worth a call), and **Needs Attention** for policies that are still being read or could not be read.",
               "**People**: **Customers**, **Leads** and **Renewals**.",
-              "**Policies**: every policy, with quick filters for Health, Motor and Others. Life and term are in their own section.",
+              "**Policies**: every policy, with quick filters for Health, Motor, **LIC** and Others. Life and term are in their own section.",
               "**Life**: every life and term policy, with premium dates and maturity, and **Surrender Values**.",
               "**Services**: **Compare Policies**, **Cover Calculator**, **Claims** and **My Website**.",
               "**My Agency**: only for agency owners. Your **Team**.",
               "**Help** and **Settings**, under Account.",
-              "Your name at the bottom opens **Rider Directory**, **My Profile** and **Sign Out**.",
+              "Your name at the bottom opens **Rider Directory**, **LIC Plan Directory**, **My Profile** and **Sign Out**.",
             ],
           },
           { t: "h2", text: "The home screen", id: "home" },
@@ -172,6 +172,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "**Worth a call**: weak health cover, families with health but no term plan, leads to call today, and birthdays this week.",
               "**Your book**: premium due over the next 12 months, your book by type of insurance, and your biggest families. [More on this](/docs/insights).",
               "**Recent checks**: your latest policies. A check that could not be read has a **Retry** button.",
+              "**LIC premium due**: once you upload your LIC sheets, how many LIC policies are not paid yet, the amount still to collect, and three to call first. [More on this](/docs/lic).",
             ],
           },
           { t: "note", tone: "tip", text: "Life and term show the next premium date. Health, motor and the rest show the renewal date." },
@@ -221,7 +222,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "**WhatsApp**, **Call** and **Draft WhatsApp message** reach them from here. **Upload policy**, **Add by hand** and **Open a claim** start those for this person.",
               "**Policies**, **Total Cover**, **Next Premium** and **Health Score** at a glance. **View policy** jumps to the policy that renews next.",
               "**Calculate Cover Need** runs the Cover Calculator for this person and keeps the result on their page.",
-              "**Portfolio** lists every policy they hold.",
+              "**Portfolio** lists every policy they hold, including LIC policies you have linked to them. To link one, press **Link policy** and pick it from the list. LIC sheets do not show the sum assured, so LIC policies are not added to **Total Cover**.",
               "**Claims** shows any claim you are running for them.",
               "**Edit** changes their details, including the date of birth, so their birthday shows on Home.",
             ],
@@ -583,7 +584,7 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "list",
             items: [
               "**At the top**: how many policies you have checked, how many expire in the next 30 days, and how many should switch.",
-              "**Type filters**: All types, Health, Motor, Travel, Property, Fire, Marine and more. **Life and term** opens the Life section.",
+              "**Type filters**: All types, Health, Motor, **LIC**, Travel, Property, Fire, Marine and more. **Life and term** opens the Life section. Policies from your LIC sheets show in this list too, and the **LIC** filter shows only them.",
               "**Tabs**: All, **Expiring Soon**, **Should Switch** and **Healthy**.",
               "**Each row**: the customer, type, insurer, next premium date, score, a **Keep** or **Switch** recommendation, and whether the customer has viewed the shared report.",
               "The icons at the end of a row draft a WhatsApp message, open the policy, download the original, share it or delete it. On a phone, open the policy for these.",
@@ -593,9 +594,64 @@ export const DOC_SECTIONS: DocSection[] = [
           { t: "h2", text: "Export to Excel", id: "excel" },
           {
             t: "p",
-            text: "Press **Export to Excel** at the top to download your policies as a spreadsheet. Your data is yours, and you can take it out whenever you want.",
+            text: "Press **Export to Excel** at the top to download your policies as a spreadsheet. Your LIC policies come too, with their own **LIC** sheet of due dates and payments. Your data is yours, and you can take it out whenever you want.",
           },
-          { t: "cards", slugs: ["policy-report", "whatsapp-messages"] },
+          { t: "cards", slugs: ["policy-report", "lic", "whatsapp-messages"] },
+        ],
+      },
+      {
+        slug: "lic",
+        nav: "LIC premium due",
+        title: "LIC premium due",
+        description: "Upload LIC's Premium due list and Commission sheet to IndSure and see which LIC customers have not paid yet, past grace or still in grace.",
+        lead: "Upload the two sheets LIC gives you, and see who has not paid yet.",
+        blocks: [
+          { t: "img", name: "lic", alt: "The LIC policies screen with tiles for not paid, past grace period, still in grace and paid, above a list of LIC policies.", caption: "Policies, then LIC." },
+          {
+            t: "p",
+            text: "Every month LIC gives you a **Premium due list** of every premium that is due, including old unpaid ones. After it pays your commission, it gives you a **Commission sheet** of premiums that were paid. IndSure reads both and shows you who still has to pay, longest unpaid first.",
+          },
+          { t: "h2", text: "Upload your sheets", id: "upload" },
+          {
+            t: "steps",
+            items: [
+              "Open **Policies**, then **LIC**, and press **Upload LIC sheet**.",
+              "Choose which sheet it is: **Premium due list** or **Commission sheet**.",
+              "Choose the PDF, exactly as you got it from the LIC agent portal or on WhatsApp, and press **Upload and check**.",
+              "Start with the Premium due list. When the Commission sheet comes, upload it too, and paid policies are marked **Paid**.",
+            ],
+          },
+          { t: "note", tone: "note", text: "Nothing is guessed. If any row of a sheet cannot be read, or the rows do not add up to the sheet's Grand Total, the sheet is not saved and nothing changes. Reading LIC sheets does not use a policy check." },
+          { t: "h2", text: "What the list shows", id: "list" },
+          {
+            t: "list",
+            items: [
+              "**Not paid**: how many policies are still unpaid, and the amount to collect.",
+              "**Past grace period**: the grace period is over. These need revival, so call them first.",
+              "**Still in grace**: due, but the policy is still in its grace period, or due later this month.",
+              "**Paid**: shown in the commission sheet.",
+              "Filter by status, or by how often the customer pays (**Monthly**, **Quarterly**, **Half-yearly**, **Yearly**). Search finds a name or policy number.",
+              "Each policy shows its plan, its premium, since when it is unpaid, and how many premiums are owed. **Remind on WhatsApp** drafts a reminder in your name.",
+              "Press **Open details** to see the policy's details and every payment found in your commission sheets.",
+            ],
+          },
+          { t: "note", tone: "tip", text: "The grace period is 15 days for monthly premiums and 30 days for the rest." },
+          { t: "h2", text: "Why someone who paid shows as not paid", id: "provisional" },
+          {
+            t: "p",
+            text: "LIC sends commission sheets in batches. The line at the top says which batch you are seeing. Anyone who paid after that batch shows as not paid until you upload the next one.",
+          },
+          { t: "h2", text: "Link an LIC policy to a customer", id: "link" },
+          {
+            t: "p",
+            text: "Open the policy and choose the customer it belongs to, or press **Link policy** on the customer's page. The link stays when you upload next month's sheets. LIC sheets carry no phone number, so **Remind on WhatsApp** asks you who to send it to. Customers are on the paid plan, so on the Free plan you see your LIC policies but cannot link them to a customer.",
+          },
+          { t: "h2", text: "Uploaded the wrong file?", id: "remove" },
+          {
+            t: "p",
+            text: "Under **Sheets you uploaded**, press **Remove** next to it and upload the right one. Removing a sheet only removes what was read from it.",
+          },
+          { t: "cards", slugs: ["lic-plans", "customers"] },
         ],
       },
     ],
@@ -700,6 +756,28 @@ export const DOC_SECTIONS: DocSection[] = [
         ],
       },
       {
+        slug: "lic-plans",
+        title: "LIC Plan Directory",
+        description: "Look up any LIC plan by its number in the IndSure LIC Plan Directory: its name, whether it is on sale, and for common plans its term and what it pays.",
+        lead: "Every LIC plan, by the number on your premium due list.",
+        blocks: [
+          {
+            t: "p",
+            text: "LIC sheets print a plan number, not a name. Open the directory from your name at the bottom of the menu, then **LIC Plan Directory**, and type the number, for example 936, or a name like Jeevan Labh.",
+          },
+          { t: "img", name: "lic-plans", alt: "The LIC Plan Directory with a search box, filters for status and plan type, and a list of plans by number.", caption: "The LIC Plan Directory." },
+          {
+            t: "list",
+            items: [
+              "Each plan shows its number, name, type and whether it is **On sale** or **Withdrawn**. Where we are not sure, it says **Check with LIC**.",
+              "For common plans you also see when it was sold, its term, how long premiums are paid, and what the plan pays.",
+              "**Other numbers** lists the older and newer numbers of the same plan. LIC gives a plan a new number when it is relaunched.",
+            ],
+          },
+          { t: "note", tone: "note", text: "Plan names and details are in English, as LIC writes them. Always confirm details with LIC before you advise a customer." },
+        ],
+      },
+      {
         slug: "claims",
         title: "Claims desk",
         description: "Track every health claim you run for a customer in IndSure: documents, insurer queries, status and deadlines, from opened to settled.",
@@ -756,7 +834,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "**What these numbers count**: the note at the foot of the page says how many policies have no premium, no family or no date on record.",
             ],
           },
-          { t: "note", tone: "note", text: "Premium is the amount printed on the policy, including GST. IndSure does not see payments, so it cannot tell you what was collected." },
+          { t: "note", tone: "note", text: "Premium is the amount printed on the policy, including GST. IndSure does not see payments, so it cannot tell you what was collected. The one exception is LIC: your commission sheet shows who has paid. See [LIC premium due](/docs/lic)." },
           { t: "note", tone: "tip", text: "Home fills in as you add policies. A new account shows it empty until you check your first policy." },
         ],
       },
@@ -886,6 +964,7 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "Sharing a report with your client is free on every plan.",
               "Comparing plans from our list is free on every plan.",
+              "LIC premium due and the LIC Plan Directory are free on every plan, including Free. Linking an LIC policy to a customer needs the paid plan, like Customers.",
               "Customers, leads, renewals, the Cover Calculator, WhatsApp drafts and every other tool are on the paid plan.",
             ],
           },
@@ -926,7 +1005,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "**Kept apart from every other advisor.** Each advisor's data is walled off inside the database itself, so one advisor cannot see another's customers, even by accident.",
               "**Encrypted on the way.** Everything between your device and IndSure travels over a secure connection.",
               "**Share links cannot be guessed.** A shared report opens only with its long random link, and shows the report, not your customer's full record.",
-              "**Take it with you.** Download everything from **Settings**, or export policies to Excel, at any time.",
+              "**Take it with you.** Download everything from **Settings**, or export policies to Excel, at any time. This includes what was read from your LIC sheets.",
               "**Agencies are open about access.** When an agency owner opens an advisor's book, the advisor can see that it happened.",
             ],
           },
@@ -947,7 +1026,7 @@ export const DOC_SECTIONS: DocSection[] = [
           {
             t: "faq",
             items: [
-              { q: "Is IndSure free?", a: "There is a Free plan that is free forever, with no card needed. It includes 3 health policy checks and 20 policy scans. Customers, leads, renewals and the other tools are on the paid plan. See [Plans and policy checks](/docs/plans)." },
+              { q: "Is IndSure free?", a: "There is a Free plan that is free forever, with no card needed. It includes 3 health policy checks and 20 policy scans. LIC premium due and the LIC Plan Directory are free too. Customers, leads, renewals and the other tools are on the paid plan. See [Plans and policy checks](/docs/plans)." },
               { q: "Does IndSure take a commission on policies I sell?", a: "No. IndSure charges a flat subscription. We are not an IRDAI-registered broker or agent and do not earn commission." },
               { q: "Does IndSure sell insurance to my customers?", a: "No. We do not sell insurance. Your customers are yours." },
               { q: "Do I need to install an app?", a: "No. IndSure works in the browser on your phone and computer. On a phone, the main screens are in tabs at the bottom." },
@@ -965,6 +1044,19 @@ export const DOC_SECTIONS: DocSection[] = [
               { q: "Can IndSure read a policy written in Hindi?", a: "Not yet. We support policies written in English for now." },
               { q: "Is the score the final word?", a: "No. The score follows fixed rules, so the same policy always gets the same answer, and it points to the gaps worth discussing. For exact coverage questions, your customer should always confirm with their insurer." },
               { q: "A check failed. What now?", a: "Open [Needs Attention](/docs/needs-attention). It shows the reason and a Retry button." },
+            ],
+          },
+          { t: "h2", text: "LIC", id: "lic" },
+          {
+            t: "faq",
+            items: [
+              { q: "I am an LIC agent. How does IndSure help?", a: "Upload the Premium due list and Commission sheet LIC gives you, and IndSure shows which customers have not paid yet, who is past the grace period, and lets you remind them on WhatsApp. See [LIC premium due](/docs/lic)." },
+              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks. Linking an LIC policy to a customer needs the paid plan, because Customers is on the paid plan." },
+              { q: "Does reading LIC sheets use a policy check?", a: "No. LIC sheets do not use a policy check." },
+              { q: "Can I upload a photo of the sheet?", a: "No. Upload the PDF from the LIC agent portal. A photo or a scan cannot be read, and the sheet is not saved." },
+              { q: "A customer paid, but shows as not paid. Why?", a: "LIC sends commission sheets in batches. Upload the next batch and the payment shows. See [LIC premium due](/docs/lic#provisional)." },
+              { q: "Why is there no cover for my LIC policies?", a: "LIC's Premium due list and Commission sheet do not show the sum assured, so LIC policies are not counted in a customer's Total Cover." },
+              { q: "What is plan 936 on my due list?", a: "Look up any plan number in the [LIC Plan Directory](/docs/lic-plans)." },
             ],
           },
           { t: "h2", text: "Customers and sharing", id: "sharing" },
@@ -1004,6 +1096,16 @@ export const DOC_SECTIONS: DocSection[] = [
               "**PDF locked with a password**: type the password when IndSure asks for it.",
               "**The check took too long**: try again from [Needs Attention](/docs/needs-attention).",
               "**No policy checks left**: see [Plans and policy checks](/docs/plans).",
+            ],
+          },
+          { t: "h2", text: "An LIC sheet will not upload", id: "lic-upload" },
+          {
+            t: "list",
+            items: [
+              "**Wrong sheet chosen**: IndSure tells you if a Commission sheet was uploaded as a Premium due list, or the other way round. Choose the other one and upload it again.",
+              "**A photo or a scan**: upload the PDF from the LIC agent portal instead.",
+              "**Some rows could not be read**: the sheet is not saved, so nothing is half done. Download it again from the LIC agent portal and upload it once more.",
+              "**Already uploaded**: that sheet or batch is already in. Nothing more to do.",
             ],
           },
           { t: "h2", text: "Renewals is empty", id: "renewals-empty" },

@@ -296,7 +296,7 @@ function History({ uploads, onRemoved }: { uploads: LicOverview["uploads"]; onRe
               <div className="min-w-0">
                 <div className="text-sm font-bold text-slate-900">{name}</div>
                 <div className="text-sm text-slate-600">
-                  {t("lic.h_meta", { count: u.rowCount, date: dayText(u.createdAt, locale), code: u.agentCode || "?" })}
+                  {t(u.rowCount === 1 ? "lic.h_meta_one" : "lic.h_meta", { count: u.rowCount, date: dayText(u.createdAt, locale), code: u.agentCode || "?" })}
                 </div>
               </div>
               {confirmId === u.id ? (

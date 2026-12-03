@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { makeBot, text, pdf, settle, ADVISOR, STRANGER, AGENT, healthClient } from "./fakes.js";
+import { guessType, type Inspection } from "../src/core/pdfInspect.js";
 
 const sha = (s: string) => crypto.createHash("sha256").update(Buffer.from(`%PDF-1.4 ${s}`)).digest("hex");
 
@@ -100,9 +101,86 @@ test("password-protected and Hindi PDFs are refused before any check", async () 
   assert.equal(engine.analyzeCalls.length, 0);
 });
 
-test("unknown type: numbered pick, then the check runs as the picked type", async () => {
+test("unknown type with readable text: filed under Other, no question", async () => {
   const { bot, transport, engine } = makeBot();
-  await bot.handle(pdf(transport, "UNKNOWN"));
+  await bot.handle(pdf(transport, "UNKNOWN cattle Policy No 12 insured premium period of insurance sum insured insurance company exclusions"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 1);
+  assert.equal(engine.analyzeCalls[0].type, "other");
+  const all = transport.texts().join("\n");
+  assert.doesNotMatch(all, /What kind of policy is this\?/);
+  assert.match(all, /couldn't tell what kind of policy this is, so I'll read it as Other/);
+  assert.match(all, /Saved this policy under Other to your book/);
+});
+
+test("unknown type while a top-up question is open: filed under Other, the question stays", async () => {
+  const { bot, transport, engine } = makeBot();
+  await bot.handle(pdf(transport, "HEALTH base"));
+  assert.equal(engine.conv?.state, "AWAITING_TOPUP");
+  await bot.handle(pdf(transport, "UNKNOWN other Policy No 12 insured premium period of insurance sum insured insurance company exclusions"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 1);
+  assert.equal(engine.analyzeCalls[0].type, "other");
+  assert.equal(engine.conv?.state, "AWAITING_TOPUP");
+});
+
+test("unknown type that doesn't look like a policy: asks, nothing runs, a picked type still runs", async () => {
+  const { bot, transport, engine } = makeBot();
+  await bot.handle(pdf(transport, "UNKNOWN GST registration certificate"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 0);
+  assert.match(transport.last(), /doesn't look like an insurance policy to me, so I haven't saved it and nothing was used/);
+  assert.match(transport.last(), /What kind of policy is this\? Reply with a number:\n1\) Health/);
+  assert.equal(engine.conv.state, "AWAITING_TYPE");
+  await bot.handle(text("10"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls[0].type, "other");
+});
+
+test("the real classifier: cattle policy -> Other, travel -> travel, GST certificate -> asks", async () => {
+  const real = async (buf: Buffer): Promise<Inspection> => {
+    const text = buf.toString("latin1").replace(/^%PDF-\S*\s*/, "");
+    return { kind: "ok", text, hindi: false, ...guessType(text), topUp: false, names: [] };
+  };
+  const cattle = "Cattle and livestock insurance product policy schedule. Policy No OG-00-0000. Period of insurance from 26-Oct-26 " +
+    "to 25-Oct-27. Insured name Ravi Kumar Mehta. Description: 2 cows with tag numbers. Sum insured 1,00,000. Premium 4,200. " +
+    "Bajaj General Insurance Limited. Exclusions and claims procedure as per the attached wording. ".repeat(2);
+  const travel = "Travel insurance policy schedule. Policy No T-1. Trip from Mumbai, destination Dubai, passport no Z123. Baggage loss, " +
+    "flight delay, trip cancellation, overseas medical expenses. Hospitalisation, cashless at network hospital, ICU, pre-existing " +
+    "excluded, day care, room rent. Insured name Asha Rao. Sum insured USD 50,000. Premium 2,100. Tata AIG General Insurance.";
+  const gst = "Government of India. Form GST REG-06. Registration Certificate. Legal name of business: Asha Traders. Trade name. " +
+    "Constitution of business: proprietorship. Address of principal place of business. Date of liability. Period of validity. ".repeat(2);
+  for (const [content, want] of [[cattle, "other"], [travel, "travel"]] as const) {
+    const { bot, transport, engine } = makeBot({ inspect: real });
+    await bot.handle(pdf(transport, content));
+    await settle(bot);
+    assert.equal(engine.analyzeCalls[0]?.type, want, content.slice(0, 30));
+  }
+  const { bot, transport, engine } = makeBot({ inspect: real });
+  await bot.handle(pdf(transport, gst));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 0);
+  assert.match(transport.last(), /doesn't look like an insurance policy/);
+});
+
+test("the same Other file again: offers the saved copy with data-entry wording, re-reads as Other on YES", async () => {
+  const { bot, transport, engine } = makeBot();
+  const body = "UNKNOWN cattle Policy No 12 insured premium period of insurance sum insured insurance company exclusions";
+  engine.hashes.set(sha(body), "22222222-2222-4222-8222-222222222222");
+  await bot.handle(pdf(transport, body));
+  assert.match(transport.last(), /already sent this exact file.*Read it again\? It uses 1 data entry/s);
+  assert.doesNotMatch(transport.last(), /policy check/);
+  await bot.handle(text("maybe"));
+  assert.match(transport.last(), /Reply YES to read it again \(it uses 1 data entry\)/);
+  await bot.handle(text("yes"));
+  await settle(bot);
+  assert.equal(engine.analyzeCalls.length, 1);
+  assert.equal(engine.analyzeCalls[0].type, "other");
+});
+
+test("unknown type on a scan (no text): still asks, then runs as the picked type", async () => {
+  const { bot, transport, engine } = makeBot();
+  await bot.handle(pdf(transport, "UNKNOWN SCAN"));
   assert.match(transport.last(), /What kind of policy is this\?/);
   await bot.handle(text("5"));
   await settle(bot);

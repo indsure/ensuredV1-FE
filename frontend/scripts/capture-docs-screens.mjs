@@ -38,6 +38,8 @@ const PHONE = { width: 390, height: 844 };
  * scroll: px to scroll the page (or the main pane) before shooting.
  * act: async (page) => void, for dialogs and filled-in states.
  * demo: false for public pages that must be shot OUTSIDE demo mode.
+ * keepNames: true keeps insurer and plan names (phones and policy numbers are
+ *   still scrubbed). Only for screens that rate nothing, like the LIC due list.
  */
 const SHOTS = [
   // Getting started (public, no demo)
@@ -109,6 +111,8 @@ const SHOTS = [
   { name: "calculator", path: "/agent/calculator" },
   { name: "values", path: "/agent/values" },
   { name: "riders", path: "/agent/riders" },
+  { name: "lic", path: "/agent/lic", keepNames: true },
+  { name: "lic-plans", path: "/agent/lic-plans", keepNames: true },
   { name: "claims", path: "/agent/claims" },
   {
     name: "claim-detail", path: "/agent/claims",
@@ -167,8 +171,8 @@ function scrubPage({ host, brands, plans }) {
     text
       .split("http://" + host).join("https://indsure.in")
       .split(host).join("indsure.in")
-      .replace(planRe, (m) => "Sample Plan " + letter(letters.plan, m))
-      .replace(brandRe, (_m, brand) => "Sample Insurer " + letter(letters.insurer, brand.toLowerCase()))
+      .replace(plans.length ? planRe : /(?!)/, (m) => "Sample Plan " + letter(letters.plan, m))
+      .replace(brands.length ? brandRe : /(?!)/, (_m, brand) => "Sample Insurer " + letter(letters.insurer, brand.toLowerCase()))
       // Indian mobile numbers, with or without +91 and spacing.
       .replace(/(\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b/g, "+91 90000 00000")
       // Policy numbers: letters then a slash or dash run with 4+ digits, or a long bare digit run.
@@ -200,7 +204,7 @@ function scrubPage({ host, brands, plans }) {
   }
 }
 
-async function tidy(page) {
+async function tidy(page, shot = {}) {
   await page.addStyleTag({
     content: `
       [aria-label="Open Sach, your policy assistant"] { display: none !important; }
@@ -208,7 +212,11 @@ async function tidy(page) {
       * { caret-color: transparent !important; }
     `,
   });
-  await page.evaluate(scrubPage, { host: new URL(BASE).host, brands: INSURER_BRANDS, plans: PLAN_NAMES });
+  await page.evaluate(scrubPage, {
+    host: new URL(BASE).host,
+    brands: shot.keepNames ? [] : INSURER_BRANDS,
+    plans: shot.keepNames ? [] : PLAN_NAMES,
+  });
 }
 
 async function toWebp(browser, png, width, height, scale = 1) {
@@ -270,7 +278,7 @@ async function main() {
         }, shot.scroll);
         await page.waitForTimeout(600);
       }
-      await tidy(page);
+      await tidy(page, shot);
       await page.waitForTimeout(300);
       const png = await page.screenshot({ type: "png" });
       // name@2x.webp for sharp screens, name.webp at 1x for phones on slow data.

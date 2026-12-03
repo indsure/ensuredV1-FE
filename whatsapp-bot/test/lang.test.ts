@@ -146,11 +146,13 @@ test("coverage: menus, PDF replies and every calculator question have Hindi and 
     // Commands and words advisors use as they are, in every language
     "• CHECKS · BALANCE · TODAY · MORNING OFF / ON", "*Policies*", "• Surrender values · SURRENDER VALUE Ramesh",
     "• CALCULATOR · COMPARE Care Supreme vs Niva ReAssure 2.0", "• UPGRADE MESSAGE for Santosh · DIWALI MESSAGE for Ramesh in hindi", "",
-    "1) English", "2) Hinglish", "3) Hindi"]);
+    "1) English", "2) Hinglish", "3) Hindi",
+    // 2026-11-30: a heading and commands that are typed as they are
+    "*LIC*", "• \"LIC due\" · \"LIC policy 912345678\" · \"LIC plan 936\""]);
   const texts = [
     T.help(), T.more(), T.welcome(), T.received(), T.stillWorking(), T.notPdf(), T.tooLarge(), T.cancelled(), T.whoseIsIt(),
     T.leftUnassigned(), T.noReport(), T.dupNo(), T.genericError(), T.stillChecking(), T.resendFile(), T.hindiPolicy(), T.locked(),
-    T.pickLang(), T.didNotCatch(), T.filedUnder("Ramesh"), T.outOfChecks("https://x"), T.takingLong("https://x"),
+    T.pickLang(), T.didNotCatch(), T.filedAsOther(), T.duplicate("https://x", true), T.dupAsk(true), T.notAPolicy().split("\n").slice(0, 3).join("\n"), T.filedUnder("Ramesh"), T.outOfChecks("https://x"), T.takingLong("https://x"),
     ...(["city", "travel", "family", "age", "income", "spouseAge", "kids", "parents", "employer", "risk", "hospital", "recurring"] as const)
       .map((s) => question(s, { inputs: {}, customer: null, prefilled: [] } as any)),
   ];

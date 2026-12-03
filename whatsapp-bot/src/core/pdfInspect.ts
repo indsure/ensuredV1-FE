@@ -160,10 +160,27 @@ export function sameInsured(a: string[], b: string[]): "match" | "mismatch" | "u
 }
 
 /** Score text against the families; a winner needs at least 3 hits and a clear lead. */
+/* ── Commercial covers named in the title ────────────────────────────────
+ * A Workmen's / Employees' Compensation or Group Personal Accident policy borrows words from
+ * motor (paid driver, vehicle) or health (hospital, accident), so the keyword families file it
+ * as motor or run a health check on it. Its title says what it is, so the title wins: no
+ * guess, and a readable policy is filed under Other. Only the top of the document counts,
+ * (4000 characters: a real Bajaj WC schedule names itself after a 3000-character cover letter),
+ * and "... Compensation Act" never does: motor wordings cite the Act (the same rule as the
+ * commercial portal's type picker). */
+const TITLE_CHARS = 4000;
+const COMMERCIAL_TITLE = /workm[ae]n'?s? ?compensation(?! act)|employees?'?s? ?compensation(?! act)|group personal accident/;
+
+export function commercialTitle(textRaw: string): boolean {
+  const top = textRaw.slice(0, TITLE_CHARS * 2).toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, " ").slice(0, TITLE_CHARS);
+  return COMMERCIAL_TITLE.test(top);
+}
+
 export function guessType(textRaw: string): { guess: PolicyType | null; scores: Record<string, number> } {
   const text = textRaw.toLowerCase().replace(/\s+/g, " ");
   const scores: Record<string, number> = {};
   for (const t of POLICY_TYPES) scores[t] = FAMILIES[t].filter((re) => re.test(text)).length;
+  if (commercialTitle(textRaw)) return { guess: null, scores };
 
   // Term is a kind of life policy; a term document also scores on life. Fold them: if term
   // shows real evidence, prefer term over life.
@@ -174,7 +191,38 @@ export function guessType(textRaw: string): { guess: PolicyType | null; scores: 
   const lead = scores[top] - scores[second];
   if (scores[top] >= 3 && lead >= 2) return { guess: top, scores };
   if (top === "term" && scores.term >= 2 && lead >= 1) return { guess: "term", scores };
+  // Every travel policy carries overseas medical cover, so it also scores high on health.
+  // Measured on the 565 health wordings in corpus/ (2026-11-30): travel 6+ with health at most
+  // one ahead finds the 4 travel products there and no health plan (the closest health plan
+  // scores travel 7, health 14).
+  if (scores.travel >= 6 && scores.health <= scores.travel + 1 && [top, second].includes("travel")) {
+    return { guess: "travel", scores };
+  }
   return { guess: null, scores };
+}
+
+/* ── Is it an insurance policy at all? ─────────────────────────────────
+ * A PDF that fits no type is filed under Other without a question, which spends a data entry
+ * and leaves a row WhatsApp never deletes. So it must first look like a policy. Measured
+ * 2026-11-30 on E:/Policiestotest: the real policies there (about nine untyped ones, plus the
+ * health/motor/term sets) and the made-up commercial specimens show 5 to 7 of these; a GST
+ * certificate, LIC premium-due / commission / register statements, a pitch deck and a budget
+ * sheet show 0 to 3. 520 of the 565 health wordings in corpus/ show 6 or 7. Not measured:
+ * premium receipts and renewal notices, which name a policy and will likely pass. */
+const POLICY_MARKERS: RegExp[] = [
+  /policy (no|number|#)|certificate (no|number)|cover ?note (no|number)/,
+  /\binsured\b|policy ?holder|proposer|life assured/,
+  /\bpremium\b/,
+  /period of (insurance|cover)|policy period|risk (start|commencement)|date of commencement|policy start|valid (from|till|upto)|inception|expiry/,
+  /sum (insured|assured)|limit of (liability|indemnity)|insured declared value|\bidv\b|\bcover(age)? amount|basis of (cover|valuation)/,
+  /insurance (company|co\b|limited|ltd)|assurance (company|co\b|limited|ltd)|general insurance|life insurance|\binsurer\b|underwriter/,
+  /exclusion|deductible|\bexcess\b|endorsement|\bclaims?\b|schedule/,
+];
+export const MIN_POLICY_MARKERS = 4;
+
+export function looksLikePolicy(textRaw: string): boolean {
+  const t = textRaw.toLowerCase().replace(/\s+/g, " ");
+  return POLICY_MARKERS.filter((re) => re.test(t)).length >= MIN_POLICY_MARKERS;
 }
 
 /** Share of letters that are Devanagari. */
@@ -214,10 +262,17 @@ export async function inspectPdf(buf: Buffer): Promise<Inspection> {
     return { kind: "ok", text, hindi: false, guess: null, scores: {}, topUp: false, names: [] };
   }
   const { guess, scores } = guessType(text);
-  return { kind: "ok", text, hindi: devanagariShare(text) > 0.4, guess, scores, topUp: looksLikeTopUp(text), names: extractNames(text) };
+  return { kind: "ok", text, hindi: devanagariShare(text) > 0.4, guess, scores, topUp: !commercialTitle(text) && looksLikeTopUp(text), names: extractNames(text) };
 }
 
 /** Is this file a PDF? Checks the magic bytes, not just the name. */
+/** Where the "%PDF-" header starts, or -1. PDF readers (Acrobat, pdf.js) accept it anywhere in
+ *  the first 1024 bytes, and some insurer and portal PDFs carry a few bytes before it; the bot
+ *  used to demand byte 0 and told the advisor such a policy was not a PDF (2026-12-01). */
+export function pdfHeaderAt(buf: Buffer): number {
+  return buf.subarray(0, 1024).indexOf("%PDF-", 0, "latin1");
+}
+
 export function looksLikePdf(buf: Buffer): boolean {
-  return buf.length > 4 && buf.subarray(0, 5).toString("latin1") === "%PDF-";
+  return buf.length > 4 && pdfHeaderAt(buf) >= 0;
 }

@@ -25,3 +25,10 @@ for (const rel of SHARED_FROM_BACKEND) {
   copyFileSync(path.resolve(here, "../../backend/server/whatsapp", rel), path.resolve(here, "../src/shared", rel));
   console.log("synced backend", rel);
 }
+
+// Repo-root shared modules (the LIC plan directory, founder's list 2026-11-28).
+export const SHARED_FROM_ROOT = ["licPlans.ts"];
+for (const rel of SHARED_FROM_ROOT) {
+  copyFileSync(path.resolve(here, "../../shared", rel), path.resolve(here, "../src/shared", rel));
+  console.log("synced root", rel);
+}
