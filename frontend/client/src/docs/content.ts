@@ -167,8 +167,7 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "list",
             items: [
               "**Your book in numbers**: yearly premium, policies in force, families, premium due now and in the next 30 days, and the cover you have placed.",
-              "**Renewals this week**: late ones, plus everything due in the next 7 days. **Call** and **WhatsApp** are one press away.",
-              "**Renewals this month**: due in 8 to 30 days, so you can start the talk early.",
+              "**Renewals**, in two tabs. **Due** shows renewals this week (today to 7 days) and this month (8 to 30 days), so you can start the talk early. **Overdue** shows due dates that passed in the last 30 days: call to find out what happened, then pick the outcome. **Call** and **WhatsApp** are one press away.",
               "**Worth a call**: weak health cover, families with health but no term plan, leads to call today, and birthdays this week.",
               "**Your book**: premium due over the next 12 months, your book by type of insurance, and your biggest families. [More on this](/docs/insights).",
               "**Recent checks**: your latest policies. A check that could not be read has a **Retry** button.",

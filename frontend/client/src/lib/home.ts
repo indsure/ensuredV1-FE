@@ -35,7 +35,7 @@ const DAY = 86_400_000;
 const LIFE_TYPES = new Set(["life", "term"]);
 /** How far back a missed due date stays on the page (shared with lib/lifePremium). */
 export { LATE_WINDOW_DAYS };
-/** "This week" = late + the next 7 days; "this month" = days 8 to 30. */
+/** "This week" = today to 7 days ahead; "this month" = days 8 to 30. Late ones are their own list. */
 export const WEEK_DAYS = 7;
 export const MONTH_DAYS = 30;
 
@@ -199,10 +199,16 @@ export function dueList(
   return out.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
+/**
+ * Home's three lists. `late` (due date passed, up to LATE_WINDOW_DAYS back) sits
+ * on its own Overdue tab: a month-late renewal usually means something happened,
+ * and mixed into "this week" it buried the ones still to win. Today is "week".
+ */
 export function splitDue(list: Due[]) {
-  const week = list.filter((d) => d.days <= WEEK_DAYS);
+  const late = list.filter((d) => d.days < 0);
+  const week = list.filter((d) => d.days >= 0 && d.days <= WEEK_DAYS);
   const month = list.filter((d) => d.days > WEEK_DAYS && d.days <= MONTH_DAYS);
-  return { week, month };
+  return { late, week, month };
 }
 
 export function sumDue(list: Due[]): { amount: number; priced: number } {
