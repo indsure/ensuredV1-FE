@@ -38,6 +38,11 @@ function Dot({ color }: { color: string }) {
   return <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />;
 }
 
+/** Extra rows a page can add under the comparison (the advisor portal adds hospitals).
+ *  One cell per plan, in the plans' order. Rendered in the table and on the phone. */
+export interface ComparisonExtraRow { key: string; label: React.ReactNode; cells: React.ReactNode[] }
+export interface ComparisonExtra { id: string; title: string; head: React.ReactNode; rows: ComparisonExtraRow[]; foot?: React.ReactNode }
+
 /**
  * The comparison, cut to what changes the money a buyer gets back.
  *
@@ -46,7 +51,12 @@ function Dot({ color }: { color: string }) {
  * open by default. No scores: a number with no unit and no method is not something a buyer
  * can check, so the call-outs name the actual rows instead.
  */
-export default function ComparisonView({ data, audience = "customer" }: { data: ComparisonResult; audience?: "customer" | "advisor" }) {
+export default function ComparisonView({ data, audience = "customer", extra }: {
+  data: ComparisonResult;
+  audience?: "customer" | "advisor";
+  /** Optional rows below the main ones. Public pages pass none. */
+  extra?: ComparisonExtra | null;
+}) {
   const { t, locale } = useLanguage();
   const n = data.sides.length;
   const names = data.sides.map((s, i) => sideName(s, t("compare_view.plan_n", { n: i + 1 })));
@@ -323,6 +333,38 @@ export default function ComparisonView({ data, audience = "customer" }: { data: 
         </div>
       </div>
 
+      {/* ── Extra rows (the advisor's hospital section): their own card under the table, so
+          the boxes in the head stay in view when a wide table is scrolled sideways. The rows
+          keep the table's columns, with the plan names again on top. ── */}
+      {extra && (
+        <section aria-label={extra.title} className="hidden sm:block rounded-2xl border border-slate-200 bg-white overflow-hidden">
+          <div className="px-4 py-4 bg-[#FAFAF8]">{extra.head}</div>
+          {extra.rows.length > 0 && (
+            <div className="overflow-x-auto border-t border-slate-200">
+              <div style={{ minWidth: `${(n + 1) * 160}px` }}>
+                <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: colTemplate }}>
+                  <div className="sticky left-0 bg-white" />
+                  {names.map((nm, i) => (
+                    <div key={i} className="px-3 py-2.5 min-w-0">
+                      <span className="text-[15px] font-bold leading-tight flex items-center gap-2 text-[#0B1120]"><Dot color={color(i)} /><span className="min-w-0 truncate">{nm}</span></span>
+                    </div>
+                  ))}
+                </div>
+                {extra.rows.map((r) => (
+                  <div key={r.key} className="grid border-b border-slate-100 last:border-b-0" style={{ gridTemplateColumns: colTemplate }}>
+                    <div className="sticky left-0 z-[1] bg-white px-4 py-3 flex items-center min-w-0">{r.label}</div>
+                    {r.cells.map((c, i) => (
+                      <div key={i} className="px-2 py-2 flex items-center min-w-0">{c}</div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {extra.foot && <div className="px-4 py-3 border-t border-slate-100">{extra.foot}</div>}
+        </section>
+      )}
+
       <div className="sm:hidden space-y-5">
         {blocks.map((b) => (
           <section key={b.id} className="space-y-3">
@@ -342,6 +384,25 @@ export default function ComparisonView({ data, audience = "customer" }: { data: 
             ))}
           </section>
         ))}
+        {extra && (
+          <section className="space-y-3" aria-label={extra.title}>
+            <div className="border-b border-slate-200 pb-2">{extra.head}</div>
+            {extra.rows.map((r) => (
+              <div key={r.key} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                {r.label}
+                <div className="grid grid-cols-2 gap-2">
+                  {r.cells.map((c, i) => (
+                    <div key={i} className="flex flex-col gap-1 min-w-0">
+                      <span className="text-sm font-semibold text-slate-600 flex items-center gap-1.5 min-w-0"><Dot color={color(i)} /><span className="truncate">{names[i]}</span></span>
+                      {c}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {extra.foot}
+          </section>
+        )}
       </div>
 
       {hiddenCount > 0 && (

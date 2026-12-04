@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { AlertTriangle, ArrowRight, Check, HelpCircle, Loader2, Plus, Star, Target, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { UserInputs } from "@/lib/health-engine-logic";
-import { InsurerHospitals } from "@/components/hospitals/InsurerHospitals";
+import { useCityCounts } from "@/lib/hospitals";
+import { CountsStatus, HospitalCountCell, NameCheckCell, NameCheckForm, useNameCheck } from "@/components/hospitals/hospitalChecks";
+import { cityForSearch, insurerSlug } from "@shared/hospitalMatch";
 
 /**
  * Client Plan Match, advisor portal only. The best plan from each of the
@@ -81,6 +83,20 @@ export function PlanMatch({ inputs, minSiLakhs }: { inputs: Partial<UserInputs>;
     })();
     return () => { alive = false; };
   }, [inputs, minSiLakhs]);
+
+  // Cashless hospitals in the client's city, per pick, and one check of the
+  // hospital the family uses against every pick's list.
+  const city = cityForSearch(inputs.city);
+  const counts = useCityCounts(city); // shared, cached: the pick boxes reuse it
+  const pickKey = (data?.picks ?? []).map((p) => p.insurer).join("|");
+  const held = useMemo(() => {
+    const out: string[] = [];
+    for (const p of data?.picks ?? []) { const s = insurerSlug(p.insurer); if (s && !out.includes(s)) out.push(s); }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickKey]);
+  const { check, run } = useNameCheck(city, held);
+  const [familyHospital, setFamilyHospital] = useState("");
 
   const needLabel = (k: NeedKey) => t(`pmatch.need_${k}`);
 
@@ -174,8 +190,27 @@ export function PlanMatch({ inputs, minSiLakhs }: { inputs: Partial<UserInputs>;
               </div>
             )}
 
+            {data.picks.length > 0 && city && counts.state === "ok" && held.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <NameCheckForm
+                  title={t("hosp_cmp.family_h")}
+                  help={t("hosp_cmp.family_help", { city: counts.city })}
+                  value={familyHospital}
+                  onChange={setFamilyHospital}
+                  onRun={() => void run(familyHospital)}
+                  check={check}
+                  insurers={data.picks.map((p) => p.insurer)}
+                  city={counts.city}
+                />
+              </div>
+            )}
+            {/* Still loading, a city the lists do not know, or a failed call: said once here. */}
+            {data.picks.length > 0 && city && held.length > 0 && counts.state !== "ok" && <CountsStatus city={city} />}
+
+            {/* Three across only from xl: beside the portal sidebar a 1024px screen
+                leaves each card too narrow for the hospital lines. */}
             {data.picks.length > 0 && (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {data.picks.map((p, i) => (
                   <article
                     key={p.plan_key}
@@ -208,10 +243,16 @@ export function PlanMatch({ inputs, minSiLakhs }: { inputs: Partial<UserInputs>;
                       </span>
                       <b className="tabular-nums text-slate-800">{p.completeness}</b>
                     </div>
-                    {/* Cashless hospitals in the client's city on this pick's insurer list. */}
-                    <div className="border-t border-slate-100 pt-2.5">
-                      <InsurerHospitals insurer={p.insurer} city={inputs.city} />
-                    </div>
+                    {/* Cashless hospitals in the client's city on this pick's list, and the
+                        family hospital check. Nothing without a city the lists know, except
+                        "no list" for an insurer we hold none for, which is true anywhere. */}
+                    {city && (counts.state === "ok" || !insurerSlug(p.insurer)) && (
+                      <div className="space-y-2 border-t border-slate-100 pt-3">
+                        <p className="text-[14px] font-bold text-slate-500">{t("hosp_cmp.sec", { city: counts.state === "ok" ? counts.city : city })}</p>
+                        <HospitalCountCell insurer={p.insurer} label={shortInsurer(p.insurer)} city={city} />
+                        <NameCheckCell check={check} insurer={p.insurer} />
+                      </div>
+                    )}
                   </article>
                 ))}
               </div>

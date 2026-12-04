@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { KIND_ORDER, mapsUrl, useListDates, type Hospital, type HospitalKind } from "@/lib/hospitals";
 import { KIND_TONE, KindIcon } from "@/components/hospitals/parts";
+import { hospitalSearchWords, nameHasWords } from "@shared/hospitalMatch";
 
 /*
  * One insurer's cashless hospitals in one city, opened over whatever page the
@@ -21,18 +22,10 @@ const PAGE = 25;
 /** Same rule as the server's WIDELY_ACCEPTED_MIN, for the "on N of 15" line. */
 const LIST_COUNT = 15;
 
-/** Words every list spells differently ("Hospital" vs "Hospitals", "Pvt Ltd").
- *  The search wants every word in the name, so these only cause false misses. */
-const FILLER = new Set(["hospital", "hospitals", "clinic", "clinics", "pvt", "private", "ltd", "limited", "the", "and", "of"]);
-export function searchWords(raw: string): string {
-    const words = raw.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").split(" ").filter(Boolean);
-    const kept = words.filter((w) => !FILLER.has(w));
-    return (kept.length ? kept : words).join(" ");
-}
-export const nameHas = (name: string, words: string) => {
-    const n = name.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ");
-    return words.split(" ").every((w) => n.includes(w));
-};
+/** A typed name -> search words, and the strict test of a returned name. The
+ *  rules live in shared/hospitalMatch.ts, unit-tested there. */
+export const searchWords = (raw: string, city?: string | null) => hospitalSearchWords(raw, city);
+export const nameHas = nameHasWords;
 
 interface SearchResult {
     total: number;
