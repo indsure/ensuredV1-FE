@@ -1,144 +1,143 @@
-import { useEffect, useMemo, useState } from "react";
-import { Hospital as HospitalIcon, Loader2 } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Hospital as HospitalIcon } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { useAgent } from "@/context/AgentContext";
-import { fetchInsurerMeta, searchCity, UnknownPlace, useCityCounts, type Hospital } from "@/lib/hospitals";
-import { InsurerHospitals } from "@/components/hospitals/InsurerHospitals";
-import { nameHas, searchWords } from "@/components/hospitals/HospitalPanel";
+import { useCityCounts } from "@/lib/hospitals";
+import type { ComparisonExtra } from "@/components/ComparisonView";
+import { shortInsurer } from "@/components/agent/PlanMatch";
+import { CountsStatus, HospitalCountCell, NameCheckCell, NameCheckForm, useNameCheck } from "@/components/hospitals/hospitalChecks";
 import { cityForSearch, insurerSlug } from "@shared/hospitalMatch";
 
 /*
- * Compare: cashless hospitals for each insurer in the comparison, in a city the
- * advisor picks (their own profile city to start). Plus "Is a hospital on these
- * lists?": one search of the city by name answers every insurer at once.
+ * Compare (advisor portal only): cashless hospitals as a section under the
+ * comparison table, one column per plan. A city the advisor picks (their
+ * profile city to start), each plan's count there, and "Is a hospital on these
+ * lists?": one search of the city by name answers every plan at once.
  *
  * Wording as everywhere: "on X's list we hold". A name not found is not proof
  * the hospital refuses cashless.
  */
 
-type Check =
-    | { state: "idle" }
-    | { state: "loading" }
-    | { state: "failed" }
-    | { state: "unknown" }
-    | { state: "many"; n: number }
-    | { state: "done"; name: string; rows: { label: string; hit: Hospital | null }[] };
+/** The city box: "Show" sets the city. Rendered twice (table and phone), so the id is per copy. */
+function CityForm({ value, onChange, onSubmit }: { value: string; onChange: (v: string) => void; onSubmit: () => void }) {
+    const { t } = useLanguage();
+    const id = useId();
+    return (
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+            <label htmlFor={id} className="sr-only">{t("hosp_cmp.city_label")}</label>
+            <input
+                id={id}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder={t("hosp_cmp.city_ph")}
+                className="min-h-[48px] min-w-[10rem] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-[16px] outline-none focus:border-[#0D9488]"
+            />
+            <button type="submit" className="min-h-[48px] shrink-0 rounded-xl border border-[#0D9488] bg-white px-4 text-[15px] font-semibold text-[#0f766e] hover:bg-teal-50">
+                {t("hosp_cmp.city_btn")}
+            </button>
+        </form>
+    );
+}
 
-export function CompareHospitals({ insurers }: { insurers: (string | null | undefined)[] }) {
+/** The hospital rows for a comparison, or null when there are no plans. */
+export function useCompareHospitalBlock(insurers: (string | null | undefined)[]): ComparisonExtra | null {
     const { t } = useLanguage();
     const { agent } = useAgent();
-    const [typedCity, setTypedCity] = useState(() => cityForSearch(agent?.location) ?? "");
-    const [city, setCity] = useState<string | null>(() => cityForSearch(agent?.location));
+    const profileCity = cityForSearch(agent?.location);
+    const [typedCity, setTypedCity] = useState(() => profileCity ?? "");
+    const [city, setCity] = useState<string | null>(() => profileCity);
+    const [editing, setEditing] = useState(false);
     const [typedName, setTypedName] = useState("");
-    const [check, setCheck] = useState<Check>({ state: "idle" });
 
     // The advisor profile can arrive after the first render: fill the city then, once.
-    const profileCity = cityForSearch(agent?.location);
     useEffect(() => {
         if (profileCity && !city && !typedCity) { setTypedCity(profileCity); setCity(profileCity); }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [profileCity]);
 
-    // One entry per list we hold (two Star plans = one Star line), plus the names we hold none for.
-    const { held, notHeld } = useMemo(() => {
-        const seen = new Set<string>();
-        const held: { name: string; slug: string }[] = [];
-        const notHeld: string[] = [];
-        for (const name of insurers) {
-            if (!name) continue;
-            const slug = insurerSlug(name);
-            if (!slug) { if (!notHeld.includes(name)) notHeld.push(name); continue; }
-            if (!seen.has(slug)) { seen.add(slug); held.push({ name, slug }); }
-        }
-        return { held, notHeld };
-    }, [insurers]);
-    const counts = useCityCounts(city); // the same cached call the insurer lines make
-    const cityUnknown = counts.state === "unknown";
+    const key = insurers.map((n) => n ?? "").join("|");
+    // Each list we hold once: two Star plans need one search, not two.
+    const held = useMemo(() => {
+        const out: string[] = [];
+        for (const n of insurers) { const s = insurerSlug(n); if (s && !out.includes(s)) out.push(s); }
+        return out;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key]);
+    const counts = useCityCounts(city); // the same cached call every count cell makes
+    const { check, run } = useNameCheck(city, held);
 
-    if (held.length === 0 && notHeld.length === 0) return null;
+    if (insurers.length === 0) return null;
 
-    const runCheck = async () => {
-        const words = searchWords(typedName);
-        if (!city || !words) return;
-        setCheck({ state: "loading" });
-        try {
-            const [s, meta] = await Promise.all([searchCity(city, words), fetchInsurerMeta()]);
-            const named = s.results.filter((h) => nameHas(h.name, words));
-            if (named.length === 0 && s.total > s.results.length) { setCheck({ state: "many", n: s.total }); return; }
-            const rows = held.map(({ name, slug }) => ({
-                label: meta.find((m) => m.slug === slug)?.label ?? name,
-                hit: named.find((h) => h.insurers.includes(slug)) ?? null,
-            }));
-            // Only 25 rows come back: a miss on a cut-short page is not a miss.
-            if (s.total > s.results.length && rows.some((r) => !r.hit)) { setCheck({ state: "many", n: s.total }); return; }
-            setCheck({ state: "done", name: typedName.trim(), rows });
-        } catch (e) {
-            setCheck({ state: e instanceof UnknownPlace ? "unknown" : "failed" });
-        }
-    };
+    const shownCity = counts.state === "ok" || counts.state === "unknown" ? counts.city : city;
+    const applyCity = () => { setCity(cityForSearch(typedCity)); setEditing(false); };
 
-    const field = "min-h-[48px] rounded-xl border border-slate-200 bg-white px-3 text-[16px] outline-none focus:border-[#0D9488]";
-    const btn = "shrink-0 min-h-[48px] px-4 rounded-xl text-[15px] font-semibold";
-
-    return (
-        <section className="rounded-2xl border border-slate-100 bg-white p-5 sm:p-6 space-y-5" aria-labelledby="cmp-hosp-h">
-            <div>
-                <div className="flex items-center gap-2">
-                    <HospitalIcon className="w-5 h-5 text-[#0D9488]" aria-hidden="true" />
-                    <h3 id="cmp-hosp-h" className="text-lg font-bold text-slate-900">{t("hosp_cmp.title")}</h3>
-                </div>
-                <p className="mt-1 text-[14px] text-slate-600">{t("hosp_cmp.sub")}</p>
+    const head = (
+        <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <HospitalIcon className="h-5 w-5 text-[#0D9488]" aria-hidden="true" />
+                <h3 className="text-[17px] font-bold text-slate-900">
+                    {shownCity ? t("hosp_cmp.sec", { city: shownCity }) : t("hosp_cmp.sec_nocity")}
+                </h3>
+                {city && !editing && (
+                    <button
+                        type="button"
+                        onClick={() => setEditing(true)}
+                        className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-[14px] font-semibold text-[#0f766e] hover:border-[#0D9488]"
+                    >
+                        {t("hosp_cmp.change_city")}
+                    </button>
+                )}
             </div>
-
-            <form
-                className="flex flex-wrap gap-2"
-                onSubmit={(e) => { e.preventDefault(); setCity(cityForSearch(typedCity)); setCheck({ state: "idle" }); }}
-            >
-                <label htmlFor="cmp-hosp-city" className="sr-only">{t("hosp_cmp.city_label")}</label>
-                <input id="cmp-hosp-city" value={typedCity} onChange={(e) => setTypedCity(e.target.value)} placeholder={t("hosp_cmp.city_ph")} className={`${field} flex-1 min-w-[10rem]`} />
-                <button type="submit" className={`${btn} border border-[#0D9488] text-[#0f766e] bg-white hover:bg-teal-50`}>{t("hosp_cmp.city_btn")}</button>
-            </form>
-
-            {!city ? (
-                <p className="text-[14px] text-slate-500">{t("hosp_cmp.need_city")}</p>
-            ) : (
-                <div className="space-y-2.5">
-                    {held.map(({ name, slug }) => <InsurerHospitals key={slug} insurer={name} city={city} showNoList />)}
-                    {cityUnknown && <p className="text-[14px] text-slate-600">{t("hosp_cust.unknown_city", { city })}</p>}
+            {(editing || !city) && <CityForm value={typedCity} onChange={setTypedCity} onSubmit={applyCity} />}
+            {!city && <p className="text-[14px] text-slate-500">{t("hosp_cmp.need_city")}</p>}
+            <CountsStatus city={city} />
+            {/* Above the rows, not in the table's narrow first column. */}
+            {held.length > 0 && counts.state === "ok" && (
+                <div className="pt-2">
+                    <NameCheckForm
+                        title={t("hosp_cmp.check", { city: counts.city })}
+                        value={typedName}
+                        onChange={setTypedName}
+                        onRun={() => void run(typedName)}
+                        check={check}
+                        insurers={insurers}
+                        city={counts.city}
+                    />
                 </div>
             )}
-            {notHeld.length > 0 && <p className="text-[14px] text-slate-500">{t("hosp_line.no_list", { ins: notHeld.join(", ") })}</p>}
-
-            {city && held.length > 0 && !cityUnknown && (
-                <div className="border-t border-slate-100 pt-4 space-y-3">
-                    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void runCheck(); }}>
-                        <label htmlFor="cmp-hosp-q" className="block text-[15px] font-semibold text-slate-900">{t("hosp_cmp.check", { city })}</label>
-                        <div className="flex gap-2">
-                            <input id="cmp-hosp-q" type="search" value={typedName} onChange={(e) => setTypedName(e.target.value)} placeholder={t("rpt_hosp.check_ph")} className={`${field} flex-1 min-w-0`} />
-                            <button type="submit" className={`${btn} bg-[#0D9488] text-white hover:bg-[#0f766e]`}>{t("rpt_hosp.check_btn")}</button>
-                        </div>
-                    </form>
-                    <div aria-live="polite">
-                        {check.state === "loading" && <p className="flex items-center gap-2 text-[14px] text-slate-500"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />{t("hosp_panel.loading")}</p>}
-                        {check.state === "failed" && <p className="text-[14px] text-slate-600">{t("hosp_panel.failed")}</p>}
-                        {check.state === "unknown" && <p className="text-[14px] text-slate-600">{t("hosp_cust.unknown_city", { city })}</p>}
-                        {check.state === "many" && <p className="text-[14px] text-slate-600">{t("hosp_cmp.many", { n: check.n.toLocaleString("en-IN") })}</p>}
-                        {check.state === "done" && (
-                            <ul className="space-y-2">
-                                {check.rows.map((r) => (
-                                    <li key={r.label} className="flex flex-wrap items-baseline gap-x-2 text-[15px]">
-                                        <span className="font-semibold text-slate-900">{r.label}:</span>
-                                        {r.hit
-                                            ? <span className="text-emerald-700">{t("hosp_cmp.on", { name: r.hit.name, area: r.hit.area || r.hit.city })}</span>
-                                            : <span className="text-slate-600">{t("hosp_cmp.not_on", { name: check.name })}</span>}
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </div>
-                    <p className="text-[14px] text-slate-500">{t("hosp_panel.note")}</p>
-                </div>
-            )}
-        </section>
+        </div>
     );
+
+    const rows: ComparisonExtra["rows"] = [];
+    if (city && shownCity && counts.state !== "unknown" && counts.state !== "failed") {
+        rows.push({
+            key: "hosp_count",
+            label: (
+                <div className="space-y-0.5">
+                    <p className="text-[15px] font-semibold leading-snug text-slate-800">{t("hosp_cmp.count_q", { city: shownCity })}</p>
+                    <p className="text-[14px] text-slate-500">{t("hosp_cmp.count_help")}</p>
+                </div>
+            ),
+            cells: insurers.map((ins, i) => (
+                <HospitalCountCell key={i} insurer={ins} label={ins ? shortInsurer(ins) : undefined} city={city} />
+            )),
+        });
+        if (check.state === "done") {
+            rows.push({
+                key: "hosp_check",
+                label: <p className="text-[15px] font-semibold leading-snug text-slate-800 break-words">{t("hosp_cmp.check_row", { name: check.name })}</p>,
+                cells: insurers.map((ins, i) => (
+                    <NameCheckCell key={i} check={check} insurer={ins} label={ins ? shortInsurer(ins) : undefined} />
+                )),
+            });
+        }
+    }
+
+    return {
+        id: "hospitals",
+        title: t("hosp_cmp.sec_nocity"),
+        head,
+        rows,
+        foot: rows.length > 0 ? <p className="text-[14px] text-slate-500">{t("hosp_panel.note")}</p> : undefined,
+    };
 }

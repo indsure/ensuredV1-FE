@@ -4,7 +4,7 @@ import { Loader2, Scale, Zap, Upload, Search, Plus, X, ArrowRight, ChevronRight,
 import { apiFetch } from "@/lib/api";
 import SavedComparisons from "@/components/agent/SavedComparisons";
 import ComparisonShareBar from "@/components/agent/ComparisonShareBar";
-import { CompareHospitals } from "@/components/hospitals/CompareHospitals";
+import { useCompareHospitalBlock } from "@/components/hospitals/CompareHospitals";
 import { useLanguage } from "@/i18n/LanguageContext";
 import ComparisonView, { SIDE_PALETTE } from "@/components/ComparisonView";
 import { type ComparisonResult } from "@/lib/wordingProfile";
@@ -235,6 +235,8 @@ export default function CatalogCompare() {
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [comparing, setComparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Cashless hospitals as rows of the comparison table (advisor portal only).
+  const hospitalRows = useCompareHospitalBlock(result?.sides.map((s) => s.insurer) ?? []);
 
   // The advisor's preferred list, and the cover the top 3 is ranked for. A
   // calculator report links here with ?minSI= (lakhs); otherwise ₹10 lakh.
@@ -467,13 +469,12 @@ export default function CatalogCompare() {
 
           {!comparing && result && (
             <div className="mt-6 space-y-6">
-              <ComparisonView data={result} audience="advisor" />
+              <ComparisonView data={result} audience="advisor" extra={hospitalRows} />
               {/* The catalogue compare had no way to share at all, so this table
                   left the product as a screenshot. Same component the uploaded
                   comparison uses, and the same public link: no profiles are
                   passed because a catalogue comparison has none. */}
               <ComparisonShareBar data={result} />
-              <CompareHospitals insurers={result.sides.map((s) => s.insurer)} />
             </div>
           )}
 

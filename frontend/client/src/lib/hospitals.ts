@@ -105,10 +105,22 @@ export type CityCounts =
     | { state: "failed" }
     | { state: "ok"; city: string; counts: Record<string, number>; any: number; meta: InsurerMeta[] };
 
+/* "Try again" after a failed call (a busy minute, a 429): every count on the
+ * page asks again together, so cells and their section never disagree. The
+ * failed call is already gone from the cache, so this is one new call. */
+const retryListeners = new Set<() => void>();
+export function retryHospitalCounts() { retryListeners.forEach((f) => f()); }
+
 /** How many hospitals in a city are on each insurer's list we hold. */
 export function useCityCounts(rawCity: string | null | undefined): CityCounts {
     const city = cityForSearch(rawCity);
     const [out, setOut] = useState<CityCounts>(city ? { state: "loading" } : { state: "none" });
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+        const again = () => setAttempt((a) => a + 1);
+        retryListeners.add(again);
+        return () => { retryListeners.delete(again); };
+    }, []);
     useEffect(() => {
         if (!city) { setOut({ state: "none" }); return; }
         let alive = true;
@@ -122,6 +134,6 @@ export function useCityCounts(rawCity: string | null | undefined): CityCounts {
             })
             .catch((e) => { if (alive) setOut(e instanceof UnknownPlace ? { state: "unknown", city } : { state: "failed" }); });
         return () => { alive = false; };
-    }, [city]);
+    }, [city, attempt]);
     return out;
 }
