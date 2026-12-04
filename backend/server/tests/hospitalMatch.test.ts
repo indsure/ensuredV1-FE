@@ -24,6 +24,13 @@ test("insurer names map to the lists we hold", () => {
         ["Edelweiss Tokio Life", null],
         // "life" inside another word is not a life insurer.
         ["Star Health Lifeline plan", "star_health"],
+        // Short names advisors type into the claim and customer forms.
+        ["Star", "star_health"],
+        ["Care", "care_health"],
+        ["Tata", "tata_aig"],
+        ["ABHI", "aditya_birla"],
+        ["Tata AIA Life", null],
+        ["Startup Health Co", null],
         ["New India Assurance", null],
         ["", null],
         [null as unknown as string, null],

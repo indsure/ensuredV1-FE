@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowRight, Check, HelpCircle, Loader2, Plus, Star, Targ
 import { apiFetch } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { UserInputs } from "@/lib/health-engine-logic";
+import { InsurerHospitals } from "@/components/hospitals/InsurerHospitals";
 
 /**
  * Client Plan Match, advisor portal only. The best plan from each of the
@@ -206,6 +207,10 @@ export function PlanMatch({ inputs, minSiLakhs }: { inputs: Partial<UserInputs>;
                         <span className="block h-full rounded-full bg-[#0D9488]" style={{ width: `${p.completeness}%` }} />
                       </span>
                       <b className="tabular-nums text-slate-800">{p.completeness}</b>
+                    </div>
+                    {/* Cashless hospitals in the client's city on this pick's insurer list. */}
+                    <div className="border-t border-slate-100 pt-2.5">
+                      <InsurerHospitals insurer={p.insurer} city={inputs.city} />
                     </div>
                   </article>
                 ))}

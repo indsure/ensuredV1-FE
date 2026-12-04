@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { apiFetch } from "@/lib/api";
+import { cityForSearch } from "@shared/hospitalMatch";
 
 /** Shared by the hospital finder (/find-provider) and a hospital's own page. */
 
@@ -49,4 +52,76 @@ export function useListDates() {
     };
     const isOld = (iso: string | null) => !!iso && (Date.now() - new Date(`${iso}T00:00:00`).getTime()) / 86400000 > OLD_LIST_DAYS;
     return { fmtDate, isOld };
+}
+
+/* ── Shared reads for the portal (calculator, compare, customer, claims) ──
+ * The API allows 300 calls per 15 minutes per address, for the whole portal.
+ * So one page asks once per city (one call carries every insurer's count) and
+ * repeats of the same address within a page load are answered from memory. */
+
+/** A 400 from the search: the city is not one the lists know. */
+export class UnknownPlace extends Error {}
+
+const cache = new Map<string, Promise<any>>();
+/** GET once per page load. A failure is forgotten, so a later try asks again. */
+export function getHospitalsJson(url: string): Promise<any> {
+    let p = cache.get(url);
+    if (!p) {
+        p = apiFetch(url).then(async (r) => {
+            if (r.status === 400) throw new UnknownPlace(url);
+            if (!r.ok) throw new Error(String(r.status));
+            return r.json();
+        });
+        p.catch(() => cache.delete(url));
+        cache.set(url, p);
+    }
+    return p;
+}
+
+export async function fetchInsurerMeta(): Promise<InsurerMeta[]> {
+    const m = await getHospitalsJson("/api/hospitals/meta");
+    return m.insurers ?? [];
+}
+
+export interface CitySearch {
+    total: number;
+    totalAnyInsurer: number;
+    results: Hospital[];
+    insurerCounts: { insurer_slug: string; hospital_count: number }[];
+}
+
+/** One search of a city (and, optionally, a name), all insurers at once. */
+export function searchCity(city: string | null, q?: string): Promise<CitySearch> {
+    const p = new URLSearchParams();
+    if (city) p.set("city", city);
+    if (q) p.set("q", q);
+    return getHospitalsJson(`/api/hospitals/search?${p}`);
+}
+
+export type CityCounts =
+    | { state: "none" }        // no city given
+    | { state: "loading" }
+    | { state: "unknown"; city: string } // the lists do not know this place
+    | { state: "failed" }
+    | { state: "ok"; city: string; counts: Record<string, number>; any: number; meta: InsurerMeta[] };
+
+/** How many hospitals in a city are on each insurer's list we hold. */
+export function useCityCounts(rawCity: string | null | undefined): CityCounts {
+    const city = cityForSearch(rawCity);
+    const [out, setOut] = useState<CityCounts>(city ? { state: "loading" } : { state: "none" });
+    useEffect(() => {
+        if (!city) { setOut({ state: "none" }); return; }
+        let alive = true;
+        setOut({ state: "loading" });
+        Promise.all([searchCity(city), fetchInsurerMeta()])
+            .then(([s, meta]) => {
+                if (!alive) return;
+                const counts: Record<string, number> = {};
+                for (const c of s.insurerCounts ?? []) counts[c.insurer_slug] = c.hospital_count;
+                setOut({ state: "ok", city, counts, any: s.totalAnyInsurer ?? s.total, meta });
+            })
+            .catch((e) => { if (alive) setOut(e instanceof UnknownPlace ? { state: "unknown", city } : { state: "failed" }); });
+        return () => { alive = false; };
+    }, [city]);
+    return out;
 }

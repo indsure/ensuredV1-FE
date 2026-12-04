@@ -8,6 +8,7 @@ import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useAgent } from "@/context/AgentContext";
 import { CustomerActions, CustomerClaims, MergeCustomer } from "@/components/agent/CustomerExtras";
 import FamilyCard from "@/components/agent/FamilyCard";
+import { CustomerHospitals } from "@/components/hospitals/CustomerHospitals";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { BackLink } from "@/components/agent/BackLink";
 import { Button } from "@/components/ui/button";
@@ -462,6 +463,15 @@ export default function CustomerDetail() {
               )}
             </CardContent>
           </Card>
+
+          {/* CASHLESS HOSPITALS near the customer, for the insurers of their live health policies. */}
+          <CustomerHospitals
+            city={customer.city}
+            insurers={policies
+              .filter(p => (p.insurance_type || "health") === "health" && (!p.expiry_date || p.expiry_date.slice(0, 10) >= new Date().toISOString().slice(0, 10)))
+              .map(p => p.insurer)}
+            onEditCity={() => { setEditOpen(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          />
 
           {/* POLICIES TABLE */}
           <Card className="border-slate-100 shadow-sm overflow-hidden">

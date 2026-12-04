@@ -194,7 +194,8 @@
     "help": "Help",
     "plan": "Plan & payments",
     "nav_life": "Life",
-    "life_all": "Life and term policies"
+    "life_all": "Life and term policies",
+    "nav_hospitals": "Cashless hospitals"
   },
   "ahome": {
     "load_failed": "Could not load your home page.",
@@ -5794,5 +5795,44 @@
     "all": "See all {{n}} hospitals",
     "some_all": "Some hospitals in {{city}} on {{ins}}'s list",
     "zone": "Network hospitals named in the policy papers"
+  },
+  "hosp_line": {
+    "on_list": "{{n}} hospitals in {{city}} on {{ins}}'s list",
+    "on_list_1": "1 hospital in {{city}} on {{ins}}'s list",
+    "see": "See the list",
+    "no_list": "We hold no hospital list for {{ins}}.",
+    "none": "No hospitals in {{city}} on {{ins}}'s list we hold."
+  },
+  "hosp_cust": {
+    "title": "Cashless hospitals near {{city}}",
+    "title_plain": "Cashless hospitals",
+    "no_city": "Add the customer's city to see the hospitals on their insurers' lists.",
+    "unknown_city": "We could not find \"{{city}}\" in our hospital lists. Try the town or city name, like Pune or Indore.",
+    "edit_city": "Edit city"
+  },
+  "hosp_cmp": {
+    "title": "Cashless hospitals for these insurers",
+    "sub": "From the hospital lists we hold. Change the city to your customer's.",
+    "city_label": "City",
+    "city_ph": "City, like Pune",
+    "city_btn": "Show",
+    "need_city": "Type a city to see each insurer's hospitals there.",
+    "check": "Is a hospital in {{city}} on these lists?",
+    "many": "{{n}} hospitals match. Type more of the name.",
+    "on": "On the list: {{name}}, {{area}}",
+    "not_on": "\"{{name}}\" not found on the list we hold"
+  },
+  "hosp_claim": {
+    "on": "{{name}} ({{place}}) is on {{ins}}'s list we hold.",
+    "on_more": "{{name}} ({{place}}) is on {{ins}}'s list we hold, with {{n}} more by this name in {{city}}.",
+    "on_cities": "A hospital by this name is on {{ins}}'s list in: {{cities}}. Check it is the same hospital.",
+    "other": "\"{{name}}\" is not on {{ins}}'s list we hold. A hospital by this name is on other insurers' lists in: {{cities}}.",
+    "other_city": "\"{{name}}\" is not on {{ins}}'s list we hold in {{city}}, but it is on other insurers' lists there.",
+    "none": "We could not find \"{{name}}\" on our lists. Names are written differently, so check with the TPA.",
+    "none_city": "We could not find \"{{name}}\" in {{city}} on our lists. Names are written differently, so check with the TPA.",
+    "many": "Many hospitals match \"{{name}}\". Add the city to the hospital name, like \"{{name}}, Pune\".",
+    "not_others": "{{n}} other hospitals by this name in {{city}} are not on it, so check the address.",
+    "not_others_1": "1 other hospital by this name in {{city}} is not on it, so check the address.",
+    "note": "Lists change. Confirm cashless with the TPA or the hospital desk."
   }
 }

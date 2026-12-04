@@ -8,6 +8,7 @@ Disallow: /agent/dashboard
 Disallow: /agent/uploads
 Disallow: /agent/policies
 Disallow: /agent/customers
+Disallow: /agent/hospitals
 Disallow: /agent/leads
 Disallow: /agent/renewals
 Disallow: /agent/my-queue
