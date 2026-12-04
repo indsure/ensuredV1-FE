@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { Cake, HeartPulse, Lock, MessageCircle, Phone, Play, RefreshCw, ShieldPlus, UserPlus } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
@@ -58,7 +58,10 @@ function greetingKey() {
 }
 
 export default function DashboardNew() {
-  const [, setLocation] = useLocation();
+  const [path, setLocation] = useLocation();
+  // Due / Overdue tab, kept in the URL so Back from a policy lands on the same tab.
+  const lateView = new URLSearchParams(useSearch()).get("renewals") === "overdue";
+  const setLateView = (on: boolean) => setLocation(on ? `${path}?renewals=overdue` : path, { replace: true });
   const { agent, creditsRemaining, refresh: refreshAgent } = useAgent();
   const { t, locale } = useLanguage();
   const shortInr = (n: number) => shortInrFor(n, locale);
@@ -84,6 +87,7 @@ export default function DashboardNew() {
   const [chartType, setChartType] = useState("all");
   const [showAllWeek, setShowAllWeek] = useState(false);
   const [showAllMonth, setShowAllMonth] = useState(false);
+  const [showAllLate, setShowAllLate] = useState(false);
 
   const load = useCallback(async () => {
     if (!agent?.agentId) return;
@@ -199,12 +203,20 @@ export default function DashboardNew() {
   // LIC policies count in the tiles and the by-type list; s.money (renewal chart) stays checked-only.
   const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? []), [rows, today, lic]);
   const due = useMemo(() => dueList(rows, today, { replaced }), [rows, today, replaced]);
-  const { week, month } = useMemo(() => splitDue(due), [due]);
-  const weekShown = typeFilter === "all" ? week : week.filter((d) => d.type === typeFilter);
-  const monthShown = typeFilter === "all" ? month : month.filter((d) => d.type === typeFilter);
-  // The tile is exactly the rows of the two lists below: late ones plus the next 30 days.
-  const lateCount = due.filter((d) => d.days < 0).length;
+  const { late, week, month } = useMemo(() => splitDue(due), [due]);
+  const byType = (list: Due[]) => (typeFilter === "all" ? list : list.filter((d) => d.type === typeFilter));
+  const lateShown = byType(late);
+  const weekShown = byType(week);
+  const monthShown = byType(month);
+  // The tile is exactly the rows of the lists below: late ones plus the next 30 days.
+  const lateCount = late.length;
   const next30Sum = sumDue(due);
+  const lateSum = sumDue(lateShown);
+  // Red only while an overdue row is still open: once each is marked renewed or lost, nothing is left to chase.
+  const lateOpen = lateShown.filter((d) => {
+    const st = statuses?.get(renewalKey(d.row.id, d.date));
+    return st !== "renewed" && st !== "lost";
+  }).length;
   const weekSum = sumDue(weekShown);
   const monthSum = sumDue(monthShown);
   const listTypes = useMemo(
@@ -386,7 +398,33 @@ export default function DashboardNew() {
 
           {/* 2 + 3. RENEWALS */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-bold text-slate-900">{t("ahome.renewals")}</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-xl font-bold text-slate-900">{t("ahome.renewals")}</h2>
+              {/* Due / Overdue. Counts follow the type filter, so they match the list you switch to. */}
+              <div className="inline-flex rounded-xl bg-slate-100 p-1" role="tablist" aria-label={t("ahome.views_label")}>
+                {([false, true] as const).map((on) => {
+                  const count = on ? lateShown.length : weekShown.length + monthShown.length;
+                  const selected = lateView === on;
+                  return (
+                    <button
+                      key={on ? "late" : "due"}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setLateView(on)}
+                      className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-bold ${selected ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                    >
+                      {on ? t("ahome.tab_late") : t("ahome.tab_due")}
+                      {count > 0 && (
+                        <span className={`rounded-full px-2 py-0.5 text-sm font-extrabold tabular-nums ${on && lateOpen > 0 ? "bg-red-600 text-white" : selected ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`}>
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             {listTypes.length > 1 && (
               <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1" role="group" aria-label={t("ahome.filter_label")}>
                 {["all", ...listTypes].map((ty) => (
@@ -404,52 +442,78 @@ export default function DashboardNew() {
             )}
           </div>
 
-          <DueCard
-            title={t("ahome.week_title")}
-            tone="amber"
-            desc={t("ahome.week_desc", { date: dateText(new Date(today.getTime() + 7 * 86_400_000)) })}
-            sum={weekSum}
-            money={paid}
-            items={weekShown}
-            showAll={showAllWeek}
-            onShowAll={() => setShowAllWeek((v) => !v)}
-            empty={t("ahome.week_empty")}
-            holder={holder}
-            people={people}
-            dateText={dateText}
-            shortInr={shortInr}
-            typeName={typeName}
-            onOpen={(id) => setLocation(`/agent/policies/${id}`)}
-            statuses={statuses}
-            canEdit={paid}
-            onStatus={changeStatus}
-            saving={saving}
-          />
+          {lateView ? (
+            <DueCard
+              title={t("ahome.late_title")}
+              tone={lateOpen > 0 ? "red" : "slate"}
+              desc={t("ahome.late_desc", { days: LATE_WINDOW_DAYS })}
+              sum={lateSum}
+              money={paid}
+              items={lateShown}
+              showAll={showAllLate}
+              onShowAll={() => setShowAllLate((v) => !v)}
+              empty={t("ahome.late_empty", { days: LATE_WINDOW_DAYS })}
+              holder={holder}
+              people={people}
+              dateText={dateText}
+              shortInr={shortInr}
+              typeName={typeName}
+              onOpen={(id) => setLocation(`/agent/policies/${id}`)}
+              statuses={statuses}
+              canEdit={paid}
+              onStatus={changeStatus}
+              saving={saving}
+            />
+          ) : (
+            <>
+              <DueCard
+                title={t("ahome.week_title")}
+                tone="amber"
+                desc={t("ahome.week_desc", { date: dateText(new Date(today.getTime() + 7 * 86_400_000)) })}
+                sum={weekSum}
+                money={paid}
+                items={weekShown}
+                showAll={showAllWeek}
+                onShowAll={() => setShowAllWeek((v) => !v)}
+                empty={t("ahome.week_empty")}
+                holder={holder}
+                people={people}
+                dateText={dateText}
+                shortInr={shortInr}
+                typeName={typeName}
+                onOpen={(id) => setLocation(`/agent/policies/${id}`)}
+                statuses={statuses}
+                canEdit={paid}
+                onStatus={changeStatus}
+                saving={saving}
+              />
 
-          <DueCard
-            title={t("ahome.month_title")}
-            tone="teal"
-            desc={t("ahome.month_desc", {
-              from: dateText(new Date(today.getTime() + 8 * 86_400_000)),
-              to: dateText(new Date(today.getTime() + 30 * 86_400_000)),
-            })}
-            sum={monthSum}
-            money={paid}
-            items={monthShown}
-            showAll={showAllMonth}
-            onShowAll={() => setShowAllMonth((v) => !v)}
-            empty={t("ahome.month_empty")}
-            holder={holder}
-            people={people}
-            dateText={dateText}
-            shortInr={shortInr}
-            typeName={typeName}
-            onOpen={(id) => setLocation(`/agent/policies/${id}`)}
-            statuses={statuses}
-            canEdit={paid}
-            onStatus={changeStatus}
-            saving={saving}
-          />
+              <DueCard
+                title={t("ahome.month_title")}
+                tone="teal"
+                desc={t("ahome.month_desc", {
+                  from: dateText(new Date(today.getTime() + 8 * 86_400_000)),
+                  to: dateText(new Date(today.getTime() + 30 * 86_400_000)),
+                })}
+                sum={monthSum}
+                money={paid}
+                items={monthShown}
+                showAll={showAllMonth}
+                onShowAll={() => setShowAllMonth((v) => !v)}
+                empty={t("ahome.month_empty")}
+                holder={holder}
+                people={people}
+                dateText={dateText}
+                shortInr={shortInr}
+                typeName={typeName}
+                onOpen={(id) => setLocation(`/agent/policies/${id}`)}
+                statuses={statuses}
+                canEdit={paid}
+                onStatus={changeStatus}
+                saving={saving}
+              />
+            </>
+          )}
 
           {/* 4. WORTH A CALL */}
           <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -824,7 +888,7 @@ function DueCard({
   title, tone, desc, sum, money, items, showAll, onShowAll, empty, holder, people, dateText, shortInr, typeName, onOpen,
   statuses, canEdit, onStatus, saving,
 }: {
-  title: string; tone: "amber" | "teal"; desc: string; sum: { amount: number; priced: number }; money: boolean; items: Due[];
+  title: string; tone: "amber" | "teal" | "red" | "slate"; desc: string; sum: { amount: number; priced: number }; money: boolean; items: Due[];
   showAll: boolean; onShowAll: () => void; empty: string; holder: (r: HomeRow) => string;
   people: Map<string, Person>; dateText: (d: Date) => string; shortInr: (n: number) => string;
   typeName: (ty: string) => string; onOpen: (id: string) => void;
@@ -858,7 +922,7 @@ function DueCard({
       <div className="border-b border-slate-100 px-5 py-4">
         <h3 className="flex items-center gap-2.5 text-lg font-bold text-slate-900">
           {title}
-          <span className={`rounded-full px-2.5 py-0.5 text-sm font-extrabold ${tone === "amber" ? "bg-amber-400 text-slate-900" : "bg-[#0D9488] text-white"}`}>{items.length}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-sm font-extrabold ${tone === "amber" ? "bg-amber-400 text-slate-900" : tone === "red" ? "bg-red-600 text-white" : tone === "slate" ? "bg-slate-200 text-slate-700" : "bg-[#0D9488] text-white"}`}>{items.length}</span>
         </h3>
         <p className="mt-0.5 text-sm text-slate-500">
           {desc}{" "}
