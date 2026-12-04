@@ -22,7 +22,7 @@ type Result =
     | { kind: "on_cities"; label: string; cities: string }
     | { kind: "other"; label: string; city: string | null; cities: string }
     | { kind: "none"; label: string; city: string | null }
-    | { kind: "many" };
+    | { kind: "many"; city: string | null };
 
 /** "Pune (2), Mumbai (1)" */
 function cityList(rows: Hospital[]): string {
@@ -72,7 +72,7 @@ export function ClaimHospitalCheck({ insurer, hospital, customerId }: {
                 const onList = named.filter((h) => h.insurers.includes(slug));
                 let r: Result;
                 // Only 25 rows come back: a miss on a cut-short page is not a miss.
-                if (onList.length === 0 && s.total > s.results.length) r = { kind: "many" };
+                if (onList.length === 0 && s.total > s.results.length) r = { kind: "many", city };
                 else if (named.length === 0) r = { kind: "none", label, city };
                 else if (onList.length === 0) r = { kind: "other", label, city, cities: cityList(named) };
                 // CHL in Indore has two branches on different lists: say so, or the
@@ -108,7 +108,9 @@ export function ClaimHospitalCheck({ insurer, hospital, customerId }: {
         text = result.city
             ? t("hosp_claim.none_city", { name: namePart, city: result.city })
             : t("hosp_claim.none", { name: namePart });
-    } else if (result?.kind === "many") text = t("hosp_claim.many", { name: namePart });
+    } else if (result?.kind === "many") {
+        text = result.city ? t("hosp_claim.many_city", { name: namePart, city: result.city }) : t("hosp_claim.many", { name: namePart });
+    }
 
     if (!text) return null;
     return (
