@@ -120,5 +120,8 @@ by code only (needs an uploaded policy with no insurer read).
 
 Known limit (follow-up, backend): the server matches plain substrings, so a search for
 "kem" does not find a list that writes "K E M Hospital" (Kotak and Zuno in Pune). Those
-cells read grey "not found", never a false green. Fix: join initials in filter_engine.ts
-(`nameCity` and the query) and deploy to EC2.
+cells read grey "not found", never a false green. The search also matches the city, so a
+hospital named after its own city ("Lucknow Eye Hospital") cannot be pinned down by name
+in a big city and reads "Many names match". Fix both in filter_engine.ts (join initials
+in `nameCity` and the query; an option to match the words in the name only) and deploy
+to EC2.
