@@ -205,7 +205,7 @@ export function PlanMatch({ inputs, minSiLakhs }: { inputs: Partial<UserInputs>;
               </div>
             )}
             {/* Still loading, a city the lists do not know, or a failed call: said once here. */}
-            {data.picks.length > 0 && city && held.length > 0 && counts.state !== "ok" && <CountsStatus city={city} />}
+            {data.picks.length > 0 && city && held.length > 0 && counts.state !== "ok" && <CountsStatus city={city} canEditCity={false} />}
 
             {/* Three across only from xl: beside the portal sidebar a 1024px screen
                 leaves each card too narrow for the hospital lines. */}

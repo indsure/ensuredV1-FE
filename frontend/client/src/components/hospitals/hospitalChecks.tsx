@@ -57,10 +57,19 @@ export function useNameCheck(city: string | null, slugs: string[]) {
             // When no row matches by name (or city), the search fell back to
             // addresses: no hospital in the city has this name on any list.
             const byName = s.results.some((h) => searchFindsByName(h, words));
-            const named = byName ? s.results.filter((h) => nameHasWords(h.name, words)) : [];
             // Only 25 rows come back. Past them, each list's own count of name
             // matches says whether a miss is sure.
             const cut = byName && s.total > s.results.length;
+            // A name holding every typed word wins: "Indore Eye Hospital" in Indore
+            // must not go green on any eye centre. Without the city's words
+            // ("Ruby Hall Pune" -> Ruby Hall Clinic) only when every row is in view.
+            const full = hospitalSearchWords(typed);
+            const strict = (w: string) => s.results.filter((h) => nameHasWords(h.name, w));
+            let named: Hospital[] = [];
+            if (byName) {
+                named = strict(full);
+                if (named.length === 0 && full !== words && !cut) named = strict(words);
+            }
             const onList = new Map((s.insurerCounts ?? []).map((c) => [c.insurer_slug, c.hospital_count]));
             const answers: Record<string, ListAnswer> = {};
             for (const slug of slugs) {
@@ -251,12 +260,15 @@ export function NameCheckForm({ title, help, value, onChange, onRun, check, insu
     );
 }
 
-/** The city's counts when they are not there yet: loading, unknown city, or failed. */
-export function CountsStatus({ city }: { city: string | null }) {
+/** The city's counts when they are not there yet: loading, unknown city, or failed.
+ *  `canEditCity`: the page has a city box, so "try the town name" is advice it can take. */
+export function CountsStatus({ city, canEditCity = true }: { city: string | null; canEditCity?: boolean }) {
     const { t } = useLanguage();
     const counts = useCityCounts(city);
     if (counts.state === "loading") return <p className="text-[14px]"><Loading /></p>;
-    if (counts.state === "unknown") return <p className="text-[14px] text-slate-600">{t("hosp_cust.unknown_city", { city: counts.city })}</p>;
+    if (counts.state === "unknown") {
+        return <p className="text-[14px] text-slate-600">{t(canEditCity ? "hosp_cust.unknown_city" : "hosp_cmp.city_not_held", { city: counts.city })}</p>;
+    }
     if (counts.state === "failed") {
         return (
             <div className="flex flex-wrap items-center gap-3">
