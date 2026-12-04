@@ -99,6 +99,25 @@ says "More than one hospital name matches. Check the name shown for each plan." 
 cards go three across only from 1280px (at 1024px beside the sidebar each card was ~160px
 and the answer broke mid-word).
 
+Second review (after the first commit), both confirmed and fixed:
+- The hospital panel's "found only in the address" line and its "on another insurer's
+  list" check used the new strict word-start test, so a mid-word search ("ockhardt")
+  could read as an address match. They now use the search's own test
+  (`searchFindsByName`). Checked: "ockhardt" in Nagpur finds Wockhardt Heart Hospital.
+- Dropping the city's words let "Indore Eye Hospital" go green on any eye centre. A name
+  holding every typed word now wins; the shorter words count only when every row is in
+  view. Real data: "Lucknow Eye Hospital" (74 eye names) now reads "Many names match"
+  instead of a wrong green, and that line points to See the list, where the full list
+  can be searched.
+- The calculator has no city box, so its unknown-city line is "We could not find
+  "{city}" in our hospital lists." without "try the town name".
+
+Checked in the demo: compare (desktop, phone, Hindi, failed then Try again via a forced
+503, Hindi-typed name), calculator (1024px, phone, Hindi, unknown town Vasco da Gama),
+claims desk check (CHL Indore). Public /compare and shared links: by code only (they
+pass no `extra`, and the table markup without it is unchanged). "Insurer not read" is
+by code only (needs an uploaded policy with no insurer read).
+
 Known limit (follow-up, backend): the server matches plain substrings, so a search for
 "kem" does not find a list that writes "K E M Hospital" (Kotak and Zuno in Pune). Those
 cells read grey "not found", never a false green. Fix: join initials in filter_engine.ts

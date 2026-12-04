@@ -5,7 +5,7 @@ import { apiFetch } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { KIND_ORDER, mapsUrl, useListDates, type Hospital, type HospitalKind } from "@/lib/hospitals";
 import { KIND_TONE, KindIcon } from "@/components/hospitals/parts";
-import { hospitalSearchWords, nameHasWords } from "@shared/hospitalMatch";
+import { hospitalSearchWords, nameHasWords, searchFindsByName } from "@shared/hospitalMatch";
 
 /*
  * One insurer's cashless hospitals in one city, opened over whatever page the
@@ -91,7 +91,7 @@ export function HospitalPanel({ open, onOpenChange, insurer, insurerLabel, listD
                 let other = false;
                 if (!j.total && words && (j.totalAnyInsurer ?? 0) > 0) {
                     const a = await apiFetch(`/api/hospitals/search?${new URLSearchParams({ city, q: words })}`);
-                    if (a.ok) other = ((await a.json()).results as Hospital[]).some((h) => nameHas(h.name, words));
+                    if (a.ok) other = ((await a.json()).results as Hospital[]).some((h) => searchFindsByName(h, words));
                 }
                 if (id !== seq.current) return;
                 setOnOtherList(other);
@@ -128,7 +128,9 @@ export function HospitalPanel({ open, onOpenChange, insurer, insurerLabel, listD
     const total = data?.total ?? 0;
     const filtered = wide || !!kind;
     // The server falls back to the address when no name matches. Say so, never "found".
-    const addressOnly = !!words && rows.length > 0 && !rows.some((h) => nameHas(h.name, words));
+    // The search's own name test (anywhere in the name or city), so "bay" finding
+    // Bombay Hospital is a name match here, as it is in the list below.
+    const addressOnly = !!words && rows.length > 0 && !rows.some((h) => searchFindsByName(h, words));
     const finderUrl = (() => {
         const p = new URLSearchParams({ insurer, city });
         if (q.trim()) p.set("q", q.trim());
