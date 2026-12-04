@@ -18,6 +18,8 @@ export const AgentCompare = lazyWithPreload(() => import("@/pages/agent/Compare"
 export const AgentCatalogCompare = lazyWithPreload(() => import("@/pages/agent/CatalogCompare"));
 export const RiderDirectory = lazyWithPreload(() => import("@/pages/agent/RiderDirectory"));
 export const LicPlanDirectory = lazyWithPreload(() => import("@/pages/agent/LicPlanDirectory"));
+// The public finder, shown inside the portal: same chunk as /find-provider.
+export const AgentHospitals = lazyWithPreload(() => import("@/pages/hospitals"));
 export const LicPolicies = lazyWithPreload(() => import("@/pages/agent/LicPolicies"));
 export const LicPolicyDetail = lazyWithPreload(() => import("@/pages/agent/LicPolicyDetail"));
 export const AddPolicy = lazyWithPreload(() => import("@/pages/agent/AddPolicy"));
@@ -118,6 +120,7 @@ const ROUTE_BY_PATH: Record<string, PreloadableComponent<any>> = {
   "/agent/compare": AgentCatalogCompare,
   "/agent/compare/quotes": AgentCompare,
   "/agent/riders": RiderDirectory,
+  "/agent/hospitals": AgentHospitals,
   "/agent/lic-plans": LicPlanDirectory,
   "/agent/lic": LicPolicies,
   "/agent/settings": SettingsNew,

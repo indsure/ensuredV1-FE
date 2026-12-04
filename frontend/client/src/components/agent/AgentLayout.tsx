@@ -157,6 +157,7 @@ export default function AgentLayout({ children }: AgentLayoutProps) {
           { label: label("layout.nav_compare", "Compare Policies"), href: "/agent/compare" },
           { label: label("layout.nav_calculator", "Cover Calculator"), href: "/agent/calculator" },
           { label: label("layout.claims", "Claims"), href: "/agent/claims" },
+          { label: label("layout.nav_hospitals", "Cashless hospitals"), href: "/agent/hospitals" },
           { label: label("layout.nav_my_website", "My Website"), href: "/agent/my-page" },
         ],
       },

@@ -29,7 +29,7 @@ export function searchWords(raw: string): string {
     const kept = words.filter((w) => !FILLER.has(w));
     return (kept.length ? kept : words).join(" ");
 }
-const nameHas = (name: string, words: string) => {
+export const nameHas = (name: string, words: string) => {
     const n = name.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ");
     return words.split(" ").every((w) => n.includes(w));
 };

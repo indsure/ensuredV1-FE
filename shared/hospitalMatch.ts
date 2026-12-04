@@ -7,14 +7,14 @@
 /** Insurer name as printed on a policy -> the slug in /api/hospitals. Only
  *  insurers whose network list we hold; anything else returns null. */
 const INSURER_SLUGS: [RegExp, string][] = [
-    [/star health/i, "star_health"],
-    [/care health|religare/i, "care_health"],
+    [/star health|^star\b/i, "star_health"],
+    [/care health|religare|^care\b/i, "care_health"],
     [/niva|max bupa/i, "niva_bupa"],
     [/hdfc|apollo munich/i, "hdfc_ergo"],
     [/icici/i, "icici_lombard"],
     [/aditya birla|\babhi\b/i, "aditya_birla"],
     [/bajaj/i, "bajaj_allianz"],
-    [/tata[\s-]*aig/i, "tata_aig"],
+    [/tata[\s-]*aig|^tata\b/i, "tata_aig"],
     [/reliance/i, "reliance"],
     [/manipal|cigna/i, "manipal_cigna"],
     [/kotak/i, "kotak_general"],

@@ -4,6 +4,7 @@ import { Loader2, Scale, Zap, Upload, Search, Plus, X, ArrowRight, ChevronRight,
 import { apiFetch } from "@/lib/api";
 import SavedComparisons from "@/components/agent/SavedComparisons";
 import ComparisonShareBar from "@/components/agent/ComparisonShareBar";
+import { CompareHospitals } from "@/components/hospitals/CompareHospitals";
 import { useLanguage } from "@/i18n/LanguageContext";
 import ComparisonView, { SIDE_PALETTE } from "@/components/ComparisonView";
 import { type ComparisonResult } from "@/lib/wordingProfile";
@@ -472,6 +473,7 @@ export default function CatalogCompare() {
                   comparison uses, and the same public link: no profiles are
                   passed because a catalogue comparison has none. */}
               <ComparisonShareBar data={result} />
+              <CompareHospitals insurers={result.sides.map((s) => s.insurer)} />
             </div>
           )}
 

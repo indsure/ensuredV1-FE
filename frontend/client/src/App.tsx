@@ -50,6 +50,7 @@ import {
   AgentCompare,
   AgentCatalogCompare,
   RiderDirectory,
+  AgentHospitals,
   LicPlanDirectory,
   LicPolicies,
   LicPolicyDetail,
@@ -339,6 +340,10 @@ function App() {
                       </Route>
                       <Route path="/agent/compare">
                         {() => <AgentProtectedRoute><AgentCatalogCompare /></AgentProtectedRoute>}
+                      </Route>
+                      {/* The public hospital finder inside the portal (free plan too, as the public page is). */}
+                      <Route path="/agent/hospitals">
+                        {() => <AgentProtectedRoute><AgentHospitals embedded /></AgentProtectedRoute>}
                       </Route>
                       <Route path="/agent/riders">
                         {() => <AgentProtectedRoute><PaidOnly featureKey="paywall.f_riders"><RiderDirectory /></PaidOnly></AgentProtectedRoute>}

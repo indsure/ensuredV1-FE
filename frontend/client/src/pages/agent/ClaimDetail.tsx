@@ -14,6 +14,7 @@ import { toast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { tOr } from "@/i18n";
 import { formatAmount } from "@/lib/customers";
+import { ClaimHospitalCheck } from "@/components/hospitals/ClaimHospitalCheck";
 import {
   addQuery, CASE_DOCS, CLAIM_SPINE, CLAIM_STATUS_META, deleteClaim, deleteClaimDocument, deleteQuery,
   extendRetention, fetchClaim, formatDate, formatDay, openClaimDocument, PERSONAL_DOCS,
@@ -159,6 +160,9 @@ export default function ClaimDetail() {
           <Stat label={t("claim_detail.insurer")} value={claim.insurer || "—"} />
           <Stat label={t("claim_detail.tpa")} value={claim.tpa || "—"} />
         </div>
+
+        {/* Is the claim's hospital on the insurer's cashless list we hold? */}
+        <ClaimHospitalCheck insurer={claim.insurer} hospital={claim.hospital} customerId={claim.customer_id} />
 
         {(wa || tel) && (
           <div className="flex items-center gap-2">

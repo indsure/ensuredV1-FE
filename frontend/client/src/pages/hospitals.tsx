@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -121,10 +121,12 @@ const chip = "inline-flex items-center gap-1.5 shrink-0 min-h-[42px] px-4 rounde
 const chipOff = "border-[#EFE6D8] bg-white text-[#1F2937] hover:border-[var(--color-teal-600)]";
 const chipOn = "border-[var(--color-teal-600)] bg-[#E6F4F1] text-[#115E59] font-semibold";
 
-export default function HospitalFinder() {
+/** `embedded`: inside the advisor portal (/agent/hospitals): no public header or
+ *  footer, not indexed, shares and hospital pages point at the public finder. */
+export default function HospitalFinder({ embedded = false }: { embedded?: boolean; params?: unknown } = {}) {
     const { t } = useLanguage();
     const { fmtDate, isOld } = useListDates();
-    useSEO(seoFor("/find-provider"));
+    useSEO(embedded ? { ...seoFor("/find-provider"), noindex: true, canonical: "/find-provider" } : seoFor("/find-provider"));
 
     const initial = useMemo(readUrl, []);
     const [meta, setMeta] = useState<Meta | null>(null);
@@ -151,14 +153,18 @@ export default function HospitalFinder() {
     const [bigMap, setBigMap] = useState(false);
     const [locating, setLocating] = useState(false);
     const [locNote, setLocNote] = useState<string | null>(null);
-    // The side map card shows only on wide screens. Checked in script, not just
-    // CSS, so a phone never downloads the map library until "Map" is tapped.
-    const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches);
+    // The side map card shows only when the page itself is wide: inside the portal
+    // the sidebar takes room, so the window width is not enough. 1024px matches the
+    // @5xl (container) classes below. Checked in script, not just CSS, so a phone
+    // never downloads the map library until "Map" is tapped.
+    const mainRef = useRef<HTMLElement>(null);
+    const [wide, setWide] = useState(() => !embedded && typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches);
     useEffect(() => {
-        const mq = window.matchMedia("(min-width: 1024px)");
-        const on = () => setWide(mq.matches);
-        mq.addEventListener("change", on);
-        return () => mq.removeEventListener("change", on);
+        const el = mainRef.current;
+        if (!el || typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver(() => setWide(el.clientWidth >= 1024));
+        ro.observe(el);
+        return () => ro.disconnect();
     }, []);
     const resultsRef = useRef<HTMLDivElement>(null);
     const pickerRef = useRef<HTMLDivElement>(null);
@@ -416,7 +422,8 @@ export default function HospitalFinder() {
         if (!answer || !shown || typeof window === "undefined") return "";
         const head = answer.em ? `${answer.text} ${answer.em}` : answer.text;
         const lines = shown.results.slice(0, 10).map((h, i) => `${i + 1}. ${h.name}, ${h.city}${h.pincode ? ` ${h.pincode}` : ""}`);
-        const text = [head, "", ...lines, "", `${t("hosp.share_full")} ${window.location.origin}${window.location.pathname}?${toSearch(asked!)}`].join("\n");
+        // Always the public page: a customer cannot open /agent/hospitals.
+        const text = [head, "", ...lines, "", `${t("hosp.share_full")} ${window.location.origin}/find-provider?${toSearch(asked!)}`].join("\n");
         return `https://wa.me/?text=${encodeURIComponent(text)}`;
     })();
 
@@ -428,15 +435,15 @@ export default function HospitalFinder() {
 
     return (
         <div className="bg-[#FBF7F0] text-[#1F2937] font-sans min-h-screen flex flex-col">
-            <Header />
+            {!embedded && <Header />}
 
-            <main className="flex-grow pt-[72px]">
+            <main ref={mainRef} className={`@container flex-grow ${embedded ? "" : "pt-[72px]"}`}>
                 {/* ── Search ─────────────────────────────────────────────── */}
                 <section className="bg-gradient-to-b from-[#F6EEDF] to-[#FBF7F0] border-b border-[#EFE6D8]">
                     <div className="container-editorial py-6 sm:py-8 flex flex-wrap items-center gap-6">
                         <div className="flex-[1_1_640px] min-w-0">
                             <p className="text-[13px] font-bold tracking-[0.08em] uppercase text-[#9A4A0E] mb-2">{t("hosp.eyebrow")}</p>
-                            <h1 className={`font-serif font-bold tracking-[-0.02em] leading-[1.1] text-3xl sm:text-[40px] mb-4 text-[var(--color-navy-900)] ${formOpen ? "" : "hidden lg:block"}`}>
+                            <h1 className={`font-serif font-bold tracking-[-0.02em] leading-[1.1] text-3xl sm:text-[40px] mb-4 text-[var(--color-navy-900)] ${formOpen ? "" : "hidden @5xl:block"}`}>
                                 {t("hosp.h_a")} <span className="italic text-[var(--color-teal-700)]">{t("hosp.h_b")}</span>
                             </h1>
 
@@ -446,7 +453,7 @@ export default function HospitalFinder() {
                                     onClick={() => setFormOpen(true)}
                                     aria-expanded={false}
                                     aria-controls="hf-form"
-                                    className="lg:hidden w-full flex items-center gap-3 text-left rounded-2xl bg-white border border-[#EFE6D8] px-4 py-3"
+                                    className="@5xl:hidden w-full flex items-center gap-3 text-left rounded-2xl bg-white border border-[#EFE6D8] px-4 py-3"
                                 >
                                     <Search className="w-5 h-5 shrink-0 text-[var(--color-teal-700)]" aria-hidden="true" />
                                     <span className="flex-1 min-w-0">
@@ -460,7 +467,7 @@ export default function HospitalFinder() {
                             <form
                                 id="hf-form"
                                 onSubmit={onSubmit}
-                                className={`rounded-[22px] bg-white border border-[#EFE6D8] p-2.5 gap-2 shadow-[0_16px_40px_-24px_rgba(120,80,30,0.35)] lg:grid-cols-[2fr_1.2fr_1.2fr_auto] lg:items-stretch ${formOpen ? "grid" : "hidden lg:grid"}`}
+                                className={`rounded-[22px] bg-white border border-[#EFE6D8] p-2.5 gap-2 shadow-[0_16px_40px_-24px_rgba(120,80,30,0.35)] @5xl:grid-cols-[2fr_1.2fr_1.2fr_auto] @5xl:items-stretch ${formOpen ? "grid" : "hidden @5xl:grid"}`}
                             >
                                 {/* Insurers */}
                                 <div ref={pickerRef} className="relative rounded-2xl px-3 py-2">
@@ -490,7 +497,7 @@ export default function HospitalFinder() {
                                         <div
                                             id="hf-ins-panel"
                                             onKeyDown={(e) => { if (e.key === "Escape") setPickerOpen(false); }}
-                                            className="absolute left-0 right-0 lg:right-auto lg:w-[520px] top-full mt-2 z-30 rounded-3xl border border-[#EFE6D8] bg-white p-4 shadow-[0_24px_60px_-20px_rgba(60,40,10,0.4)]"
+                                            className="absolute left-0 right-0 @5xl:right-auto @5xl:w-[520px] top-full mt-2 z-30 rounded-3xl border border-[#EFE6D8] bg-white p-4 shadow-[0_24px_60px_-20px_rgba(60,40,10,0.4)]"
                                         >
                                             <fieldset>
                                                 <legend className="text-[15px] font-semibold mb-3">{t("hosp.f_pick")}</legend>
@@ -515,7 +522,7 @@ export default function HospitalFinder() {
                                 </div>
 
                                 {/* City or pincode */}
-                                <div className="rounded-2xl px-3 py-2 lg:border-l lg:border-[#F1E9DC] lg:rounded-none">
+                                <div className="rounded-2xl px-3 py-2 @5xl:border-l @5xl:border-[#F1E9DC] @5xl:rounded-none">
                                     <label htmlFor="hf-place" className="block text-[13px] font-bold text-[#6B5B45] mb-0.5">{t("hosp.f_place")}</label>
                                     <div className="flex items-center gap-2">
                                         <MapPin className="w-[18px] h-[18px] shrink-0 text-[#C2410C]" aria-hidden="true" />
@@ -541,7 +548,7 @@ export default function HospitalFinder() {
                                 </div>
 
                                 {/* Hospital name */}
-                                <div className="rounded-2xl px-3 py-2 lg:border-l lg:border-[#F1E9DC] lg:rounded-none">
+                                <div className="rounded-2xl px-3 py-2 @5xl:border-l @5xl:border-[#F1E9DC] @5xl:rounded-none">
                                     <label htmlFor="hf-name" className="block text-[13px] font-bold text-[#6B5B45] mb-0.5">{t("hosp.f_name")}</label>
                                     <input
                                         id="hf-name"
@@ -559,7 +566,7 @@ export default function HospitalFinder() {
                                 <button
                                     type="submit"
                                     disabled={loading}
-                                    className="min-h-[54px] lg:min-w-[140px] rounded-2xl bg-[var(--color-cta)] text-white text-[17px] font-semibold hover:bg-[var(--color-cta-hover)] transition-colors inline-flex items-center justify-center gap-2 px-6 disabled:opacity-60"
+                                    className="min-h-[54px] @5xl:min-w-[140px] rounded-2xl bg-[var(--color-cta)] text-white text-[17px] font-semibold hover:bg-[var(--color-cta-hover)] transition-colors inline-flex items-center justify-center gap-2 px-6 disabled:opacity-60"
                                 >
                                     <Search className="w-5 h-5" aria-hidden="true" />
                                     {loading ? t("hosp.searching") : t("hosp.search")}
@@ -580,7 +587,7 @@ export default function HospitalFinder() {
 
                 {/* ── Start: before any search ───────────────────────────── */}
                 {!asked && !loading && (
-                    <section className="container-editorial py-8 grid gap-8 lg:grid-cols-[3fr_2fr]">
+                    <section className="container-editorial py-8 grid gap-8 @5xl:grid-cols-[3fr_2fr]">
                         <div>
                             <h2 className="text-[20px] font-bold text-[var(--color-navy-900)] mb-3">{t("hosp.popular_h")}</h2>
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -643,7 +650,7 @@ export default function HospitalFinder() {
                             )}
 
                             {/* Filters */}
-                            <div className="flex gap-2 items-center overflow-x-auto pb-2 -mx-1 px-1 lg:flex-wrap lg:overflow-visible" role="group" aria-label={t("hosp.filters")}>
+                            <div className="flex gap-2 items-center overflow-x-auto pb-2 -mx-1 px-1 @5xl:flex-wrap @5xl:overflow-visible" role="group" aria-label={t("hosp.filters")}>
                                 {askedIns.length > 1 && (
                                     <div role="radiogroup" aria-label={t("hosp.acc_h")} className="inline-flex shrink-0 rounded-full border border-[#EFE6D8] bg-white p-1">
                                         {(["any", "all"] as const).map((m) => {
@@ -716,11 +723,11 @@ export default function HospitalFinder() {
                                 </select>
 
                                 {hasMap && (
-                                    <button type="button" onClick={() => setBigMap(true)} className={`${chip} ${chipOff} lg:hidden font-semibold`}>
+                                    <button type="button" onClick={() => setBigMap(true)} className={`${chip} ${chipOff} @5xl:hidden font-semibold`}>
                                         <MapIcon className="w-4 h-4" aria-hidden="true" />{t("hosp.map_btn")}
                                     </button>
                                 )}
-                                <span className="hidden lg:block flex-1" />
+                                <span className="hidden @5xl:block flex-1" />
                                 {answer && answer.tone !== "no" && shown && shown.results.length > 0 && shareUrl && (
                                     <a href={shareUrl} target="_blank" rel="noopener noreferrer" className={`${chip} whitespace-nowrap border-[var(--color-teal-600)] bg-white text-[var(--color-teal-700)] font-semibold`}>
                                         <Share2 className="w-4 h-4" aria-hidden="true" />{t("hosp.share")}
@@ -742,7 +749,7 @@ export default function HospitalFinder() {
 
                                     {shown && shown.results.length > 0 && (
                                         <ul className="space-y-4">
-                                            {shown.results.map((h) => <HospitalCard key={h.id} h={h} label={label} picked={askedIns} t={t} />)}
+                                            {shown.results.map((h) => <HospitalCard key={h.id} h={h} label={label} picked={askedIns} t={t} newTab={embedded} />)}
                                         </ul>
                                     )}
 
@@ -763,7 +770,7 @@ export default function HospitalFinder() {
                                                 <p className="text-[16px] text-[#6B5B45]">{t("hosp.nearby_d", { pin: asked.pincode, n: result.nearby.total })}</p>
                                             </div>
                                             <ul className="space-y-4">
-                                                {result.nearby.results.map((h) => <HospitalCard key={`nb-${h.id}`} h={h} label={label} picked={askedIns} t={t} />)}
+                                                {result.nearby.results.map((h) => <HospitalCard key={`nb-${h.id}`} h={h} label={label} picked={askedIns} t={t} newTab={embedded} />)}
                                             </ul>
                                         </div>
                                     )}
@@ -777,7 +784,7 @@ export default function HospitalFinder() {
                                 </section>
 
                                 {/* Side: the lists behind this answer */}
-                                <aside className="flex-[1_1_300px] lg:max-w-[360px] min-w-0 space-y-4">
+                                <aside className="flex-[1_1_300px] @5xl:max-w-[360px] min-w-0 space-y-4">
                                     {hasMap && wide && (
                                         <div className="rounded-3xl bg-white border border-[#EFE6D8] overflow-hidden">
                                             {!bigMap && (
@@ -815,7 +822,7 @@ export default function HospitalFinder() {
                 </div>
 
                 {/* ── How it works + which lists we hold ─────────────────── */}
-                <section className="container-editorial pb-16 pt-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+                <section className="container-editorial pb-16 pt-6 grid gap-6 @5xl:grid-cols-2 [&>*]:min-w-0">
                     <div className="rounded-3xl bg-white border border-[#EFE6D8] p-6 sm:p-8 space-y-3">
                         <h2 className="text-2xl font-serif font-bold text-[var(--color-navy-900)]">{t("hosp.how_h")}</h2>
                         <p className="text-[17px] leading-relaxed text-[#57534E]">{t("hosp.how1")}</p>
@@ -857,7 +864,7 @@ export default function HospitalFinder() {
                         </div>
                     )}
 
-                    <div className="lg:col-span-2 rounded-3xl bg-[#FDF3E4] border border-[#F5D9B0] p-5 flex gap-3">
+                    <div className="@5xl:col-span-2 rounded-3xl bg-[#FDF3E4] border border-[#F5D9B0] p-5 flex gap-3">
                         <Info className="w-5 h-5 shrink-0 mt-0.5 text-[#9A4A0E]" aria-hidden="true" />
                         <p className="text-[15px] leading-relaxed text-[#6B3A0C]">{t("hosp.disc")}</p>
                     </div>
@@ -879,12 +886,17 @@ export default function HospitalFinder() {
                 </div>
             )}
 
-            <Footer />
+            {!embedded && <Footer />}
         </div>
     );
 }
 
-function HospitalCard({ h, label, picked, t }: { h: Hospital; label: (s: string) => string; picked: string[]; t: (k: string, v?: any) => string }) {
+function HospitalCard({ h, label, picked, t, newTab = false }: { h: Hospital; label: (s: string) => string; picked: string[]; t: (k: string, v?: any) => string; newTab?: boolean }) {
+    // Inside the portal the hospital's public page opens in a new tab, so the advisor keeps the search.
+    const DetailLink = ({ className, children }: { className: string; children: ReactNode }) =>
+        newTab
+            ? <a href={`/find-provider/h/${h.id}`} target="_blank" rel="noopener" className={className}>{children}</a>
+            : <Link href={`/find-provider/h/${h.id}`} className={className}>{children}</Link>;
     const tone = KIND_TONE[h.kind];
     // Of the insurers the person picked, the ones this hospital takes; then the rest by name.
     const yours = h.insurers.filter((s) => picked.includes(s)).map(label).sort((a, b) => a.localeCompare(b));
@@ -906,9 +918,9 @@ function HospitalCard({ h, label, picked, t }: { h: Hospital; label: (s: string)
                     <p className="text-[13px] font-bold tracking-[0.04em] uppercase" style={{ color: tone.fg }}>
                         {t(`hosp.k_${h.kind}`)} · {h.area || h.city}
                     </p>
-                    <Link href={`/find-provider/h/${h.id}`} className="block mt-0.5 font-serif text-[21px] sm:text-[22px] font-bold leading-snug text-[var(--color-navy-900)] hover:text-[var(--color-teal-700)]">
+                    <DetailLink className="block mt-0.5 font-serif text-[21px] sm:text-[22px] font-bold leading-snug text-[var(--color-navy-900)] hover:text-[var(--color-teal-700)]">
                         {h.name}
-                    </Link>
+                    </DetailLink>
                     <p className="mt-1.5 text-[15px] text-[#57534E] leading-relaxed">{[h.address, place].filter(Boolean).join(", ")}</p>
 
                     <div className="flex flex-wrap gap-2 mt-3.5 items-center">
@@ -929,9 +941,9 @@ function HospitalCard({ h, label, picked, t }: { h: Hospital; label: (s: string)
                         <a href={mapsUrl(h)} target="_blank" rel="noopener noreferrer" className="min-h-[46px] inline-flex items-center px-5 rounded-2xl bg-[var(--color-cta)] text-white text-[15px] font-semibold hover:bg-[var(--color-cta-hover)]">
                             {t("hosp.directions")}
                         </a>
-                        <Link href={`/find-provider/h/${h.id}`} className="min-h-[46px] inline-flex items-center px-5 rounded-2xl border border-[#D6CBB8] text-[15px] font-semibold text-[#1F2937] hover:border-[var(--color-teal-600)]">
+                        <DetailLink className="min-h-[46px] inline-flex items-center px-5 rounded-2xl border border-[#D6CBB8] text-[15px] font-semibold text-[#1F2937] hover:border-[var(--color-teal-600)]">
                             {t("hosp.all_details")}
-                        </Link>
+                        </DetailLink>
                         <a href={share} target="_blank" rel="noopener noreferrer" className="min-h-[46px] inline-flex items-center px-5 rounded-2xl border border-[#D6CBB8] text-[15px] font-semibold text-[#1F2937] hover:border-[var(--color-teal-600)]">
                             {t("hosp.d_share")}
                         </a>
