@@ -5831,8 +5831,9 @@
     "none": "We could not find \"{{name}}\" on our lists. Names are written differently, so check with the TPA.",
     "none_city": "We could not find \"{{name}}\" in {{city}} on our lists. Names are written differently, so check with the TPA.",
     "many": "Many hospitals match \"{{name}}\". Add the city to the hospital name, like \"{{name}}, Pune\".",
-    "not_others": "{{n}} other hospitals by this name in {{city}} are not on it, so check the address.",
-    "not_others_1": "1 other hospital by this name in {{city}} is not on it, so check the address.",
+    "many_city": "Many hospitals in {{city}} match \"{{name}}\". Write more of the name.",
+    "not_others": "{{n}} more listings by this name in {{city}} are only on other insurers' lists, so match the address.",
+    "not_others_1": "1 more listing by this name in {{city}} is only on other insurers' lists, so match the address.",
     "note": "Lists change. Confirm cashless with the TPA or the hospital desk."
   }
 }

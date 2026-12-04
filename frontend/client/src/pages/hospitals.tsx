@@ -829,7 +829,7 @@ export default function HospitalFinder({ embedded = false }: { embedded?: boolea
                         <p className="text-[17px] leading-relaxed text-[#57534E]">{t("hosp.how2")}</p>
                         <p className="text-[17px] leading-relaxed text-[#57534E]">{t("hosp.how3")}</p>
                         <p className="text-[17px] leading-relaxed text-[#57534E]">{t("hosp.how_kinds")}</p>
-                        <a href="/learn/network-hospital-tpa" className="inline-block text-[16px] font-medium text-[var(--color-teal-700)] underline">{t("hosp.learn")}</a>
+                        <a href="/learn/network-hospital-tpa" {...(embedded ? { target: "_blank", rel: "noopener" } : {})} className="inline-block text-[16px] font-medium text-[var(--color-teal-700)] underline">{t("hosp.learn")}</a>
                     </div>
 
                     {meta && (
