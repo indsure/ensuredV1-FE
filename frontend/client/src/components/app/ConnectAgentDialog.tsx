@@ -29,6 +29,10 @@ export function ConnectAgentDialog({
   defaultPhone,
   defaultTopic,
   onSubmitted,
+  source,
+  city,
+  gapTopics,
+  onClosedWithoutSend,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -36,6 +40,14 @@ export function ConnectAgentDialog({
   defaultPhone?: string | null;
   defaultTopic?: string;
   onSubmitted?: () => void;
+  /** Where the request came from (see shared/advisorPrompt CONNECT_SOURCES). */
+  source?: string;
+  /** City read from the policy, passed to the advisor so the right one calls. */
+  city?: string | null;
+  /** Report topic keys (advq.topic_<key>). Offered behind an unticked box, never sent unasked. */
+  gapTopics?: string[];
+  /** Fired when the dialog closes without a request having been sent. */
+  onClosedWithoutSend?: () => void;
 }) {
   const { t } = useLanguage();
   const [name, setName] = useState("");
@@ -46,6 +58,8 @@ export function ConnectAgentDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [shareTopics, setShareTopics] = useState(false);
+  const topics = gapTopics ?? [];
 
   // Reset each time the dialog opens, prefilling from the profile.
   useEffect(() => {
@@ -58,8 +72,14 @@ export function ConnectAgentDialog({
       setError(null);
       setDone(false);
       setSubmitting(false);
+      setShareTopics(false);
     }
   }, [open, defaultName, defaultPhone, defaultTopic]);
+
+  function handleOpenChange(v: boolean) {
+    if (!v && !done) onClosedWithoutSend?.();
+    onOpenChange(v);
+  }
 
   async function submit() {
     if (!name.trim()) { setError(t("connect.err_name")); return; }
@@ -71,7 +91,20 @@ export function ConnectAgentDialog({
       const res = await apiFetch("/api/me/connect-agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, phone, topic, message, consent }),
+        body: JSON.stringify({
+          name,
+          phone,
+          topic,
+          // Topic names only, in the person's language, and only when they ticked
+          // the box: the report's own finding text can carry health details.
+          message: shareTopics && topics.length
+            ? [message.trim(), t("advquestions.topics_prefix", { topics: topics.map((k) => t(`advquestions.topic_${k}`)).join(", ") })]
+                .filter(Boolean).join("\n\n")
+            : message,
+          consent,
+          source,
+          city: city ?? undefined,
+        }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -87,7 +120,7 @@ export function ConnectAgentDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         {done ? (
           <div className="py-4 text-center space-y-4">
@@ -178,6 +211,22 @@ export function ConnectAgentDialog({
                   placeholder={t("connect.msg_ph")}
                 />
               </div>
+
+              {topics.length > 0 && (
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <Checkbox
+                    checked={shareTopics}
+                    onCheckedChange={(v) => setShareTopics(v === true)}
+                    className="mt-0.5"
+                  />
+                  <span className="text-sm text-[var(--color-text-secondary)] leading-relaxed">
+                    {t("advquestions.share_topics")}
+                    <span className="block text-xs text-[var(--color-text-muted)] mt-0.5">
+                      {topics.map((k) => t(`advquestions.topic_${k}`)).join(", ")}
+                    </span>
+                  </span>
+                </label>
+              )}
 
               <label className="flex items-start gap-2.5 cursor-pointer select-none">
                 <Checkbox

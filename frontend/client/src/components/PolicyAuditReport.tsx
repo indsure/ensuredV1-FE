@@ -36,6 +36,8 @@ import { PolicyPDFDocument, registerPdfFonts, type PdfMeta } from './PolicyPDFDo
 import { buildPdfBrand, fileStem, type AdvisorIdentity, type PdfBrand } from "@/lib/pdfBrand";
 import { apiFetch } from "@/lib/api";
 import { LeadCollectionCTA } from "./LeadCollectionCTA";
+import { AdvisorQuestionsCard, type AdvisorConnect } from "./app/AdvisorQuestionsCard";
+import { advisorQuestions, gapTopics, seriousFindings, type AdvisorFinding } from "@shared/advisorPrompt";
 import { ReportHospitals } from "./hospitals/ReportHospitals";
 import { insurerSlug } from "@shared/hospitalMatch";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -79,6 +81,11 @@ interface PolicyAuditReportProps {
      *  share links and the consumer view show them as tap-to-open headings, so
      *  the four answers come first without anything being removed. */
     detailsOpen?: boolean;
+    /** The signed-in consumer's own report only. Adds the "Questions to ask your
+     *  advisor" card and reports the serious findings to the page, for its one-time
+     *  prompt. Never passed on a share link or in the advisor portal: an advisor's
+     *  customer is that advisor's, and is never offered another one. */
+    advisorConnect?: AdvisorConnect;
 }
 
 function getRiskColor(level: "low" | "medium" | "high") {
@@ -274,7 +281,7 @@ function AnswerHead({ n, id, title }: { n: string; id: string; title: string }) 
     );
 }
 
-export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, pdfMeta, pdfAdvisor, detailsOpen = false }: PolicyAuditReportProps) {
+export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, pdfMeta, pdfAdvisor, detailsOpen = false, advisorConnect }: PolicyAuditReportProps) {
     // Headings and labels are translated. The findings themselves (the model's text,
     // getRiskItems below and the @shared/policy helpers) are read from an English
     // policy and stay English, which the page says in Hindi mode.
@@ -584,6 +591,23 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     };
 
     const dynamicRiskItems = data ? getRiskItems(data) : [];
+
+    // The serious rows the report itself shows: risk items plus the model's red
+    // flags, high and medium only. The questions card and the page's one-time
+    // prompt both count from this, so "{n} points" matches what is on the page.
+    const advisorFindings: AdvisorFinding[] = seriousFindings([
+        ...dynamicRiskItems.map((it) => ({ issue: it.issue, severity: it.severity })),
+        ...(data?.benefit_evaluation?.structural_red_flags ?? []).map((f) => ({
+            issue: f.flag,
+            severity: (f.severity === "high" || f.severity === "medium" ? f.severity : "low") as AdvisorFinding["severity"],
+        })),
+    ]);
+    const advisorCount = new Set(advisorFindings.map((f) => f.issue)).size;
+    const advisorTopicKey = gapTopics(advisorFindings).join(",");
+    const onAdvisorFindings = advisorConnect?.onFindings;
+    useEffect(() => {
+        onAdvisorFindings?.(advisorCount, advisorTopicKey ? advisorTopicKey.split(",") : []);
+    }, [onAdvisorFindings, advisorCount, advisorTopicKey]);
 
     const renderDeductionsList = (category: string) => {
         const deductions = data.audit_score?.deductions?.filter(d => d.category === category) || [];
@@ -1450,6 +1474,12 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                             </div>
                         )}
                     </section>
+                )}
+                {advisorConnect && advisorFindings.length > 0 && (
+                    <AdvisorQuestionsCard
+                        questions={advisorQuestions(advisorFindings)}
+                        connect={advisorConnect}
+                    />
                 )}
                 {/* 7.5 LEAD COLLECTION CTA */}
                 {!hideLeadCTA && showLeadForm && portingRec && (

@@ -252,6 +252,62 @@ export default function PortfolioPage() {
     setConnectOpen(true);
   }, []);
 
+  // Withdrawing an advisor request: as easy as asking for one. Two taps, so a
+  // stray tap does not cancel a call the person is waiting for.
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelRequest = useCallback(async () => {
+    setCancelling(true);
+    try {
+      const res = await apiFetch("/api/me/connect-agent/cancel", { method: "POST" });
+      if (!res.ok) throw new Error("cancel failed");
+      const body = await res.json().catch(() => ({}));
+      toast({
+        title: t("advcancel.cancelled"),
+        description: body.advisorKept ? t("advcancel.cancelled_kept") : t("advcancel.cancelled_d"),
+      });
+      setConfirmCancel(false);
+      await load();
+    } catch {
+      toast({ title: t("advcancel.cancel_failed"), variant: "destructive" });
+    } finally {
+      setCancelling(false);
+    }
+  }, [toast, t, load]);
+
+  const cancelControls = (
+    <div className="mt-4">
+      {confirmCancel ? (
+        <div className="flex items-center justify-center gap-3 flex-wrap">
+          <span className="text-sm text-[var(--color-white-muted)]">{t("advcancel.confirm_q")}</span>
+          <button
+            type="button"
+            onClick={cancelRequest}
+            disabled={cancelling}
+            className="px-4 py-2 rounded-xl bg-white text-[var(--color-navy-900)] text-sm font-bold hover:bg-[var(--color-cream-main)] disabled:opacity-50"
+          >
+            {cancelling ? t("advcancel.cancelling") : t("advcancel.confirm_yes")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmCancel(false)}
+            className="px-4 py-2 rounded-xl bg-white/10 text-white text-sm font-bold hover:bg-white/20"
+          >
+            {t("advcancel.keep")}
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirmCancel(true)}
+          className="text-sm font-semibold text-[var(--color-white-muted)] underline underline-offset-4 hover:text-white"
+        >
+          {t("advcancel.cancel")}
+        </button>
+      )}
+    </div>
+  );
+
   const openAdd = useCallback((type?: string) => {
     if (type) setSelectedType(type);
     setAddOpen(true);
@@ -1042,6 +1098,7 @@ export default function PortfolioPage() {
                   </a>
                 )}
               </div>
+              {cancelControls}
             </section>
           ) : (
             <section id="advisor-card" className="scroll-mt-20 bg-[var(--color-navy-900)] rounded-2xl p-6 sm:p-8 text-center">
@@ -1061,6 +1118,7 @@ export default function PortfolioPage() {
                   <PhoneCall className="w-4 h-4" /> {t("pf.connect_me")}
                 </button>
               )}
+              {data.hasOpenAgentRequest && cancelControls}
             </section>
           )
         )}
@@ -1138,6 +1196,7 @@ export default function PortfolioPage() {
         defaultName={data?.fullName ?? null}
         defaultPhone={data?.phone ?? null}
         defaultTopic={connectTopic}
+        source="portfolio"
         onSubmitted={load}
       />
     </div>

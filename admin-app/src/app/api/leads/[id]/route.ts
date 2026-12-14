@@ -20,6 +20,7 @@ type ConnectRequest = {
   email: string | null;
   topic: string | null;
   message: string | null;
+  city: string | null;
   pushed_lead_id: string | null;
 };
 
@@ -67,7 +68,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       // Load the source request so we can build / relocate the agent_leads row.
       const { data: reqRow, error: reqErr } = await supabaseAdmin
         .from("agent_connect_requests")
-        .select("id, name, phone, email, topic, message, pushed_lead_id")
+        .select("id, name, phone, email, topic, message, city, pushed_lead_id")
         .eq("id", id)
         .single();
       if (reqErr || !reqRow) throw reqErr ?? new Error("Request not found");
@@ -109,6 +110,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
               name: request.name,
               phone: request.phone,
               email: request.email,
+              city: request.city,
               source: "IndSure",
               insurance_interest: request.topic ? (TOPIC_INTEREST[request.topic] ?? request.topic) : null,
               status: "new",
