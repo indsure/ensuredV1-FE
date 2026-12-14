@@ -1,6 +1,6 @@
--- Copied from migrations/046_advisor_prompt.sql (pr-6). NOT yet applied on prod.
+-- Copied from migrations/048_advisor_prompt.sql (pr-6). Numbered 048 because 046 is taken by _wtbills and 047 by LIC bonds.
 -- BEGIN/COMMIT removed: the Supabase CLI runs each migration file in its own transaction.
--- 046: consumer "talk to an advisor" prompt. Remember the answer so we ask once.
+-- 048: consumer "talk to an advisor" prompt. Remember the answer so we ask once.
 -- Adds only; the server running before this keeps working, and the new server keeps the
 -- prompt switched off until these columns exist.
 -- Plan: docs/plans/2026-12-14-consumer-advisor-connect.md

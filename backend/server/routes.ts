@@ -5916,7 +5916,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
       const id = ins.rows[0].id;
 
       // Remember the answer so the report never asks again. Its own try: the
-      // request is already saved, and a missing column (migration 046 not run)
+      // request is already saved, and a missing column (migration 048 not run)
       // must not turn a saved request into an error the person retries.
       try {
         await pool.query(
@@ -5962,7 +5962,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
 
   /* ── Consumer: the one-time "talk to an advisor" prompt ─────────────────
      GET says whether the report should ask; POST stores the answer. The rule
-     itself is shared/advisorPrompt.ts. Until migration 046 has run, GET says
+     itself is shared/advisorPrompt.ts. Until migration 048 has run, GET says
      no, so the prompt stays switched off rather than breaking the report. */
   app.get("/api/me/advisor-prompt", async (req, res) => {
     try {

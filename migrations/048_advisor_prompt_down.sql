@@ -1,4 +1,4 @@
--- Undo 046. Drops only the prompt columns; the stored answers go with them.
+-- Undo 048. Drops only the prompt columns; the stored answers go with them.
 BEGIN;
 ALTER TABLE public.individual_profiles DROP COLUMN IF EXISTS advisor_prompt_count;
 ALTER TABLE public.individual_profiles DROP COLUMN IF EXISTS advisor_prompt_at;

@@ -1,4 +1,4 @@
--- 046: consumer "talk to an advisor" prompt. Remember the answer so we ask once.
+-- 048: consumer "talk to an advisor" prompt. Remember the answer so we ask once.
 -- Adds only; the server running before this keeps working, and the new server keeps the
 -- prompt switched off until these columns exist.
 -- Plan: docs/plans/2026-12-14-consumer-advisor-connect.md
