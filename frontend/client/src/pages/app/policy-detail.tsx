@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { apiFetch } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { getApiBase } from "@/lib/queryClient";
 import { PolicyAuditReport } from "@/components/PolicyAuditReport";
 import { ConnectAgentDialog } from "@/components/app/ConnectAgentDialog";
+import { AdvisorPromptSheet, saveAdvisorPromptAnswer } from "@/components/app/AdvisorPromptSheet";
 import PolicyFactsheet from "@/components/app/PolicyFactsheet";
 import ScanNotice, { isReadFromScan } from "@/components/ScanNotice";
 import { isDataEntryType } from "@/lib/insuranceTypes";
@@ -33,9 +34,13 @@ type PolicyRow = {
   created_at: string | null;
 };
 
-// Consumer report view. Reuses the full PolicyAuditReport renderer, but with
-// hideNav (no marketing chrome inside the app) and hideLeadCTA (signed-in
-// consumers are never lead-captured — that's the promise).
+// Consumer report view. Reuses the full PolicyAuditReport renderer, with hideNav
+// (no marketing chrome inside the app) and hideLeadCTA (the anonymous lead form
+// is not for signed-in consumers). A signed-in consumer is asked once, plainly,
+// whether they want a free call from an advisor who uses IndSure; nothing is
+// shared unless they say yes and tick the consent box.
+// Plan: docs/plans/2026-12-14-consumer-advisor-connect.md
+type PromptState = { show: boolean; hasOpenRequest: boolean; fullName: string | null; phone: string | null };
 export default function PolicyDetail({ id }: { id: string }) {
   const { t } = useLanguage();
   const [row, setRow] = useState<PolicyRow | null>(null);
@@ -43,6 +48,23 @@ export default function PolicyDetail({ id }: { id: string }) {
   const [downloading, setDownloading] = useState(false);
   const { toast } = useToast();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [connectSource, setConnectSource] = useState<string>("report_header");
+  const [prompt, setPrompt] = useState<PromptState | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [findings, setFindings] = useState<{ n: number; topics: string[] }>({ n: 0, topics: [] });
+
+  const loadPrompt = useCallback(() => {
+    apiFetch("/api/me/advisor-prompt")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setPrompt(d); })
+      .catch(() => {});
+  }, []);
+  useEffect(() => { loadPrompt(); }, [loadPrompt]);
+
+  function openConnectFrom(source: string) {
+    setConnectSource(source);
+    setConnectOpen(true);
+  }
 
   async function downloadFile() {
     if (!row) return;
@@ -101,6 +123,21 @@ export default function PolicyDetail({ id }: { id: string }) {
     !!row?.extracted_data &&
     Object.keys(row.extracted_data).length > 0;
 
+  // Ask once the report is on screen and the person has had a moment with it.
+  const reportShown = state === "ready" && (!!hasValidReport || factsheet);
+  useEffect(() => {
+    if (!reportShown || !prompt?.show) return;
+    const timer = window.setTimeout(() => setSheetOpen(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [reportShown, prompt?.show]);
+
+  const onFindings = useCallback((n: number, topics: string[]) => setFindings({ n, topics }), []);
+  const advisorConnect = useMemo(() => ({
+    onAsk: () => openConnectFrom("report_questions"),
+    onFindings,
+    hasOpenRequest: !!prompt?.hasOpenRequest,
+  }), [onFindings, prompt?.hasOpenRequest]);
+
   return (
     <div className="min-h-screen bg-[var(--color-cream-main)]">
       {/* App chrome — light bar matching the portfolio shell */}
@@ -123,7 +160,7 @@ export default function PolicyDetail({ id }: { id: string }) {
               </button>
             )}
             <button
-              onClick={() => setConnectOpen(true)}
+              onClick={() => openConnectFrom("report_header")}
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-teal-600)] hover:text-[var(--color-teal-400)] transition-colors"
             >
               <PhoneCall className="w-4 h-4" /> <span className="hidden sm:inline">{t("pf.talk_advisor")}</span>
@@ -135,7 +172,29 @@ export default function PolicyDetail({ id }: { id: string }) {
         </div>
       </header>
 
-      <ConnectAgentDialog open={connectOpen} onOpenChange={setConnectOpen} defaultTopic="review" />
+      <ConnectAgentDialog
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        defaultTopic="review"
+        defaultName={prompt?.fullName ?? null}
+        defaultPhone={prompt?.phone ?? null}
+        source={connectSource}
+        city={(report as any)?.identity?.city ?? null}
+        gapTopics={findings.topics}
+        onSubmitted={() => { setPrompt((p) => (p ? { ...p, show: false, hasOpenRequest: true } : p)); }}
+        onClosedWithoutSend={() => {
+          // Only the sheet's "Yes" counts a closed form as "later"; the header
+          // button and the card are the person's own idea, not an answer.
+          if (connectSource === "report_prompt") saveAdvisorPromptAnswer("later");
+        }}
+      />
+
+      <AdvisorPromptSheet
+        open={sheetOpen}
+        findings={findings.n}
+        onYes={() => { setSheetOpen(false); setPrompt((p) => (p ? { ...p, show: false } : p)); openConnectFrom("report_prompt"); }}
+        onDone={() => { setSheetOpen(false); setPrompt((p) => (p ? { ...p, show: false } : p)); }}
+      />
 
       {state === "loading" && (
         <div className="max-w-5xl mx-auto px-6 py-14 sm:py-20 lg:py-24 flex flex-col items-center text-center">
@@ -167,6 +226,7 @@ export default function PolicyDetail({ id }: { id: string }) {
             data={report as any}
             hideNav
             hideLeadCTA
+            advisorConnect={advisorConnect}
             pdfMeta={{
               insurer: row?.insurer ?? undefined,
               policyName: row?.policy_name ?? undefined,

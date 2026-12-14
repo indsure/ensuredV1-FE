@@ -31,6 +31,8 @@ import { createZipWriter } from "./services/zipStream";
 import { companionUrls, listFolder } from "./services/storageWalk";
 import { scoreFromExtractedData } from "../../shared/motorScore";
 import { ADD_ON_FINDINGS_KEY } from "../../shared/motorAddOns";
+import { removeUnworkedPushedLeads } from "./services/connectRequests";
+import { shouldShowAdvisorPrompt, isAdvisorPromptAnswer, cleanConnectSource } from "../../shared/advisorPrompt";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import { pool } from "./lib/db";
@@ -5890,18 +5892,46 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
       }
       if (!consent) return res.status(400).json({ error: "Please tick the consent box to be contacted." });
 
+      const source = cleanConnectSource(req.body?.source);
+      const city = clean(req.body?.city, 80) || null;
+
+      // One open request per person. The header button, the report prompt and the
+      // questions card all lead here; a second tap, or a retry after a slow
+      // response, returns the request already on file instead of a duplicate.
+      const open = await pool.query(
+        "SELECT id FROM agent_connect_requests WHERE user_id = $1 AND status <> 'closed' ORDER BY created_at DESC LIMIT 1",
+        [userId]
+      );
+      if (open.rows[0]) return res.json({ ok: true, id: open.rows[0].id, existing: true });
+
       // Account email for the record (best-effort).
       const prof = await pool.query("SELECT email FROM individual_profiles WHERE id = $1", [userId]);
       const email = prof.rows[0]?.email ?? null;
 
       const ins = await pool.query(
-        `INSERT INTO agent_connect_requests (user_id, name, phone, email, topic, message, consent)
-         VALUES ($1, $2, $3, $4, $5, $6, true) RETURNING id`,
-        [userId, name, phone, email, topic, message]
+        `INSERT INTO agent_connect_requests (user_id, name, phone, email, topic, message, consent, source, city)
+         VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8) RETURNING id`,
+        [userId, name, phone, email, topic, message, source, city]
       );
       const id = ins.rows[0].id;
 
-      // Best-effort team notification — never blocks the response.
+      // Remember the answer so the report never asks again. Its own try: the
+      // request is already saved, and a missing column (migration 046 not run)
+      // must not turn a saved request into an error the person retries.
+      try {
+        await pool.query(
+          `UPDATE individual_profiles
+              SET advisor_prompt = 'yes', advisor_prompt_at = now(), advisor_prompt_count = advisor_prompt_count + 1
+            WHERE id = $1`,
+          [userId]
+        );
+      } catch (e: any) {
+        if (e?.code !== "42703") console.error("Advisor prompt answer (yes) not saved:", e?.message);
+      }
+
+      // Best-effort team notification, never blocks the response. Name and phone
+      // only: the message can describe the person's cover, and email is not the
+      // place for it. The admin app shows the full request.
       const notifyTo = process.env.AGENT_CONNECT_NOTIFY_EMAIL;
       if (notifyTo) {
         void sendMail({
@@ -5914,11 +5944,11 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
             `Request ID: ${id}`,
             `Name: ${name}`,
             `Phone: ${phone}`,
-            `Email: ${email ?? "-"}`,
+            `City: ${city ?? "-"}`,
             `Topic: ${topic ?? "-"}`,
+            `From: ${source ?? "-"}`,
             "",
-            "Message:",
-            message ?? "-",
+            "Open the admin app to assign an advisor.",
           ].join("\n"),
         });
       }
@@ -5926,6 +5956,109 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
       return res.json({ ok: true, id });
     } catch (err: any) {
       console.error("Consumer connect-agent error:", err);
+      return res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  /* ── Consumer: the one-time "talk to an advisor" prompt ─────────────────
+     GET says whether the report should ask; POST stores the answer. The rule
+     itself is shared/advisorPrompt.ts. Until migration 046 has run, GET says
+     no, so the prompt stays switched off rather than breaking the report. */
+  app.get("/api/me/advisor-prompt", async (req, res) => {
+    try {
+      const userId = await requireIndividual(req, res);
+      if (!userId) return;
+      const open = await pool.query(
+        "SELECT 1 FROM agent_connect_requests WHERE user_id = $1 AND status <> 'closed' LIMIT 1",
+        [userId]
+      );
+      const hasOpenRequest = open.rows.length > 0;
+      let row: any = null;
+      try {
+        const r = await pool.query(
+          `SELECT full_name, phone, advisor_prompt, advisor_prompt_at, advisor_prompt_count
+             FROM individual_profiles WHERE id = $1`,
+          [userId]
+        );
+        row = r.rows[0] ?? null;
+      } catch (e: any) {
+        if (e?.code !== "42703") throw e;
+        const r = await pool.query("SELECT full_name, phone FROM individual_profiles WHERE id = $1", [userId]);
+        return res.json({
+          show: false, answer: null, hasOpenRequest,
+          fullName: r.rows[0]?.full_name ?? null, phone: r.rows[0]?.phone ?? null,
+        });
+      }
+      const show = shouldShowAdvisorPrompt({
+        answer: row?.advisor_prompt ?? null,
+        answeredAt: row?.advisor_prompt_at ?? null,
+        count: row?.advisor_prompt_count ?? 0,
+        hasOpenRequest,
+      });
+      return res.json({
+        show,
+        answer: row?.advisor_prompt ?? null,
+        hasOpenRequest,
+        fullName: row?.full_name ?? null,
+        phone: row?.phone ?? null,
+      });
+    } catch (err: any) {
+      console.error("Advisor prompt read error:", err);
+      return res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  app.post("/api/me/advisor-prompt", async (req, res) => {
+    try {
+      const userId = await requireIndividual(req, res);
+      if (!userId) return;
+      const answer = req.body?.answer;
+      // "yes" is stored only by a request actually sent (connect-agent above).
+      if (!isAdvisorPromptAnswer(answer) || answer === "yes") {
+        return res.status(400).json({ error: "Invalid answer" });
+      }
+      try {
+        await pool.query(
+          `UPDATE individual_profiles
+              SET advisor_prompt = $2, advisor_prompt_at = now(), advisor_prompt_count = advisor_prompt_count + 1
+            WHERE id = $1 AND (advisor_prompt IS DISTINCT FROM 'yes')`,
+          [userId, answer]
+        );
+      } catch (e: any) {
+        if (e?.code === "42703") return res.json({ ok: false });
+        throw e;
+      }
+      return res.json({ ok: true });
+    } catch (err: any) {
+      console.error("Advisor prompt save error:", err);
+      return res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  /* ── Consumer: withdraw an advisor request ───────────────────────────────
+     Withdrawing is as easy as asking. Closes the open request and takes the
+     lead back out of the advisor's list if they have not started on it yet
+     (still "new", no follow-up date). A lead the advisor has already worked
+     stays with them; the response says so, and the page tells the person. */
+  app.post("/api/me/connect-agent/cancel", async (req, res) => {
+    try {
+      const userId = await requireIndividual(req, res);
+      if (!userId) return;
+      const open = await pool.query(
+        `SELECT id, pushed_lead_id FROM agent_connect_requests
+          WHERE user_id = $1 AND status <> 'closed'`,
+        [userId]
+      );
+      if (open.rows.length === 0) return res.json({ ok: true, closed: 0, advisorKept: false });
+      const removed = await removeUnworkedPushedLeads(open.rows.map((r: any) => r.pushed_lead_id).filter(Boolean));
+      const pushed = open.rows.filter((r: any) => r.pushed_lead_id).length;
+      await pool.query(
+        "UPDATE agent_connect_requests SET status = 'closed' WHERE user_id = $1 AND status <> 'closed'",
+        [userId]
+      );
+      return res.json({ ok: true, closed: open.rows.length, advisorKept: removed < pushed });
+    } catch (err: any) {
+      console.error("Connect-agent cancel error:", err);
       return res.status(500).json({ error: "Internal server error" });
     }
   });

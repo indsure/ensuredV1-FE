@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 
-const LAST_UPDATED = "30 November 2026";
+const LAST_UPDATED = "14 December 2026";
 const EFFECTIVE_DATE = "27 October 2026";
 
 const sections = [
@@ -81,6 +81,14 @@ We do not set cookies. A few preferences and your sign-in are kept in your brows
 If you choose to submit the form on an advisor's page, you are asked to tick a consent box that names that specific advisor. The details you provide (your name, phone number, what you need help with, and any policy document you upload) are shared with that named advisor so they can contact you. We also record the app and device you submitted from, and the campaign link you arrived through, so the advisor knows the context of your enquiry.
 
 We do not request or collect precise GPS location on these pages. IndSure remains responsible for this data: you can ask us to delete it at any time by contacting our Grievance Officer, and we will remove it from the advisor's records as well as our own.`,
+      },
+      {
+        title: "2.8 Asking for an advisor from your account",
+        body: `If you have an IndSure account, we may ask you once, after you check a policy, whether you would like a free call from a licensed advisor who uses IndSure. You can say yes, tell us you already have an advisor, or say no thanks. If you close the question without answering, we may ask once more, two weeks later, and then not again. IndSure does not sell your details, and advisors do not pay us for introductions.
+
+If you ask for an advisor, you tick a consent box first. We then share your name, phone number, city (if your policy shows it), what you need help with and any message you write, with one advisor we choose. If you also tick "Also tell the advisor what my report found", we add the names of the topics your report flagged (for example "room rent limit"), never the report itself or your policy document.
+
+You can cancel the request at any time from your account. If the advisor has not started on it yet, we take it off their list. If they have already contacted you, they keep your number, and you can tell them, or our Grievance Officer, that you no longer want to be contacted. Closing your account does the same. Your request is included when you download your data.`,
       },
     ],
   },

@@ -38,6 +38,7 @@ import rateLimit from "express-rate-limit";
 import { pool } from "../lib/db";
 import { log } from "../lib/logger";
 import { companionUrls, listFolder, type ListableStorage } from "./storageWalk";
+import { DELETE_UNWORKED_PUSHED_LEADS_FOR_USER_SQL } from "./connectRequests";
 import {
   AGENT_TABLES,
   INDIVIDUAL_TABLES,
@@ -586,6 +587,14 @@ export function registerAccountDeletionRoutes(app: Express, deps: AccountDeletio
       const r = await client.query(sql, [accountId]);
       if (r.rowCount) counts[label] = (counts[label] ?? 0) + r.rowCount;
     };
+
+    // A consumer who asked for an advisor: the lead the admin app pushed into an
+    // advisor's list goes too, unless that advisor has already started on it.
+    // Before the mapped loop, which deletes the agent_connect_requests rows that
+    // point at those leads.
+    if (kind === "individual") {
+      await run("agent_leads (unworked advisor requests)", DELETE_UNWORKED_PUSHED_LEADS_FOR_USER_SQL);
+    }
 
     const mapped: OwnedTable[] = kind === "agent" ? AGENT_TABLES : INDIVIDUAL_TABLES;
     // A table the map knows but this database does not have yet (a server deployed before
