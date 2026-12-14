@@ -160,3 +160,14 @@ The critic's findings, and what changed:
 
 Not done: prod migration (SQL to be run by the founder), the admin app's leads list does not show
 `source` yet, and routing stays manual.
+
+### Review fixes (same day)
+
+- **Unworked lead.** The test now uses the admin app's own rule: status, follow-up, or edited
+  notes (shared `pushedLeadWorked`, plus a test that fails if the admin copy drifts). Cancel
+  clears `pushed_lead_id` for a removed lead. Verified on the local DB through the real admin
+  PATCH handler: the lead lands in the advisor's list with city `Ujjain`; untouched it counts as
+  unworked, and with an edited note it counts as worked.
+- **Right after upload.** When an analysis completes, the portfolio now opens the new report, so
+  the sheet shows within seconds of the upload. Not exercised in the browser: local runs have
+  Gemini off, so no upload completes there. The change is one line in `pollStatus`.

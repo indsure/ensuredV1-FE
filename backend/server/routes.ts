@@ -31,7 +31,7 @@ import { createZipWriter } from "./services/zipStream";
 import { companionUrls, listFolder } from "./services/storageWalk";
 import { scoreFromExtractedData } from "../../shared/motorScore";
 import { ADD_ON_FINDINGS_KEY } from "../../shared/motorAddOns";
-import { removeUnworkedPushedLeads } from "./services/connectRequests";
+import { unworkedPushedLeadIds, deleteLeads } from "./services/connectRequests";
 import { shouldShowAdvisorPrompt, isAdvisorPromptAnswer, cleanConnectSource } from "../../shared/advisorPrompt";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
@@ -6045,16 +6045,20 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
       const userId = await requireIndividual(req, res);
       if (!userId) return;
       const open = await pool.query(
-        `SELECT id, pushed_lead_id FROM agent_connect_requests
-          WHERE user_id = $1 AND status <> 'closed'`,
+        "SELECT id FROM agent_connect_requests WHERE user_id = $1 AND status <> 'closed'",
         [userId]
       );
       if (open.rows.length === 0) return res.json({ ok: true, closed: 0, advisorKept: false });
-      const removed = await removeUnworkedPushedLeads(open.rows.map((r: any) => r.pushed_lead_id).filter(Boolean));
-      const pushed = open.rows.filter((r: any) => r.pushed_lead_id).length;
+      const { unworked, pushed } = await unworkedPushedLeadIds(pool, userId, { openOnly: true });
+      const removed = await deleteLeads(pool, unworked);
+      // A removed lead is no longer anyone's: clear the pointer so the admin app
+      // does not try to move or delete a row that is gone.
       await pool.query(
-        "UPDATE agent_connect_requests SET status = 'closed' WHERE user_id = $1 AND status <> 'closed'",
-        [userId]
+        `UPDATE agent_connect_requests
+            SET status = 'closed',
+                pushed_lead_id = CASE WHEN pushed_lead_id = ANY($2::uuid[]) THEN NULL ELSE pushed_lead_id END
+          WHERE user_id = $1 AND status <> 'closed'`,
+        [userId, unworked]
       );
       return res.json({ ok: true, closed: open.rows.length, advisorKept: removed < pushed });
     } catch (err: any) {

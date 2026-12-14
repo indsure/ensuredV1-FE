@@ -85,3 +85,29 @@ test("gap topics are keys only, never finding text", () => {
     { issue: "Room Rent Capping Penalty", severity: "medium" },
   ]), ["ped", "room"]);
 });
+
+import { readFileSync } from "node:fs";
+import { connectLeadNotes, pushedLeadWorked, CONNECT_TOPIC_INTEREST } from "../../../shared/advisorPrompt";
+
+const req = { topic: "review", message: "Help with renewal" };
+const untouched = { status: "new", next_follow_up: null, notes: connectLeadNotes(req) };
+
+test("a pushed lead nobody has touched is unworked", () => {
+  assert.equal(pushedLeadWorked(untouched, req), false);
+});
+
+test("status, follow-up or edited notes each mean the advisor worked it", () => {
+  assert.equal(pushedLeadWorked({ ...untouched, status: "contacted" }, req), true);
+  assert.equal(pushedLeadWorked({ ...untouched, next_follow_up: "2026-12-20" }, req), true);
+  assert.equal(pushedLeadWorked({ ...untouched, notes: untouched.notes + " Called, will buy." }, req), true);
+});
+
+test("the admin app writes the same note and topic labels as shared code", () => {
+  const admin = readFileSync(new URL("../../../admin-app/src/app/api/leads/[id]/route.ts", import.meta.url), "utf8");
+  assert.ok(admin.includes('"From IndSure: consumer asked to talk to an advisor (consented)."'));
+  assert.ok(admin.includes("want ? `Wants: ${want}.` : null"));
+  assert.ok(admin.includes('r.message ? `\\n"${r.message}"` : null'));
+  for (const [k, v] of Object.entries(CONNECT_TOPIC_INTEREST)) {
+    assert.ok(admin.includes(`${/^[a-z]+$/.test(k) ? k : `"${k}"`}: "${v}"`), `admin TOPIC_INTEREST missing ${k}`);
+  }
+});

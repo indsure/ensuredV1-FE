@@ -119,3 +119,39 @@ export function advisorQuestions(
 export function gapTopics(items: AdvisorFinding[], max = 4): string[] {
   return advisorQuestions(items, max).map((q) => q.key).filter((k) => k !== "generic");
 }
+
+/* ── The lead the admin app pushes into an advisor's list ─────────────────
+   Mirrors admin-app/src/app/api/leads/[id]/route.ts (TOPIC_INTEREST, leadNotes,
+   advisorWorked). The admin app is a separate Next build and keeps its own copy;
+   backend/server/tests/advisorPrompt.test.ts checks the two still match. */
+
+export const CONNECT_TOPIC_INTEREST: Record<string, string> = {
+  renew: "Renewal",
+  "new-cover": "New cover",
+  review: "Policy review",
+  claim: "Claim help",
+  other: "General",
+};
+
+/** The note the admin app writes on a pushed lead. */
+export function connectLeadNotes(r: { topic: string | null; message: string | null }): string {
+  const want = r.topic ? (CONNECT_TOPIC_INTEREST[r.topic] ?? r.topic) : null;
+  const lines = [
+    "From IndSure: consumer asked to talk to an advisor (consented).",
+    want ? `Wants: ${want}.` : null,
+    r.message ? `\n"${r.message}"` : null,
+  ].filter(Boolean);
+  return lines.join(" ");
+}
+
+/**
+ * True once the advisor has done anything with the pushed lead: moved its
+ * status, set a follow-up, or changed the notes. A worked lead is theirs and is
+ * never taken back, not by a cancel and not by account deletion.
+ */
+export function pushedLeadWorked(
+  lead: { status: string | null; notes: string | null; next_follow_up: unknown },
+  request: { topic: string | null; message: string | null },
+): boolean {
+  return lead.status !== "new" || !!lead.next_follow_up || (lead.notes ?? "") !== connectLeadNotes(request);
+}
