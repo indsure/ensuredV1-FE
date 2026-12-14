@@ -337,7 +337,10 @@ export default function PortfolioPage() {
           setUploadStage(null);
           setAddOpen(false);
           toast({ title: t("pf.decoded"), description: t("pf.decoded_d"), variant: "success" });
-          load();
+          // Straight to the new report: it is what they came for, and the
+          // report page is where the one-time advisor question is asked.
+          if (s.policyId) setLocation(`/app/policy/${s.policyId}`);
+          else load();
         } else if (s.status === "error") {
           if (pollRef.current) clearInterval(pollRef.current);
           setUploading(false);
@@ -350,7 +353,7 @@ export default function PortfolioPage() {
         }
       } catch { /* transient; keep polling */ }
     }, 3000);
-  }, [load, toast, t]);
+  }, [load, toast, t, setLocation]);
 
   // Arriving from signup or login having just claimed a pre-signup upload. The
   // analysis is already running, so attach to it immediately — otherwise the

@@ -2,27 +2,37 @@
  * Consumer advisor requests (agent_connect_requests) and the lead the admin app
  * pushes into an advisor's list (agent_leads, via pushed_lead_id).
  *
- * "Unworked" matches the admin app's rule (admin-app api/leads/[id] advisorWorked)
- * minus the notes check, which needs the note text the admin app composes: the
- * lead is still "new" and the advisor has set no follow-up date. A lead the
- * advisor has started on stays with them.
+ * "Worked" is the admin app's own rule (shared/advisorPrompt pushedLeadWorked):
+ * status moved, a follow-up set, or the notes changed. A worked lead stays with
+ * the advisor.
  */
-import { pool } from "../lib/db";
+import { pushedLeadWorked } from "../../../shared/advisorPrompt";
 
-/** Unworked leads pushed from ONE consumer's requests. Bound: $1 = the consumer's id. */
-export const DELETE_UNWORKED_PUSHED_LEADS_FOR_USER_SQL = `
-  DELETE FROM agent_leads
-   WHERE id IN (SELECT pushed_lead_id FROM agent_connect_requests
-                 WHERE user_id = $1 AND pushed_lead_id IS NOT NULL)
-     AND status = 'new' AND next_follow_up IS NULL`;
+type Queryable = { query: (text: string, values?: unknown[]) => Promise<any> };
 
-/** Removes the given pushed leads if unworked. Returns how many went. */
-export async function removeUnworkedPushedLeads(leadIds: string[]): Promise<number> {
-  if (leadIds.length === 0) return 0;
-  const r = await pool.query(
-    `DELETE FROM agent_leads
-      WHERE id = ANY($1::uuid[]) AND status = 'new' AND next_follow_up IS NULL`,
-    [leadIds]
+/** Pushed leads from this consumer's requests that the advisor has not worked. */
+export async function unworkedPushedLeadIds(
+  db: Queryable,
+  userId: string,
+  opts: { openOnly: boolean },
+): Promise<{ unworked: string[]; pushed: number }> {
+  const r = await db.query(
+    `SELECT r.topic, r.message, l.id AS lead_id, l.status, l.notes, l.next_follow_up
+       FROM agent_connect_requests r
+       JOIN agent_leads l ON l.id = r.pushed_lead_id
+      WHERE r.user_id = $1 ${opts.openOnly ? "AND r.status <> 'closed'" : ""}`,
+    [userId]
   );
-  return r.rowCount ?? 0;
+  const rows: any[] = r?.rows ?? [];
+  return {
+    unworked: rows.filter((row) => !pushedLeadWorked(row, row)).map((row) => row.lead_id),
+    pushed: rows.length,
+  };
+}
+
+/** Removes the given leads. Returns how many went. */
+export async function deleteLeads(db: Queryable, leadIds: string[]): Promise<number> {
+  if (leadIds.length === 0) return 0;
+  const r = await db.query("DELETE FROM agent_leads WHERE id = ANY($1::uuid[])", [leadIds]);
+  return r?.rowCount ?? 0;
 }

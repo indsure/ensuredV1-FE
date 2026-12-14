@@ -38,7 +38,7 @@ import rateLimit from "express-rate-limit";
 import { pool } from "../lib/db";
 import { log } from "../lib/logger";
 import { companionUrls, listFolder, type ListableStorage } from "./storageWalk";
-import { DELETE_UNWORKED_PUSHED_LEADS_FOR_USER_SQL } from "./connectRequests";
+import { unworkedPushedLeadIds, deleteLeads } from "./connectRequests";
 import {
   AGENT_TABLES,
   INDIVIDUAL_TABLES,
@@ -593,7 +593,9 @@ export function registerAccountDeletionRoutes(app: Express, deps: AccountDeletio
     // Before the mapped loop, which deletes the agent_connect_requests rows that
     // point at those leads.
     if (kind === "individual") {
-      await run("agent_leads (unworked advisor requests)", DELETE_UNWORKED_PUSHED_LEADS_FOR_USER_SQL);
+      const { unworked } = await unworkedPushedLeadIds(client, accountId, { openOnly: false });
+      const n = await deleteLeads(client, unworked);
+      if (n) counts["agent_leads (unworked advisor requests)"] = n;
     }
 
     const mapped: OwnedTable[] = kind === "agent" ? AGENT_TABLES : INDIVIDUAL_TABLES;
