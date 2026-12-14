@@ -137,13 +137,13 @@ The critic's findings, and what changed:
    flags) through `advisorConnect.onFindings`. The copy is softened to "This report found {n}
    points worth checking with an advisor."
 7. **The dialog** gets `source`, `gapTopics` and `onClosedWithoutSend` props.
-8. **Migrations:** 046 up/down/check plus the supabase copy. GET catches 42703 and returns `show: false`.
+8. **Migrations:** 048 up/down/check plus the supabase copy. GET catches 42703 and returns `show: false`.
 9. **No Mixpanel events** (the privacy policy says no third-party analytics). The
    `agent_connect_requests` export is now on. FAQ a4 is reworded to "unless you ask for one yourself
    and tick the consent box". The admin push now carries `city` to the agent's lead.
    `advisorConnect` is passed only by `/app/policy/:id`.
 
-## Stage 4: Verified (2026-12-14, local dev database, migration 046 applied locally only)
+## Stage 4: Verified (2026-12-14, local dev database, migration 048 applied locally only)
 
 - Unit tests: `advisorPrompt.test.ts` 10/10. Full backend suite 1013 pass; the 2 failures are
   `tesseract.js` missing from the main checkout's install (not this change).
