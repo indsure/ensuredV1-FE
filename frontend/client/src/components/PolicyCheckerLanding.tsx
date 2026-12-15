@@ -7,6 +7,7 @@ import { loadSampleReport, mockReportHealth } from "@/lib/mock-data";
 import { Reveal, Stagger, RevealItem } from "@/components/motion";
 import { Section, SectionHeading, Eyebrow, CTA } from "@/components/marketing";
 import { ClauseDecoder, ScoreDial, SpotlightCard } from "@/components/marketing/showcase";
+import { GuideInsurerStrip } from "@/components/marketing/GuideInsurerStrip";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { PageFaq } from "@/components/PageFaq";
 
@@ -100,8 +101,8 @@ export function PolicyCheckerLanding() {
           />
         </div>
 
-        <div className="container-editorial relative grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:items-center">
-          <Reveal className="flex flex-col items-start gap-6">
+        <div className="container-editorial relative grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:items-center">
+          <Reveal className="flex min-w-0 flex-col items-start gap-6">
             {/* The eyebrow sits INSIDE the h1 so the heading carries the words
                 people search for; the slogan alone told Google nothing. */}
             <h1 className="flex flex-col items-start gap-6">
@@ -141,6 +142,8 @@ export function PolicyCheckerLanding() {
                 {t("pcl.pdf_photo")}
               </span>
             </div>
+
+            <GuideInsurerStrip />
           </Reveal>
 
           {/* The score is what a customer actually reads across a desk, so it
