@@ -117,6 +117,7 @@ function canSearch(q: Query) {
     return !!q.pincode || !!q.city || !!q.state || q.q.replace(/[^a-z0-9]/gi, "").length >= 3;
 }
 
+const AREA_PANEL_W = 320;
 const chip = "inline-flex items-center gap-1.5 shrink-0 min-h-[42px] px-4 rounded-full border text-[15px] font-medium transition-colors";
 const chipOff = "border-[#EFE6D8] bg-white text-[#1F2937] hover:border-[var(--color-teal-600)]";
 const chipOn = "border-[var(--color-teal-600)] bg-[#E6F4F1] text-[#115E59] font-semibold";
@@ -150,6 +151,18 @@ export default function HospitalFinder({ embedded = false }: { embedded?: boolea
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [allAreas, setAllAreas] = useState(false);
+    // The filter row wraps, so the Area chip can sit near the right edge of a
+    // phone. On open, keep its panel inside the filter row (measured, not the
+    // window: a phone's window grows to fit whatever overflows it).
+    const [areaPanel, setAreaPanel] = useState({ left: 0, width: AREA_PANEL_W });
+    const placeAreaPanel = (summary: HTMLElement) => {
+        const details = summary.parentElement;
+        const row = details?.parentElement;
+        if (!details || !row) return;
+        const r = row.getBoundingClientRect();
+        const width = Math.min(AREA_PANEL_W, r.width);
+        setAreaPanel({ width, left: Math.min(0, r.right - width - details.getBoundingClientRect().left) });
+    };
     const [bigMap, setBigMap] = useState(false);
     const [locating, setLocating] = useState(false);
     const [locNote, setLocNote] = useState<string | null>(null);
@@ -649,15 +662,17 @@ export default function HospitalFinder({ embedded = false }: { embedded?: boolea
                                 </div>
                             )}
 
-                            {/* Filters */}
-                            <div className="flex gap-2 items-center overflow-x-auto pb-2 -mx-1 px-1 @5xl:flex-wrap @5xl:overflow-visible" role="group" aria-label={t("hosp.filters")}>
+                            {/* Filters. They wrap rather than scroll sideways: on a phone the
+                                Any/All switch alone filled the screen, so the other filters
+                                sat out of sight with nothing to say they were there. */}
+                            <div className="flex flex-wrap gap-2 items-center pb-2" role="group" aria-label={t("hosp.filters")}>
                                 {askedIns.length > 1 && (
-                                    <div role="radiogroup" aria-label={t("hosp.acc_h")} className="inline-flex shrink-0 rounded-full border border-[#EFE6D8] bg-white p-1">
+                                    <div role="radiogroup" aria-label={t("hosp.acc_h")} className="inline-flex max-w-full rounded-full border border-[#EFE6D8] bg-white p-1">
                                         {(["any", "all"] as const).map((m) => {
                                             const on = asked.match === m;
                                             return (
                                                 <button key={m} type="button" role="radio" aria-checked={on} onClick={() => !on && refine({ match: m })}
-                                                    className={`min-h-[36px] px-4 rounded-full text-[15px] whitespace-nowrap ${on ? "bg-[var(--color-cta)] text-white font-semibold" : "text-[#44403C]"}`}>
+                                                    className={`min-h-[36px] px-4 py-1 rounded-full text-[15px] leading-tight ${on ? "bg-[var(--color-cta)] text-white font-semibold" : "text-[#44403C]"}`}>
                                                     {t(m === "any" ? "hosp.acc_any" : "hosp.acc_all")} · {(m === "any" ? result.anyCount : result.allCount).toLocaleString("en-IN")}
                                                 </button>
                                             );
@@ -681,13 +696,13 @@ export default function HospitalFinder({ embedded = false }: { embedded?: boolea
 
                                 {showAreaFilter && (
                                     <details className="relative shrink-0 group">
-                                        <summary className={`${chip} ${pickedAreas.length ? chipOn : chipOff} list-none cursor-pointer whitespace-nowrap [&::-webkit-details-marker]:hidden`}>
+                                        <summary onClick={(e) => placeAreaPanel(e.currentTarget)} className={`${chip} ${pickedAreas.length ? chipOn : chipOff} list-none cursor-pointer whitespace-nowrap [&::-webkit-details-marker]:hidden`}>
                                             {pickedAreas.length === 1
                                                 ? (pins.find((p) => p.pin === pickedAreas[0])?.area || pickedAreas[0])
                                                 : pickedAreas.length ? t("hosp.area_n", { n: pickedAreas.length }) : t("hosp.area_btn")}
                                             <ChevronDown className="w-4 h-4 group-open:rotate-180 transition-transform" aria-hidden="true" />
                                         </summary>
-                                        <div className="absolute z-30 mt-2 w-[320px] rounded-3xl border border-[#EFE6D8] bg-white p-3 shadow-[0_24px_60px_-20px_rgba(60,40,10,0.4)]">
+                                        <div style={{ left: areaPanel.left, width: areaPanel.width }} className="absolute z-30 mt-2 rounded-3xl border border-[#EFE6D8] bg-white p-3 shadow-[0_24px_60px_-20px_rgba(60,40,10,0.4)]">
                                             <fieldset>
                                                 <legend className="text-[14px] font-bold mb-1 px-1">{t("hosp.area_h")}</legend>
                                                 <div className={`space-y-0.5 ${allAreas ? "max-h-[320px] overflow-y-auto pr-1" : ""}`}>
