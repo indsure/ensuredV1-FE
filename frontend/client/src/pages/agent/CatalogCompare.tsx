@@ -331,7 +331,7 @@ export default function CatalogCompare() {
   const excludeSet = useMemo(() => new Set(selected), [selected]);
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="max-w-6xl mx-auto">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 mb-6">
         <div className="flex items-center gap-3">

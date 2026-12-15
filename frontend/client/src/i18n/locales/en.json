@@ -1543,7 +1543,14 @@
     "save_to_customer": "Save to customer:",
     "saving": "Saving…",
     "choose_customer": "Choose customer",
-    "create_customer_hint": "Create a customer to attach calculations to their portfolio."
+    "create_customer_hint": "Create a customer to attach calculations to their portfolio.",
+    "band_title": "Cover calculator",
+    "band_for": "for {{name}}",
+    "band_in": "in {{city}}",
+    "band_family": "{{family}}.",
+    "band_family_ages": "{{family}}, ages {{ages}}.",
+    "and": "and",
+    "riders_sub": "Optional covers bought with the plan."
   },
   "calc": {
     "q_location": "Where do you live?",
@@ -2240,7 +2247,41 @@
       "notable_exclusions": "Things this plan does not pay for, beyond the standard list every plan has.",
       "optional_riders": "Extra covers you can buy with this plan."
     },
-    "in_papers": "In policy papers"
+    "in_papers": "In policy papers",
+    "band_h": "Compare {{count}} plans",
+    "band_sub_advisor": "Go through it with your client, one question at a time. Each plan on its own base cover, read from the policy wording.",
+    "band_sub_customer": "One question at a time. Each plan on its own base cover, read from the policy wording.",
+    "ring_of": "of {{total}}",
+    "ticket_good": "Good for you on {{good}} of the {{total}} differences.",
+    "ticket_papers": "{{count}} to check in the policy papers.",
+    "ticket_cover": "Cover {{range}}.",
+    "fit_h_advisor": "Start with what matters to your client",
+    "fit_h_customer": "Start with what matters to you",
+    "lead_tag_advisor": "Matters to this client",
+    "lead_tag_customer": "Matters to you",
+    "q_n": "Question {{n}} of {{total}}",
+    "add_on_long": "Add-on, costs extra",
+    "no_diff_b": "These plans match on every main point. What they share is listed below.",
+    "same_both": "Same in both plans",
+    "same_note": "Nothing to choose between here.",
+    "same_more": "Show {{count}} more",
+    "same_less": "Show fewer",
+    "more_hide": "Hide more details",
+    "q": {
+      "room_rent": "Can you take any room?",
+      "icu": "Is the ICU fully paid?",
+      "copayment": "Do you pay a share of every bill?",
+      "deductible": "Do you pay a fixed amount first each year?",
+      "sub_limits": "Are some treatments paid only up to a cap?",
+      "consumables": "Are gloves, masks and kits paid?",
+      "pre_hosp": "Are tests and medicines before admission paid?",
+      "post_hosp": "Are tests and medicines after discharge paid?",
+      "ped_waiting": "When are illnesses you already have covered?",
+      "specific_disease_waiting": "When are listed illnesses covered?",
+      "maternity": "Is childbirth covered?",
+      "cumulative_bonus": "Does your cover grow if you do not claim?",
+      "restoration": "If your cover runs out, does it refill?"
+    }
   },
   "mypage": {
     "load_failed": "Could not load your page.",
@@ -5461,7 +5502,8 @@
     "blocked_elsewhere": "{{n}} plans from other insurers in the catalogue do meet it.",
     "foot": "From the policy wordings only. Confirm premiums, entry ages and anything marked ? with the insurer before you recommend a plan.",
     "loading": "Matching plans...",
-    "failed": "Could not match plans. Please try again."
+    "failed": "Could not match plans. Please try again.",
+    "needs_h": "What the family needs"
   },
   "sfs": {
     "back": "Back",
@@ -5922,5 +5964,20 @@
     "not_others": "{{n}} more listings by this name in {{city}} are only on other insurers' lists, so match the address.",
     "not_others_1": "1 more listing by this name in {{city}} is only on other insurers' lists, so match the address.",
     "note": "Lists change. Confirm cashless with the TPA or the hospital desk."
+  },
+  "cover_look": {
+    "how_h": "How this number was built",
+    "strike_note": "The striped part is what the lines with a minus took off.",
+    "total": "Recommended cover",
+    "line": "is the health cover we recommend.",
+    "blocks": "The blocks show how we got there.",
+    "one": "One policy",
+    "one_desc": "One base policy for the whole amount. Simplest to claim on.",
+    "split": "Base + super top-up",
+    "split_desc": "A base policy plus a super top-up. Same cover, two policies to manage.",
+    "saves": "Saves {{pct}}%",
+    "to": "to",
+    "a_year": "a year",
+    "a_month": "About {{min}} to {{max}} a month"
   }
 }
