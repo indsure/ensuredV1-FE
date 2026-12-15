@@ -60,6 +60,7 @@ async function loadBlogData() {
       `export { PAGE_SEO, clauseTitle, blogTitle, blogDescription, metaDescription, TITLE_MAX } from "../client/src/data/seo-pages.ts";`,
       `export { DOC_PAGES, DOC_SECTIONS, docPath } from "../client/src/docs/content.ts";`,
       `export { INSURANCE_PAGES, INSURANCE_HUB } from "../client/src/data/insurance-pages.ts";`,
+      `export { GUIDE_INSURERS } from "../client/src/data/guide-insurers.ts";`,
       `export { PAGE_FAQS } from "../client/src/data/page-faqs.ts";`,
     ].join("\n"),
   );
@@ -604,6 +605,7 @@ async function main() {
     blogPosts,
     INSURANCE_PAGES,
     INSURANCE_HUB,
+    GUIDE_INSURERS,
     PAGE_FAQS,
     slugFor,
     POST_SLUGS,
@@ -622,6 +624,7 @@ async function main() {
     docPath,
   } = await loadBlogData();
   checkPageSeo(PAGE_SEO);
+  checkGuideInsurers(GUIDE_INSURERS, INSURANCE_PAGES);
   await renderApp();
 
   // Shells for everything that is not a prerendered page. Written first, from
@@ -1126,6 +1129,20 @@ async function checkRoutesServed(POST_SLUGS) {
 // sitemap is a contradiction Search Console reports). lastmod is the post date
 // for blog posts and the last git commit of the page's source for everything
 // else, and is left out when neither is known.
+// /policychecker names the insurers we have plan guides for (GuideInsurerStrip),
+// from a short list so the page does not bundle the guides. That list must be
+// exactly the insurers in INSURANCE_PAGES: never a name with no guide behind it.
+function checkGuideInsurers(listed, pages) {
+  const real = new Set(pages.flatMap((p) => p.insurers));
+  const shown = new Set(listed);
+  const extra = [...shown].filter((n) => !real.has(n));
+  const missing = [...real].filter((n) => !shown.has(n));
+  if (extra.length || missing.length || shown.size !== listed.length) {
+    console.error(`[prerender] data/guide-insurers.ts is out of step with data/insurance-pages.ts. No guide: ${extra.join(", ") || "none"}. Missing: ${missing.join(", ") || "none"}. Duplicates: ${listed.length - shown.size}.`);
+    process.exit(1);
+  }
+}
+
 async function writeSitemap(blogPosts, slugFor, FOUNDERS, CLAUSE_LIBRARY, PAGE_SEO, DOC_PAGES, docPath, INSURANCE_PAGES) {
   const priority = {
     "/": ["1.0", "weekly"],
