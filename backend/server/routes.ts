@@ -29,6 +29,7 @@ import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type 
 import { estimateZipBytes, exportReadme, planExportFiles } from "./services/accountExport";
 import { createZipWriter } from "./services/zipStream";
 import { companionUrls, listFolder } from "./services/storageWalk";
+import { auditShareBody, publicReportBody } from "./services/shareReport";
 import { scoreFromExtractedData } from "../../shared/motorScore";
 import { ADD_ON_FINDINGS_KEY } from "../../shared/motorAddOns";
 import { unworkedPushedLeadIds, deleteLeads } from "./services/connectRequests";
@@ -249,6 +250,8 @@ async function advisorLetterhead(agentId: unknown): Promise<{ name: string; phot
   }
 }
 
+/* Owner routes only: it keeps __companions (file names, signed storage links).
+   Anything a link holder receives goes through services/shareReport.ts instead. */
 function stripInternal<T>(reportData: T): T {
   if (!reportData || typeof reportData !== "object") return reportData;
   const { __internal, ...rest } = reportData as Record<string, unknown>;
@@ -1610,11 +1613,8 @@ export async function registerRoutes(
         return res.status(404).json({ error: "Report not found or inactive" });
       }
 
-      const publicRow = reportRes.rows[0];
-      return res.json({
-        ...publicRow,
-        recommendation_data: stripInternal(publicRow.recommendation_data),
-      });
+      // Anyone with the link reads this: no "__" notes, at any depth (services/shareReport.ts).
+      return res.json(publicReportBody(reportRes.rows[0]));
     } catch (err: any) {
       console.error("PUBLIC REPORT ERROR:", err.message, err.stack);
       res.status(500).json({ error: "Internal Server Error" });
@@ -7440,17 +7440,10 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
         });
       }
 
-      res.json({
-        kind: "audit",
-        advisor: await advisorLetterhead(client.agent_id),
-        report_data: stripInternal(client.report_data),
-        score: client.score,
-        insurer: client.insurer,
-        policy_name: client.policy_name,
-        policyholder_name: client.policyholder_name,
-        filename: client.filename,
-        created_at: client.created_at
-      });
+      /* Not stripInternal: that keeps __companions (extra covers' original file
+         names and signed links into private storage), which the advisor's own
+         pages need and a link holder must never get. See services/shareReport.ts. */
+      res.json(auditShareBody(client, await advisorLetterhead(client.agent_id)));
     } catch (err: any) {
       console.error("Shared report error:", err);
       res.status(500).json({ error: "Internal server error" });
