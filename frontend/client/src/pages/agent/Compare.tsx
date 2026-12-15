@@ -158,7 +158,7 @@ export default function Compare() {
 
   if (response) {
     return (
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl md:text-3xl font-black text-slate-900">{t("compare.head_to_head")}</h1>
           {confirmDiscard ? (

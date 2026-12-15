@@ -437,7 +437,7 @@ function HealthCatalogCompare() {
             )}
 
             {!comparing && result && (
-              <div className="mt-6 bg-white rounded-2xl border border-[var(--color-border-light)] p-4 sm:p-6 shadow-sm">
+              <div className="mt-8">
                 <ComparisonView data={result} />
               </div>
             )}

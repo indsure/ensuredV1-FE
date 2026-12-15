@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import {
-  Calculator, Check, Copy, Download, ExternalLink, RefreshCw, Shield, SlidersHorizontal,
+  Calculator, Check, Copy, Download, ExternalLink, RefreshCw, SlidersHorizontal,
   User as UserIcon,
 } from "lucide-react";
 
 import CoverCalculator, { type CoverCalculatorCompletion } from "@/components/calculator/CoverCalculator";
 import { SeparatePolicyCard } from "@/components/calculator/SeparatePolicyCard";
+import { BAND, CoverLedgerList, CoverTower, PRIORITY_TAG, PriceCards, canDrawTower } from "@/components/calculator/CoverLook";
 import { PlanMatch } from "@/components/agent/PlanMatch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -253,24 +254,46 @@ export default function AgentCalculator() {
     }
   }
 
+  // The band's heading and line, from the answers: whose family (when the run is attached to a
+  // customer), the city, the family type and the adults' ages. Nothing the advisor did not enter.
+  const who = attachedTo?.name ?? customer?.name ?? null;
+  const city = done?.inputs?.city ?? null;
+  const bandTitle = [
+    t("agent_calc.band_title"),
+    who ? t("agent_calc.band_for", { name: who }) : null,
+    city ? t("agent_calc.band_in", { city }) : null,
+  ].filter(Boolean).join(", ");
+  const inp = done?.inputs;
+  const familyLabel = inp?.familyStructure
+    ? tOr(t, `calc.opt_${inp.familyStructure.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")}`, inp.familyStructure)
+    : "";
+  const ages = [
+    inp?.exactAge,
+    inp?.familyStructure?.startsWith("Couple") ? inp?.spouseAge : undefined,
+    inp?.familyStructure === "Parents included" ? inp?.fatherAge : undefined,
+    inp?.familyStructure === "Parents included" ? inp?.motherAge : undefined,
+  ].filter((a): a is number => typeof a === "number" && a > 0);
+  const agesText = ages.length > 1 ? `${ages.slice(0, -1).join(", ")} ${t("agent_calc.and")} ${ages[ages.length - 1]}` : ages.join("");
+  const familyLine = familyLabel
+    ? agesText ? t("agent_calc.band_family_ages", { family: familyLabel, ages: agesText }) : t("agent_calc.band_family", { family: familyLabel })
+    : "";
+  const ledger = r?.coverageBreakdown?.ledger;
+  const total = r?.coverageBreakdown?.finalOptimal ?? 0;
+  const tower = canDrawTower(ledger, total);
+  const bandBtn = "min-h-[48px] inline-flex items-center gap-2 rounded-xl border-[1.5px] border-white/70 px-4 text-[15px] font-semibold text-white hover:bg-white/10 disabled:opacity-60";
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-8">
-      <div className="flex items-center justify-between">
+      {!done && (
         <div>
           <h1 className="text-3xl font-bold text-slate-900 font-['Playfair_Display']">{t("agent_calc.title")}</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-[15px] text-slate-600 mt-1">
             {t("agent_calc.subtitle")}
           </p>
         </div>
-        {done && (
-          <Button variant="outline" className="border-slate-200 bg-white" onClick={resetRun}>
-            <RefreshCw className="mr-2 h-4 w-4" />
-            {t("agent_calc.new_calc")}
-          </Button>
-        )}
-      </div>
+      )}
 
-      {customer && (
+      {customer && !done && (
         <div className="inline-flex items-center gap-2 rounded-full bg-[#0D9488]/10 border border-[#0D9488]/20 px-4 py-1.5 text-sm font-semibold text-[#0D9488]">
           <UserIcon className="h-3.5 w-3.5" />
           {t("agent_calc.calculating_for", { name: customer.name })}
@@ -313,278 +336,168 @@ export default function AgentCalculator() {
       )}
 
       {done && r && (
-        <>
-          {/* RESULT */}
-          <Card className="border-slate-100 shadow-sm overflow-hidden">
-            <div className="bg-gradient-to-r from-[#0D9488] to-teal-600 px-6 md:px-8 py-6 text-white">
-              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.2em] text-teal-100">
-                <Shield className="h-4 w-4" /> {t("agent_calc.recommended")}
+        <div className="space-y-8">
+          {/* ── The band: the total, how it was built, and what to do next ── */}
+          <section className="rounded-[28px] px-5 sm:px-8 pt-7 sm:pt-9 pb-28 sm:pb-32 text-white" style={{ backgroundColor: BAND }}>
+            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] items-start">
+              <div className="min-w-0 space-y-4">
+                <h1 className="text-[17px] font-semibold leading-snug text-[#99F6E4]">{bandTitle}</h1>
+                <p className="font-serif text-[60px] sm:text-[84px] font-bold leading-none text-white break-words">{r.totalProtection}</p>
+                <p className="max-w-xl text-[18px] sm:text-[20px] leading-relaxed text-[#E6FFFA]">
+                  {t("cover_look.line")}{familyLine ? ` ${familyLine}` : ""}{tower ? ` ${t("cover_look.blocks")}` : ""}
+                </p>
+                {r.coverCap?.applied && (
+                  <p className="max-w-xl text-[15px] leading-relaxed text-[#CCFBF1]">
+                    {t(r.coverCap.global ? "agent_calc.capped_abroad" : "agent_calc.capped_india", { limit: formatLakhs(r.coverCap.limit), uncapped: formatINR(r.coverCap.uncapped) })}
+                  </p>
+                )}
+                {locale === "hi" && <p className="text-[15px] text-[#CCFBF1]">{t("agent_calc.engine_english")}</p>}
+                <div className="flex flex-wrap gap-3 pt-1">
+                  <button type="button" className={bandBtn} onClick={adjustInputs}>
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {t("agent_calc.adjust")}
+                  </button>
+                  <button type="button" className={bandBtn} onClick={resetRun}>
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" /> {t("agent_calc.new_calc")}
+                  </button>
+                </div>
               </div>
-              <div className="mt-2 text-4xl md:text-5xl font-black">{r.totalProtection}</div>
-              <div className="mt-1 text-sm text-teal-50">
-                {r.plans?.hasSplit
-                  ? t("agent_calc.two_ways")
-                  : t("agent_calc.single_policy", { amount: r.baseCover })}
+              <div className="min-w-0">
+                {tower ? <CoverTower ledger={ledger!} total={total} /> : ledger?.length ? <CoverLedgerList ledger={ledger} total={total} /> : null}
               </div>
             </div>
-            <CardContent className="p-6 md:p-8 space-y-6">
-              {/* Both structures, side by side. An agent is comparing them WITH a
-                  client, so tabs would hide half the conversation. */}
-              {r.plans ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                    <div className="text-sm font-black uppercase tracking-[0.2em] text-slate-500">{t("agent_calc.optimal")}</div>
-                    <div className="mt-1 text-xl font-extrabold text-slate-800">
-                      {formatLakhs(r.plans.optimal.baseSI)}
-                    </div>
-                    <div className="mt-0.5 text-sm text-slate-600">{t("agent_calc.optimal_desc")}</div>
-                    <div className="mt-3 text-sm font-bold text-slate-700">
-                      {formatINR(r.plans.optimal.premiumEstimate.annual.min)}–
-                      {formatINR(r.plans.optimal.premiumEstimate.annual.max)}
-                      <span className="ml-1 text-sm font-medium text-slate-500">{t("agent_calc.a_year")}</span>
-                    </div>
-                  </div>
+          </section>
 
-                  <div className="rounded-2xl border border-teal-100 bg-teal-50/60 p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-black uppercase tracking-[0.2em] text-[#0D9488]">
-                        {t("agent_calc.efficient")}
-                      </div>
-                      {r.plans.hasSplit && r.plans.efficientSavingPct > 0 && (
-                        <span className="rounded-full bg-white px-2 py-0.5 text-sm font-black text-[#0D9488] border border-teal-100">
-                          {t("agent_calc.save_pct", { pct: r.plans.efficientSavingPct })}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1 text-xl font-extrabold text-slate-800">
-                      {r.plans.hasSplit
-                        ? `${formatLakhs(r.plans.efficient.baseSI)} + ${formatLakhs(r.plans.efficient.topUpSI)}`
-                        : formatLakhs(r.plans.efficient.baseSI)}
-                    </div>
-                    <div className="mt-0.5 text-sm text-slate-600">
-                      {r.plans.hasSplit
-                        ? t("agent_calc.efficient_split")
-                        : t("agent_calc.efficient_no_split")}
-                    </div>
-                    <div className="mt-3 text-sm font-bold text-slate-700">
-                      {formatINR(r.plans.efficient.premiumEstimate.annual.min)}–
-                      {formatINR(r.plans.efficient.premiumEstimate.annual.max)}
-                      <span className="ml-1 text-sm font-medium text-slate-500">{t("agent_calc.a_year")}</span>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                    <div className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">{t("agent_calc.base_cover")}</div>
-                    <div className="mt-1 text-xl font-extrabold text-slate-800">{r.baseCover}</div>
-                  </div>
-                  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                    <div className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">{t("agent_calc.super_topup")}</div>
-                    <div className="mt-1 text-xl font-extrabold text-slate-800">{r.superTopUp}</div>
-                  </div>
-                  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                    <div className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">{t("agent_calc.est_premium")}</div>
-                    <div className="mt-1 text-xl font-extrabold text-slate-800">
-                      {formatINR(r.premiumEstimate.annual.min)}–{formatINR(r.premiumEstimate.annual.max)}
-                    </div>
-                  </div>
-                </div>
-              )}
+          {/* ── Two ways to buy it (or one), on the band's edge ── */}
+          <div className="relative -mt-24 sm:-mt-28 px-3 sm:px-6">
+            <PriceCards result={r} />
+          </div>
 
-              <SeparatePolicyCard plans={r.separatePolicies} />
+          <SeparatePolicyCard plans={r.separatePolicies} />
 
-              {r.coverCap?.applied && (
-                <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  {t(r.coverCap.global ? "agent_calc.capped_abroad" : "agent_calc.capped_india", { limit: formatLakhs(r.coverCap.limit), uncapped: formatINR(r.coverCap.uncapped) })}
-                </div>
-              )}
+          {/* Best plan from the advisor's insurers for this client. Advisor
+              portal only: never on the shared report or its PDF. */}
+          {done?.inputs && (r.coverageBreakdown?.finalOptimal ?? 0) > 0 && (
+            <PlanMatch inputs={done.inputs} minSiLakhs={Math.round(r.coverageBreakdown!.finalOptimal / 1e5)} />
+          )}
 
-              {/* The ledger an agent needs when a client asks where the number
-                  came from. Every line is a stage, and they sum to the total. */}
-              {r.coverageBreakdown?.ledger?.length ? (
+          {r.riders.length > 0 && (
+            <section className="rounded-[20px] border border-[#E2E8F0] bg-white p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <div className="text-sm font-black uppercase tracking-[0.2em] text-slate-500 mb-3">
-                    {t("agent_calc.how_built")}
-                  </div>
-                  <div className="rounded-2xl border border-slate-100 divide-y divide-slate-100">
-                    {r.coverageBreakdown.ledger.map((row, i) => (
-                      <div key={i} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
-                        <span className="text-sm text-slate-600">{row.label}</span>
-                        <span
-                          className={`shrink-0 font-mono text-sm font-semibold ${
-                            i === 0 ? "text-slate-800" : row.amount < 0 ? "text-slate-500" : "text-[#0D9488]"
-                          }`}
-                        >
-                          {i === 0 ? "" : row.amount < 0 ? "\u2212 " : "+ "}
-                          {formatINR(Math.abs(row.amount))}
-                        </span>
-                      </div>
-                    ))}
-                    <div className="flex items-baseline justify-between gap-4 bg-slate-50 px-4 py-3">
-                      <span className="text-sm font-black text-slate-800">{t("agent_calc.what_they_need")}</span>
-                      <span className="shrink-0 font-mono text-base font-black text-slate-900">
-                        {formatINR(r.coverageBreakdown.finalOptimal)}
-                      </span>
-                    </div>
-                  </div>
+                  <h2 className="font-serif text-[24px] font-bold text-[#0F172A]">{t("agent_calc.riders")}</h2>
+                  <p className="text-[15px] text-[#475569]">{t("agent_calc.riders_sub")}</p>
                 </div>
-              ) : null}
-
-              {r.riders.length > 0 && (
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">{t("agent_calc.riders")}</div>
-                    {partnerCompanies.length > 0 && (
-                      <div className="text-[11px] font-semibold text-[#0D9488]">{t("agent_calc.tuned")}</div>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    {r.riders.map((rider, i) => (
-                      <div key={i} className="flex items-start gap-3 rounded-xl border border-slate-100 p-3">
-                        <span
-                          className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-xs font-black uppercase tracking-wider ${
-                            rider.priority === "High"
-                              ? "bg-red-50 text-red-600 border border-red-100"
-                              : rider.priority === "Medium"
-                              ? "bg-amber-50 text-amber-600 border border-amber-100"
-                              : "bg-slate-100 text-slate-500"
-                          }`}
-                        >
-                          {tOr(t, `agent_calc.priority_${String(rider.priority).toLowerCase()}`, rider.priority)}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-slate-800">{rider.name}</span>
-                            {rider.isPartner && (
-                              <span className="inline-flex items-center rounded-full bg-teal-50 text-teal-700 border border-teal-100 px-2 py-0.5 text-xs font-bold">
-                                {rider.provider}{rider.planHint ? ` · ${rider.planHint}` : ""}
-                              </span>
-                            )}
-                            {rider.isGap && (
-                              <span className="inline-flex items-center rounded-full bg-amber-50 text-amber-700 border border-amber-100 px-2 py-0.5 text-xs font-bold">
-                                {t("agent_calc.gap")}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-500 mt-0.5">{rider.reason}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {r.reasoning.length > 0 && (
-                <div>
-                  <div className="text-xs font-black uppercase tracking-[0.2em] text-slate-400 mb-3">{t("agent_calc.why")}</div>
-                  {locale === "hi" && <p className="text-sm text-slate-500 mb-2">{t("agent_calc.engine_english")}</p>}
-                  <ul className="space-y-1.5">
-                    {r.reasoning.slice(0, 4).map((line, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-slate-600">
-                        <span className="text-[#0D9488] shrink-0 mt-0.5">•</span>
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Best plan from the advisor's insurers for this client. Advisor
-                  portal only: never on the shared report or its PDF. */}
-              {done?.inputs && (r.coverageBreakdown?.finalOptimal ?? 0) > 0 && (
-                <PlanMatch inputs={done.inputs} minSiLakhs={Math.round(r.coverageBreakdown!.finalOptimal / 1e5)} />
-              )}
-
-              {/* ACTIONS */}
-              <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5">
-                <Button className="bg-[#0D9488] hover:bg-[#0f766e]" onClick={copyShareLink} disabled={!shareUrl}>
-                  {copied ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
-                  {copied ? t("agent_calc.copied") : t("agent_calc.copy_share")}
-                </Button>
-                <Button
-                  variant="outline"
-                  className="border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50"
-                  onClick={whatsAppShare}
-                >
-                  {t("agent_calc.whatsapp_it")}
-                </Button>
-                <Button
-                  variant="outline"
-                  className="border-slate-200 bg-white"
-                  onClick={downloadPdf}
-                  disabled={downloading}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  {downloading ? t("agent_calc.preparing") : t("agent_calc.download_pdf")}
-                </Button>
-                {shareUrl && (
-                  <Button
-                    variant="outline"
-                    className="border-slate-200 bg-white"
-                    onClick={() => window.open(shareUrl, "_blank", "noopener,noreferrer")}
-                  >
-                    <ExternalLink className="mr-2 h-4 w-4" />
-                    {t("agent_calc.open_report")}
-                  </Button>
+                {partnerCompanies.length > 0 && (
+                  <span className="text-[14px] font-semibold text-[#0F766E]">{t("agent_calc.tuned")}</span>
                 )}
-                {!shareUrl && (
-                  <span className="text-xs text-slate-400 italic">
-                    {t("agent_calc.not_saved")}
-                  </span>
-                )}
-                <Button
-                  variant="outline"
-                  className="border-slate-200 bg-white text-slate-600 ml-auto"
-                  onClick={adjustInputs}
-                >
-                  <SlidersHorizontal className="mr-2 h-4 w-4" />
-                  {t("agent_calc.adjust")}
-                </Button>
               </div>
-
-              {/* SAVE TO CUSTOMER */}
-              {done.uuid && (
-                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                  <Calculator className="h-4 w-4 text-slate-400" />
-                  {attachedTo ? (
-                    <div className="text-sm text-slate-600">
-                      <button
-                        className="font-bold text-[#0D9488] hover:underline"
-                        onClick={() => setLocation(`/agent/customers/${attachedTo.id}`)}
-                      >
-                        {t("agent_calc.saved_to", { name: attachedTo.name })}
-                      </button>
-                    </div>
-                  ) : customers.length > 0 ? (
-                    <>
-                      <span className="text-sm text-slate-600">{t("agent_calc.save_to_customer")}</span>
-                      <select
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0D9488]/30"
-                        defaultValue=""
-                        disabled={assigning}
-                        onChange={(e) => e.target.value && attachToCustomer(e.target.value)}
-                      >
-                        <option value="" disabled>
-                          {assigning ? t("agent_calc.saving") : t("agent_calc.choose_customer")}
-                        </option>
-                        {customers.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </>
-                  ) : (
-                    <span className="text-sm text-slate-500 italic">
-                      {t("agent_calc.create_customer_hint")}
+              <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {r.riders.map((rider, i) => (
+                  <li key={i} className="flex items-start gap-3 rounded-xl border border-[#E2E8F0] p-4 min-w-0">
+                    <span className={`mt-0.5 shrink-0 rounded-full px-2.5 py-0.5 text-[14px] font-bold ${PRIORITY_TAG[rider.priority] ?? PRIORITY_TAG.Optional}`}>
+                      {tOr(t, `agent_calc.priority_${String(rider.priority).toLowerCase()}`, rider.priority)}
                     </span>
-                  )}
-                </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[16px] font-semibold text-[#0F172A]">{rider.name}</span>
+                        {rider.isPartner && (
+                          <span className="inline-flex items-center rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-0.5 text-[14px] font-bold text-[#134E4A]">
+                            {rider.provider}{rider.planHint ? ` · ${rider.planHint}` : ""}
+                          </span>
+                        )}
+                        {rider.isGap && (
+                          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[14px] font-bold text-amber-900">
+                            {t("agent_calc.gap")}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[15px] leading-snug text-[#475569]">{rider.reason}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {r.reasoning.length > 0 && (
+            <section className="rounded-[20px] border border-[#E2E8F0] bg-white p-5 sm:p-6 space-y-3">
+              <h2 className="font-serif text-[24px] font-bold text-[#0F172A]">{t("agent_calc.why")}</h2>
+              <ul className="space-y-2">
+                {r.reasoning.slice(0, 4).map((line, i) => (
+                  <li key={i} className="flex gap-2.5 text-[16px] leading-relaxed text-[#334155]">
+                    <span className="mt-0.5 shrink-0 text-[#0F766E]" aria-hidden="true">•</span>
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* ── Save and send ── */}
+          <section className="rounded-[20px] px-5 py-4 text-white flex flex-wrap items-center gap-3" style={{ backgroundColor: BAND }}>
+            <div className="min-w-[240px] flex-1">
+              {!done.uuid ? (
+                <p className="text-[15px] text-[#CCFBF1]">{t("agent_calc.not_saved")}</p>
+              ) : attachedTo ? (
+                <button
+                  type="button"
+                  className="min-h-[44px] inline-flex items-center gap-2 text-left text-[16px] font-bold text-white hover:underline"
+                  onClick={() => setLocation(`/agent/customers/${attachedTo.id}`)}
+                >
+                  <Check className="h-5 w-5 flex-shrink-0 rounded-full bg-white p-0.5 text-[#134E4A]" aria-hidden="true" />
+                  {t("agent_calc.saved_to", { name: attachedTo.name })}
+                </button>
+              ) : customers.length > 0 ? (
+                <label className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
+                  <Calculator className="h-4 w-4" aria-hidden="true" />
+                  {t("agent_calc.save_to_customer")}
+                  <select
+                    className="min-h-[44px] rounded-xl border-0 bg-white px-3 text-[15px] text-[#0F172A]"
+                    defaultValue=""
+                    disabled={assigning}
+                    onChange={(e) => e.target.value && attachToCustomer(e.target.value)}
+                  >
+                    <option value="" disabled>
+                      {assigning ? t("agent_calc.saving") : t("agent_calc.choose_customer")}
+                    </option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="text-[15px] text-[#CCFBF1]">{t("agent_calc.create_customer_hint")}</p>
               )}
-            </CardContent>
-          </Card>
-        </>
+            </div>
+            {shareUrl && (
+              <button
+                type="button"
+                className="min-h-[44px] px-2 text-[15px] font-semibold text-white underline underline-offset-4 hover:text-[#CCFBF1]"
+                onClick={() => window.open(shareUrl, "_blank", "noopener,noreferrer")}
+              >
+                <ExternalLink className="mr-1.5 inline h-4 w-4 align-[-2px]" aria-hidden="true" />
+                {t("agent_calc.open_report")}
+              </button>
+            )}
+            <button type="button" className={bandBtn} onClick={downloadPdf} disabled={downloading}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {downloading ? t("agent_calc.preparing") : t("agent_calc.download_pdf")}
+            </button>
+            <button type="button" className={bandBtn} onClick={copyShareLink} disabled={!shareUrl}>
+              {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+              {copied ? t("agent_calc.copied") : t("agent_calc.copy_share")}
+            </button>
+            <button
+              type="button"
+              className="min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-white px-5 text-[15px] font-bold text-[#134E4A] hover:bg-[#F0FDFA]"
+              onClick={whatsAppShare}
+            >
+              {t("agent_calc.whatsapp_it")}
+            </button>
+          </section>
+        </div>
       )}
     </div>
   );
