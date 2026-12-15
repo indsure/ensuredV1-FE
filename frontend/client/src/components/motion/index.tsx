@@ -276,3 +276,27 @@ export function GrowBar({
     </div>
   );
 }
+
+/**
+ * A light that sweeps across a line of text on a dark band: twice, the
+ * first time the line scrolls into view, then it stops. 4.8 s in all, under
+ * the 5 s after which moving content needs a pause control. The sweep class
+ * is on only while it runs, so the resting text is plain white: print,
+ * forced colours and old browsers never see the clipped, see-through text.
+ */
+export function ShineText({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.8 });
+  const reduced = useReducedMotion();
+  const [done, setDone] = useState(false);
+  const on = inView && !reduced && !done;
+  return (
+    <span
+      ref={ref}
+      className={on ? "text-shine" : undefined}
+      onAnimationEnd={(e) => { if (e.animationName === "text-shine") setDone(true); }}
+    >
+      {children}
+    </span>
+  );
+}

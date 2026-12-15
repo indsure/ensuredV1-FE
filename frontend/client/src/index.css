@@ -499,6 +499,30 @@
 }
 
 /* =========================================
+   TEXT SHINE (components/motion ShineText)
+   -----------------------------------------
+   A teal light crosses white text on a dark band. The class is
+   only on while the sweep runs; at both ends of each pass the
+   visible slice of the gradient is plain currentColor.
+   ========================================= */
+.text-shine {
+  background-image: linear-gradient(105deg, currentColor 0%, currentColor 40%, #5EEAD4 50%, currentColor 60%, currentColor 100%);
+  background-size: 300% 100%;
+  background-position: 0% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: text-shine 2.4s ease-in-out 2;
+}
+@keyframes text-shine {
+  0% { background-position: 100% 0; }
+  75%, 100% { background-position: 0% 0; }
+}
+@media (forced-colors: active) {
+  .text-shine { background-image: none; -webkit-text-fill-color: currentColor; }
+}
+
+/* =========================================
    NUMERALS
    -----------------------------------------
    Rupee figures that animate or sit in a column must not

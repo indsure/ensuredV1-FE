@@ -12,7 +12,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
-import { AnimatedNumber, GrowBar, Reveal } from "@/components/motion";
+import { AnimatedNumber, GrowBar, Reveal, ShineText } from "@/components/motion";
 import { useStaticFirstPaint } from "@/lib/staticFirstPaint";
 import { calculatorIllustration, ILLUSTRATION_PROFILE } from "@/lib/calculator-illustration";
 
@@ -885,7 +885,7 @@ export default function Home() {
 
           <div className="container-editorial relative px-6">
             <h2 className="text-3xl sm:text-5xl md:text-6xl font-serif font-bold tracking-[-0.035em] leading-[1.08] mb-6 text-white">
-              {t("home.final_h1")}<br />{t("home.final_h2")}
+              {t("home.final_h1")}<br /><ShineText>{t("home.final_h2")}</ShineText>
             </h2>
             <p className="text-lg sm:text-xl text-white/80 mb-10 max-w-2xl mx-auto leading-relaxed">
               {t("home.final_sub")}
