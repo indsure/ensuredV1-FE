@@ -105,3 +105,31 @@ describe("insurer names", () => {
     assert.equal(insurerToken("Star Health and Allied Insurance Co. Ltd."), "star");
   });
 });
+
+describe("who can join (special-audience plans)", () => {
+  const women = plan("SHAHLIP23132V022223", "Star Health and Allied Insurance Company Limited", GOOD);
+  const heart = plan("CHIHLIP26053V032526", "Care Health Insurance Limited", GOOD);
+  const cancer = plan("SHAHLIP22031V022122", "Star Health and Allied Insurance Company Limited", GOOD);
+  const ageNeed = (answers: any, p: MatchPlan) =>
+    matchPlans(answers, 10e5, [p]).picks[0]?.needs.find((n) => n.key === "age")?.status ?? "excluded";
+
+  it("keeps Women Care out for a man alone, in for a woman, unclear for a man's couple", () => {
+    assert.equal(ageNeed({ familyStructure: "Individual", gender: "Male", exactAge: 45 }, women), "excluded");
+    assert.equal(ageNeed({ familyStructure: "Individual", gender: "Female", exactAge: 45 }, women), "met");
+    assert.equal(ageNeed({ familyStructure: "Couple", gender: "Male", exactAge: 45, spouseAge: 42 }, women), "unclear");
+    assert.equal(ageNeed({ familyStructure: "Parents included", gender: "Male", exactAge: 40, motherAge: 58 }, women), "met");
+  });
+
+  it("offers heart and cancer plans only when someone covered has that condition", () => {
+    const healthy = { familyStructure: "Couple", gender: "Male", exactAge: 45, spouseAge: 42 };
+    assert.equal(ageNeed(healthy, heart), "excluded");
+    assert.equal(ageNeed(healthy, cancer), "excluded");
+    assert.equal(ageNeed({ ...healthy, spousePreExistingConditions: ["cardiac"] }, heart), "met");
+    assert.equal(ageNeed({ ...healthy, preExistingConditions: ["cancer"] }, cancer), "met");
+  });
+
+  it("leaves general plans alone", () => {
+    const general = plan("GEN1", "TATA AIG General Insurance Company Limited", GOOD);
+    assert.equal(ageNeed({ familyStructure: "Individual", gender: "Male", exactAge: 45 }, general), "met");
+  });
+});

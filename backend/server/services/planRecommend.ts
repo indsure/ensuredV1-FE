@@ -304,6 +304,7 @@ function cleanAnswers(raw: any): MatchAnswers {
   const list = (v: any) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.length <= 30).slice(0, 10) : undefined);
   return {
     familyStructure: str(a.familyStructure),
+    gender: a.gender === "Male" || a.gender === "Female" ? a.gender : undefined,
     exactAge: num(a.exactAge),
     spouseAge: num(a.spouseAge),
     fatherAge: num(a.fatherAge),
