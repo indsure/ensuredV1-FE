@@ -14,12 +14,14 @@
 import { AXES, toneFor, type AxisDatum, type WordingProfile } from "../types/wordingProfile";
 import { scoreCompleteness } from "./planCompleteness";
 
-export const MATCH_VERSION = "1.0.0";
+export const MATCH_VERSION = "1.1.0";
 export const MAX_PICKS = 3;
 
 /** The calculator answers the match reads (a subset of UserInputs). */
 export interface MatchAnswers {
   familyStructure?: string;
+  /** The person filling in the calculator ("Male" | "Female"). The spouse's is never asked. */
+  gender?: string;
   exactAge?: number;
   spouseAge?: number;
   fatherAge?: number;
@@ -109,6 +111,51 @@ interface Rules {
   needs: { key: NeedKey; must: boolean; why: string }[];
   weights: Record<string, number>;
   adultAges: number[];
+  /** Is an adult woman on the policy? The calculator asks only the filler's gender. */
+  womanAdult: "yes" | "no" | "unknown";
+  /** Health problems ticked for anyone on the policy ("cardiac", "cancer", ...). */
+  conditions: Set<string>;
+}
+
+/* ── Plans only some families can join ──────────────────────────── */
+
+export type Audience = "women_family" | "heart" | "cancer";
+
+/**
+ * Plans whose wording limits who can join, by UIN. Tag a plan here only after
+ * reading who it is for in the insurer's own document; untagged special plans
+ * (Health PowHER, the disability and HIV plans) are still judged as general ones.
+ */
+export const PLAN_AUDIENCE: Record<string, Audience> = {
+  // Prospectus PROS/SWC/V.2/2022: individual cover "only females"; floater needs
+  // "at least one female (adult)" in the family, spouse and children may join.
+  SHAHLIP23132V022223: "women_family",
+  // Care Heart: people diagnosed with a heart condition or who had heart surgery.
+  CHIHLIP26053V032526: "heart",
+  // Star Cardiac Care Platinum: people with a heart condition.
+  SHAHLIP22033V022122: "heart",
+  // Star Cancer Care Platinum: people diagnosed with cancer.
+  SHAHLIP22031V022122: "cancer",
+};
+
+export const audienceOf = (planKey: string): Audience | undefined => PLAN_AUDIENCE[planKey.split(":")[0]];
+
+/** Can this family join a plan with this audience? null when the plan is open to all. */
+function audienceStatus(aud: Audience | undefined, rules: Rules): { status: NeedStatus; detail: string } | null {
+  switch (aud) {
+    case "women_family": {
+      const detail = "only for a woman, or a family with an adult woman";
+      if (rules.womanAdult === "yes") return { status: "met", detail };
+      if (rules.womanAdult === "no") return { status: "unmet", detail };
+      return { status: "unclear", detail: `${detail}: confirm one is covered` };
+    }
+    case "heart":
+      return { status: rules.conditions.has("cardiac") ? "met" : "unmet", detail: "only for people with a heart condition" };
+    case "cancer":
+      return { status: rules.conditions.has("cancer") ? "met" : "unmet", detail: "only for people diagnosed with cancer" };
+    default:
+      return null;
+  }
 }
 
 export function rulesFor(a: MatchAnswers, minSi: number): Rules {
@@ -147,7 +194,16 @@ export function rulesFor(a: MatchAnswers, minSi: number): Rules {
   if (minSi > 0) needs.push({ key: "cover", must: true, why: `${Math.round(minSi / 1e5)} lakh` });
   const adultAges = adultAgesOf(a);
   if (adultAges.length > 0) needs.push({ key: "age", must: true, why: adultAges.join(", ") });
-  return { needs, weights, adultAges };
+
+  // A couple's spouse may be a woman, but the calculator never asks, so a man's
+  // couple stays "unknown" and the advisor confirms. Only a man alone, or a man
+  // with his father and no mother, is known to have no adult woman on the policy.
+  const hasMother = parents && typeof a.motherAge === "number";
+  const womanAdult: Rules["womanAdult"] =
+    a.gender === "Female" || hasMother ? "yes"
+    : a.gender === "Male" && (a.familyStructure === "Individual" || parents) ? "no"
+    : "unknown";
+  return { needs, weights, adultAges, womanAdult, conditions: new Set(conditions) };
 }
 
 /* ── One clause, one status ─────────────────────────────────────── */
@@ -159,7 +215,8 @@ const datum = (p: WordingProfile, key: string): AxisDatum => {
   return v && typeof v === "object" ? (v as AxisDatum) : { display: "" };
 };
 
-function needStatus(key: NeedKey, plan: MatchPlan, minSi: number, adultAges: number[]): Need {
+function needStatus(key: NeedKey, plan: MatchPlan, minSi: number, rules: Rules): Need {
+  const adultAges = rules.adultAges;
   const p = plan.profile;
   const base = (status: NeedStatus, detail: string): Need => ({ key, must: false, status, detail });
   switch (key) {
@@ -201,17 +258,27 @@ function needStatus(key: NeedKey, plan: MatchPlan, minSi: number, adultAges: num
       return base(plan.max_si >= minSi ? "met" : "unmet", `up to ${fmtAmount(plan.max_si)}`);
     }
     case "age": {
-      const ea = plan.entry_age;
-      const known = ea && (ea.adult_min != null || ea.adult_max != null);
-      const range = known ? `${ea!.adult_min ?? "any"} to ${ea!.adult_max ?? "no limit"}` : "not stated";
-      if (ea?.segment && !known) return base("unmet", `${ea.segment} plan, ages not confirmed`);
-      // General plans take adults from 18 to at least 65, so an unstated age
-      // only needs confirming when someone is past 60.
-      if (!known) return base(adultAges.some((n) => n > 60) ? "unclear" : "met", "no entry age stated");
-      const ok = adultAges.every((n) => (ea!.adult_min == null || n >= ea!.adult_min) && (ea!.adult_max == null || n <= ea!.adult_max));
-      return base(ok ? "met" : "unmet", `entry age ${range}`);
+      // "Who can join": the plan's entry ages, then any limit on who it is for.
+      const age = ageStatus(plan, adultAges);
+      const aud = audienceStatus(audienceOf(plan.plan_key), rules);
+      if (!aud) return base(age.status, age.detail);
+      const rank = { met: 0, addon: 1, unclear: 2, unmet: 3 } as const;
+      const worse = rank[aud.status] > rank[age.status] ? aud.status : age.status;
+      return base(worse, `${aud.detail}; ${age.detail}`);
     }
   }
+}
+
+function ageStatus(plan: MatchPlan, adultAges: number[]): { status: NeedStatus; detail: string } {
+  const ea = plan.entry_age;
+  const known = ea && (ea.adult_min != null || ea.adult_max != null);
+  const range = known ? `${ea!.adult_min ?? "any"} to ${ea!.adult_max ?? "no limit"}` : "not stated";
+  if (ea?.segment && !known) return { status: "unmet", detail: `${ea.segment} plan, ages not confirmed` };
+  // General plans take adults from 18 to at least 65, so an unstated age
+  // only needs confirming when someone is past 60.
+  if (!known) return { status: adultAges.some((n) => n > 60) ? "unclear" : "met", detail: "no entry age stated" };
+  const ok = adultAges.every((n) => (ea!.adult_min == null || n >= ea!.adult_min) && (ea!.adult_max == null || n <= ea!.adult_max));
+  return { status: ok ? "met" : "unmet", detail: `entry age ${range}` };
 }
 
 function fmtAmount(n: number): string {
@@ -221,7 +288,7 @@ function fmtAmount(n: number): string {
 }
 
 export function judge(plan: MatchPlan, rules: Rules, minSi: number): PlanVerdict {
-  const needs = rules.needs.map((n) => ({ ...needStatus(n.key, plan, minSi, rules.adultAges), must: n.must }));
+  const needs = rules.needs.map((n) => ({ ...needStatus(n.key, plan, minSi, rules), must: n.must }));
   const failed = needs.find((n) => n.must && n.status === "unmet") ?? null;
   return {
     plan_key: plan.plan_key,

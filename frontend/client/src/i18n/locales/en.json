@@ -5522,7 +5522,7 @@
     "need_ped": "Short wait for pre-existing illness",
     "need_parents_copay": "No co-pay for parents",
     "need_cover": "Cover amount",
-    "need_age": "Entry age",
+    "need_age": "Who can join",
     "verdict_all": "Meets all {{n}} needs",
     "verdict_addon": "Meets all {{n}}, {{a}} by add-on",
     "verdict_partial": "Meets {{met}} of {{n}}",
