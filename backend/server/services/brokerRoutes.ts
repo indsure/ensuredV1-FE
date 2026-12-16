@@ -11,7 +11,7 @@ import crypto from "crypto";
 import { pool } from "../lib/db";
 import { log } from "../lib/logger";
 import { NEEDS_UPGRADE } from "../lib/entitlement";
-import { brokerAccess } from "../lib/brokerFeature";
+import { brokerAccess, earningsAccess } from "../lib/brokerFeature";
 import { runTx } from "./bookRoutes";
 import { isId } from "./bookStore";
 import { bulkSetBroker, listBrokers, notSetPolicies, policyHistory, setPin, setPolicyBroker, undoBulk } from "./brokerStore";
@@ -55,11 +55,12 @@ export function registerBrokerRoutes(app: Express, d: Deps) {
     try {
       const isAgent = await pool.query("SELECT 1 FROM agents WHERE id = $1", [agentId]);
       const access = isAgent.rows[0] ? await brokerAccess(agentId) : "not_in_pilot";
+      const earnings = isAgent.rows[0] && access === "on" ? await earningsAccess(agentId) : "not_in_pilot";
       // All paid (founder, 2026-12-16): a Free advisor is not shown the screens or asked at all.
-      return res.json({ brokers: access === "on" });
+      return res.json({ brokers: access === "on", earnings: earnings === "on" });
     } catch (err: any) {
       log.error("features_failed", { message: err?.message });
-      return res.json({ brokers: false });
+      return res.json({ brokers: false, earnings: false });
     }
   });
 

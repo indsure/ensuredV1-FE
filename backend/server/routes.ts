@@ -53,6 +53,7 @@ import { log } from "./lib/logger";
 import { isLimitedFree, NEEDS_UPGRADE } from "./lib/entitlement";
 import { registerBookRoutes } from "./services/bookRoutes";
 import { registerBrokerRoutes } from "./services/brokerRoutes";
+import { registerCommissionRoutes } from "./services/commissionRoutes";
 import { brokerAccess } from "./lib/brokerFeature";
 import { brokerUsable, readBrokerChoice, type BrokerChoice } from "./services/brokerStore";
 
@@ -8163,6 +8164,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
   // Edits to the advisor's own book: health corrections, adding by hand, renewals, merges.
   // Which broker each policy was sold through (migration 050). Pilot-gated on the server.
   registerBrokerRoutes(app, { verifyJwt, recordAccess });
+  registerCommissionRoutes(app, { verifyJwt, recordAccess }); // commission + Earnings (migration 051)
 
   registerBookRoutes(app, { verifyJwt, recordAccess, supabaseAdmin, pdfBucket: PDF_BUCKET, ownedStorageObject,
     oneFile: [signedInBeforeUpload, (req: any, res: any, next: () => void) => upload.single("file")(req, res, (err: any) => {

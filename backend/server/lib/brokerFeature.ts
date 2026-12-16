@@ -47,3 +47,33 @@ export async function brokerAccess(agentId: string): Promise<BrokerAccess> {
   if (await isLimitedFree(agentId)) return "needs_upgrade";
   return "on";
 }
+
+/* ── Commission and Earnings (migration 051) ──────────────────────────────
+   Its own switch, so it can be turned off without touching broker tagging:
+     - EARNINGS_PILOT_AGENT_IDS: comma-separated advisor ids, or "*". Empty = off.
+     - Needs broker tagging on as well (rates are per broker), a paid plan, and migration 051. */
+
+let ready051: { ok: boolean; at: number } | null = null;
+
+/** True once migration 051 has run. Remembered for a minute. */
+export async function commissionTablesReady(): Promise<boolean> {
+  if (ready051 && Date.now() - ready051.at < 60_000) return ready051.ok;
+  try {
+    const r = await pool.query(
+      `SELECT to_regclass('public.commission_payments') IS NOT NULL
+          AND to_regclass('public.commission_rates') IS NOT NULL AS ok`
+    );
+    ready051 = { ok: r.rows[0]?.ok === true, at: Date.now() };
+  } catch {
+    ready051 = { ok: false, at: Date.now() };
+  }
+  return ready051.ok;
+}
+
+export async function earningsAccess(agentId: string): Promise<BrokerAccess> {
+  if (!inPilot(agentId, process.env.EARNINGS_PILOT_AGENT_IDS)) return "not_in_pilot";
+  const brokers = await brokerAccess(agentId);
+  if (brokers !== "on") return brokers;
+  if (!(await commissionTablesReady())) return "not_ready";
+  return "on";
+}

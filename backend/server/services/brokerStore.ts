@@ -144,14 +144,15 @@ export async function setPolicyBroker(db: Db, agentId: string, clientId: string,
   return { status: 200, body: { ok: true, changed: true, ...v } };
 }
 
-/** The policy's broker history, newest first. Broker ids are named by the page from the list. */
+/** The policy's broker history, newest first. Broker changes only: commission and money have
+ *  their own history on the commission card (Phase 2 logs to the same table). Broker ids are named by the page from the list. */
 export async function policyHistory(db: Db, agentId: string, clientId: string): Promise<SaveResult> {
   if (!isId(clientId)) return notFound();
   const own = await db.query("SELECT 1 FROM clients WHERE id = $1 AND agent_id = $2", [clientId, agentId]);
   if (!own.rows[0]) return notFound();
   const r = await db.query(
     `SELECT id, area, action, old_value, new_value, actor_kind, at FROM policy_change_log
-      WHERE agent_id = $1 AND client_id = $2 ORDER BY at DESC, id DESC LIMIT 100`,
+      WHERE agent_id = $1 AND client_id = $2 AND area = 'broker' ORDER BY at DESC, id DESC LIMIT 100`,
     [agentId, clientId]
   );
   return {

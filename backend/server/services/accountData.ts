@@ -58,6 +58,15 @@ export const AGENT_TABLES: OwnedTable[] = [
   { table: "lic_policy_customers", key: "agent_id", exportable: true, label: "LIC policy customers" },
   // Families (migration 044): "Not family" choices reference customers, customers reference families.
   { table: "family_dismissals",   key: "agent_id", exportable: true,  label: "Not family choices" },
+  // Commission (migration 051): payments and shares before the records they hang off, records
+  // before the partners they name; all before policies. Rates and settings reference nothing of
+  // the advisor's but the broker list.
+  { table: "commission_payments", key: "agent_id", exportable: true,  label: "Commission payments" },
+  { table: "commission_shares",   key: "agent_id", exportable: true,  label: "Commission shares" },
+  { table: "policy_commissions",  key: "agent_id", exportable: true,  label: "Commission on policies" },
+  { table: "commission_partners", key: "agent_id", exportable: true,  label: "Partners (POSPs and partner agents)" },
+  { table: "commission_rates",    key: "agent_id", exportable: true,  label: "My commission rates" },
+  { table: "commission_settings", key: "agent_id", exportable: true,  label: "Commission settings" },
   // Broker tagging (migration 050): the history references policies; starred brokers reference only the list.
   { table: "policy_change_log",   key: "agent_id", exportable: true,  label: "Policy change history" },
   { table: "agent_broker_pins",   key: "agent_id", exportable: true,  label: "Starred brokers" },
