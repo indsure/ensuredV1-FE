@@ -191,7 +191,8 @@ export interface SpecificDiseaseWaiting {
 
 export interface PersonalWaitingPeriod {
   condition: string;
-  duration_months: number;
+  /** null (or 0) is how a permanent personal exclusion arrives. See personalWaitState. */
+  duration_months: number | null;
   start_date: string | null;
   end_date: string | null;
   is_active_today: boolean;
@@ -949,7 +950,9 @@ export type WaitingPeriodState =
   | "served"
   | "none"
   | "not_stated"
-  | "not_covered";
+  | "not_covered"
+  /** A personal row with no cover date at all; may be permanent. See personalWaitState. */
+  | "no_end_date";
 
 export interface WaitingPeriodView {
   status: WaitingPeriodState;
@@ -1108,3 +1111,45 @@ export const getWaitingPeriodStatus = (input: {
   }
   return active("⏳ Active");
 }
+
+/**
+ * Whether a personal waiting period carries a real wait we can count down.
+ *
+ * The audit prompt files a PERMANENT personal exclusion here with a null
+ * duration ("Permanent personal exclusions" in promptTemplate.ts), while its
+ * own output schema says the duration is a number, so the same exclusion also
+ * arrives as 0, and nothing stops a string. Read as an ordinary waiting
+ * period, null rendered "Not stated" or "Several months remaining", and 0
+ * rendered a green "No waiting period / Covered from day one" beside a
+ * condition the insurer had excluded.
+ *
+ * A personal row is a wait imposed on a condition the insured already has, so
+ * a row without a positive duration is never read as "no wait":
+ *
+ *   timed        a positive duration, or (with no duration at all) a usable
+ *                end date or months-remaining figure. Shown as a countdown.
+ *   no_end_date  everything else: null, 0, negative, a string, missing. The
+ *                report says it may never be covered and to ask the insurer,
+ *                which is true whether the exclusion is permanent or the date
+ *                was simply not found.
+ *
+ * risk_commentary is deliberately not read. A regex over model prose fires on
+ * "no permanent exclusion" as readily as on "permanent", and calling a covered
+ * illness "never covered" is as wrong as the bug this replaces.
+ * Plan: docs/plans/2026-12-16-exclusions-claim.md
+ */
+export type PersonalWaitState = "timed" | "no_end_date";
+
+export const personalWaitState = (
+  pw: { duration_months?: unknown; end_date?: unknown; months_remaining?: unknown } | null | undefined
+): PersonalWaitState => {
+  if (!pw) return "no_end_date";
+  const d = pw.duration_months;
+  // A stated number decides on its own: an end date next to a 0 is usually
+  // just the start date copied across, not a wait.
+  if (typeof d === "number" && Number.isFinite(d)) return d > 0 ? "timed" : "no_end_date";
+  if (typeof pw.end_date === "string" && pw.end_date.trim() && !isNaN(new Date(pw.end_date).getTime())) return "timed";
+  const m = pw.months_remaining;
+  if (typeof m === "number" && Number.isFinite(m) && m > 0) return "timed";
+  return "no_end_date";
+};
