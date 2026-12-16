@@ -18,6 +18,8 @@ import { TYPE_META, type InsuranceType } from "@/lib/insuranceTypes";
 import { supabase } from "@/lib/supabase";
 import { tOr } from "@/i18n";
 import { LicUploadPanel } from "@/components/agent/LicUploadPanel";
+import BrokerPicker, { checkPicked, type PickerValue } from "@/components/agent/BrokerPicker";
+import { brokerFormFields, useBrokerFeature, useBrokerList } from "@/lib/brokers";
 
 type UploadStatus = {
   /** Identity of this row. Never the array position: a second upload can start
@@ -153,6 +155,12 @@ export default function AgentUploads() {
   const [clientPhone, setClientPhone] = useState("");
   const [policyIdentifier, setPolicyIdentifier] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  // "Sold through" for the whole batch (migration 050). Only when the server says it is on.
+  // Kept for the next batch on this page, and shown, so it is never a hidden default.
+  const brokersOn = useBrokerFeature();
+  const { list: brokerList, reload: reloadBrokers } = useBrokerList(brokersOn);
+  const [batchSold, setBatchSold] = useState<PickerValue>(null);
+  const [batchSoldError, setBatchSoldError] = useState<string | null>(null);
   const [showConsentModal, setShowConsentModal] = useState(false);
   // Files chosen but NOT yet sent. Nothing is analysed until the agent presses
   // "Analyze" — they need time to attach the other cover first.
@@ -328,6 +336,10 @@ export default function AgentUploads() {
         // The customer details describe ONE person. In a batch every file may be
         // a different customer, and stamping one name and phone on all of them
         // sent WhatsApp drafts to the wrong person, so a batch carries none.
+        if (brokersOn) {
+          const picked = checkPicked(batchSold, t);
+          if (picked.ok) for (const [k, v] of Object.entries(brokerFormFields(picked.tag))) formData.append(k, v);
+        }
         if (acceptedFiles.length === 1) {
           if (clientName) formData.append("policyholder_name", clientName);
           if (clientEmail) formData.append("client_email", clientEmail);
@@ -463,6 +475,14 @@ export default function AgentUploads() {
   // Opens the consent step. Nothing has been sent at this point.
   function startAnalysis() {
     if (stagedFiles.length === 0) return;
+    if (brokersOn) {
+      const picked = checkPicked(batchSold, t);
+      if (!picked.ok) {
+        setBatchSoldError(picked.message);
+        document.getElementById("batch-sold-label")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+    }
     setShowConsentModal(true);
   }
 
@@ -837,6 +857,16 @@ export default function AgentUploads() {
 
             {/* The only control that actually sends anything. Sits last, after
                 the companion slots, so nothing runs before they're attached. */}
+            {stagedFiles.length > 0 && brokersOn && (
+              <div className="border-t border-slate-100 pt-4">
+                <span id="batch-sold-label" className="block text-base font-semibold text-slate-800">
+                  {t("broker.batch_label")} <span className="font-normal text-slate-600">{t("broker.needed")}</span>
+                </span>
+                <p className="mb-2 mt-0.5 text-sm text-slate-600">{t("broker.batch_hint")}</p>
+                <BrokerPicker labelId="batch-sold-label" value={batchSold} allowLater list={brokerList} onPinsChanged={reloadBrokers}
+                  onChange={(v) => { setBatchSold(v); setBatchSoldError(null); }} error={batchSoldError} />
+              </div>
+            )}
             {stagedFiles.length > 0 && (
               <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
                 <Button

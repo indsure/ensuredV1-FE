@@ -41,6 +41,7 @@ import { setShare } from "@/lib/bookApi";
 import { DraftMessageDialog } from "@/components/agent/DraftMessageDialog";
 import type { DraftTarget } from "@/lib/draftMessage";
 import { exportLifePolicies } from "@/lib/exportPolicies";
+import { brokerName, fetchBrokerTags, useBrokerFeature, useBrokerList, type BrokerTag } from "@/lib/brokers";
 import { SurrenderCell } from "@/components/agent/life/SurrenderCell";
 
 type View = "all" | "premium_due" | "maturing";
@@ -63,6 +64,18 @@ export default function LifePolicies() {
   const { agent } = useAgent();
   const { t, locale } = useLanguage();
   const locked = !!agent?.limitedFree;
+
+  /* "Sold through" (migration 050), read on its own so the list never depends on it. */
+  const brokersOn = useBrokerFeature();
+  const { list: brokerList } = useBrokerList(brokersOn);
+  const [brokerTags, setBrokerTags] = useState<Map<string, BrokerTag> | null>(null);
+  useEffect(() => {
+    if (!brokersOn || !agent?.agentId) return;
+    let live = true;
+    fetchBrokerTags(agent.agentId).then((r) => { if (live) setBrokerTags(r.ok ? r.tags : null); });
+    return () => { live = false; };
+  }, [brokersOn, agent?.agentId]);
+  const soldThrough = (id: string) => (brokersOn && brokerTags ? brokerName(brokerTags.get(id), brokerList, t) : null);
 
   const params = new URLSearchParams(search);
   const typeParam = params.get("type");
@@ -232,7 +245,9 @@ export default function LifePolicies() {
             onClick={async () => {
               setExporting(true);
               try {
-                await exportLifePolicies(visible, typeChip);
+                await exportLifePolicies(visible, typeChip, brokersOn && brokerTags
+                  ? (id) => ({ sold: soldThrough(id) ?? t("broker.not_set"), ref: brokerTags.get(id)?.broker_ref ?? "" })
+                  : undefined);
               } catch {
                 toast({ title: t("life.export_failed"), variant: "destructive" });
               } finally {
@@ -334,6 +349,7 @@ export default function LifePolicies() {
                     <td className="px-4 py-3" data-label={t("life.col_client")} data-cell="title">
                       <div className="font-semibold text-slate-900">{r.clientName || t("life.unnamed")}</div>
                       <div className="text-sm text-slate-600">{[r.insurer, r.planName].filter(Boolean).join(" · ")}</div>
+                      {soldThrough(r.id) && <div className="text-sm text-slate-600">{t("broker.sold_through")}: {soldThrough(r.id)}</div>}
                       {r.status !== "done" && (
                         <div className="text-sm font-semibold text-amber-800">
                           {r.status === "error" || r.status === "failed" ? t("life.status_failed") : t("life.status_pending")}

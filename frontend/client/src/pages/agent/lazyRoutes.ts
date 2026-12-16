@@ -23,6 +23,7 @@ export const AgentHospitals = lazyWithPreload(() => import("@/pages/hospitals"))
 export const LicPolicies = lazyWithPreload(() => import("@/pages/agent/LicPolicies"));
 export const LicPolicyDetail = lazyWithPreload(() => import("@/pages/agent/LicPolicyDetail"));
 export const AddPolicy = lazyWithPreload(() => import("@/pages/agent/AddPolicy"));
+export const SetBrokers = lazyWithPreload(() => import("@/pages/agent/SetBrokers"));
 export const PolicyDetail = lazyWithPreload(() => import("@/pages/agent/PolicyDetail"));
 export const CustomersNew = lazyWithPreload(() => import("@/pages/agent/CustomersNew"));
 export const CustomerDetail = lazyWithPreload(() => import("@/pages/agent/CustomerDetail"));

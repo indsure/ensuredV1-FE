@@ -55,6 +55,7 @@ import {
   LicPolicies,
   LicPolicyDetail,
   AddPolicy,
+  SetBrokers,
   PolicyDetail,
   CustomersNew,
   CustomerDetail,
@@ -285,6 +286,9 @@ function App() {
                       </Route>
                       <Route path="/agent/policies/add">
                         {() => <AgentProtectedRoute><PaidOnly featureKey="paywall.f_add"><AddPolicy /></PaidOnly></AgentProtectedRoute>}
+                      </Route>
+                      <Route path="/agent/policies/brokers">
+                        {() => <AgentProtectedRoute><SetBrokers /></AgentProtectedRoute>}
                       </Route>
                       <Route path="/agent/policies/:id">
                         {() => <AgentProtectedRoute><PolicyDetail /></AgentProtectedRoute>}

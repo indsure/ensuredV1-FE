@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 
-const LAST_UPDATED = "14 December 2026";
+const LAST_UPDATED = "16 December 2026";
 const EFFECTIVE_DATE = "27 October 2026";
 
 const sections = [
@@ -155,6 +155,7 @@ You can cancel the request at any time from your account. If the advisor has not
       { type: "Cover calculations made by an advisor", period: "While the client they belong to exists", notes: "A calculation not linked to a client, or whose client has been deleted, is deleted after 90 days." },
       { type: "Cover calculations you make yourself", period: "90 days", notes: "While you are filling it in, your answers are saved only in your own browser. When you finish, the report is saved with us so you can open or share its link, and it is deleted after 90 days." },
       { type: "Encrypted backups", period: "90 days", notes: "Anything you delete is gone from our backups within 90 days of deletion." },
+      { type: "Policy change history (advisors)", period: "Until the advisor's account is deleted", notes: "When an advisor records or changes which broker sold a policy, we keep what changed, when and who changed it, with the policyholder's name and policy number, so the history still reads if the policy is later deleted. In IndSure, only that advisor is shown it. Deleted with the advisor's account." },
       { type: "Agent account data", period: "For the duration of your account + 2 years after closure", notes: "Required for regulatory compliance" },
       { type: "Chat messages (Sach AI)", period: "Not stored", notes: "We keep a usage record (which feature was used and how much processing it took), never the text of your messages." },
       { type: "API server logs", period: "30 days", notes: "Anonymised; used for performance monitoring only" },
