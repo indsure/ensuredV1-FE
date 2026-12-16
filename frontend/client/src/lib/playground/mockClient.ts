@@ -20,14 +20,17 @@ import {
 } from "./seed";
 import { DEMO_AGENT_ID, DEMO_EMAIL, exitPlayground, isPlaygroundMode } from "./mode";
 import { playgroundTeamApi } from "./teamSeed";
-import { demoManualBroker, playgroundBrokerApi } from "./brokerSeed";
+import { demoManualBroker, playgroundBrokerApi, seedDemoBrokers } from "./brokerSeed";
 import { buildDemoDocumentRules } from "./policyTermsSeed";
 
 let store: Store | null = null;
 /** Exported for the WhatsApp demo phone (features/wa-demo), which answers from this same
  *  store so a lead added in the chat shows up on the Leads page, and the other way round. */
 export function getStore(): Store {
-  if (!store) store = buildSeed();
+  if (!store) {
+    store = buildSeed();
+    seedDemoBrokers(store.clients);
+  }
   return store;
 }
 
