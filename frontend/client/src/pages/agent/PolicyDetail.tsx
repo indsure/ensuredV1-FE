@@ -9,6 +9,7 @@ import CustomerTagCard from "@/components/agent/CustomerTagCard";
 import HealthFactsForm from "@/components/agent/HealthFactsForm";
 import PolicyBookActions from "@/components/agent/PolicyBookActions";
 import SoldThroughCard from "@/components/agent/SoldThroughCard";
+import CommissionCard from "@/components/agent/CommissionCard";
 import { getNextPremiumDate } from "@/lib/insuranceTypes";
 import { setShare } from "@/lib/bookApi";
 import ExtractedDataForm from "@/components/agent/ExtractedDataForm";
@@ -818,6 +819,8 @@ export default function PolicyDetail() {
             <div className="space-y-6">
               {/* Which broker it was sold through (migration 050). Renders nothing unless switched on. */}
               <SoldThroughCard clientId={policy.id} />
+              {/* Commission and money on this policy (migration 051). Renders nothing unless switched on. */}
+              <CommissionCard clientId={policy.id} />
               {/* Linking to a customer writes Customers, which is paid (limited Free plan). */}
               {!agent?.limitedFree && (
               <CustomerTagCard

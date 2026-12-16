@@ -24,6 +24,7 @@ export const LicPolicies = lazyWithPreload(() => import("@/pages/agent/LicPolici
 export const LicPolicyDetail = lazyWithPreload(() => import("@/pages/agent/LicPolicyDetail"));
 export const AddPolicy = lazyWithPreload(() => import("@/pages/agent/AddPolicy"));
 export const SetBrokers = lazyWithPreload(() => import("@/pages/agent/SetBrokers"));
+export const Earnings = lazyWithPreload(() => import("@/pages/agent/Earnings"));
 export const PolicyDetail = lazyWithPreload(() => import("@/pages/agent/PolicyDetail"));
 export const CustomersNew = lazyWithPreload(() => import("@/pages/agent/CustomersNew"));
 export const CustomerDetail = lazyWithPreload(() => import("@/pages/agent/CustomerDetail"));
@@ -110,6 +111,7 @@ const ROUTE_BY_PATH: Record<string, PreloadableComponent<any>> = {
   "/agent/policies": PoliciesNew,
   "/agent/values": PolicyValues,
   "/agent/life": LifePolicies,
+  "/agent/earnings": Earnings,
   "/agent/customers": CustomersNew,
   "/agent/team": AgentTeam,
   "/agent/claims": Claims,
