@@ -7,8 +7,11 @@ import { log } from "../lib/logger";
 import { isLimitedFree, NEEDS_UPGRADE } from "../lib/entitlement";
 import { deriveSharedColumns } from "./extractionFields";
 import {
-  addManualPolicy, attachDocument, carryLeadPolicies, deleteClaim, isId, linkRenewal, mergeCustomers, saveHealthFacts, type RunTx,
+  addManualPolicy, attachDocument, carryLeadPolicies, deleteClaim, isId, linkRenewal, mergeCustomers, saveHealthFacts,
+  type ManualBroker, type RunTx,
 } from "./bookStore";
+import { brokerAccess } from "../lib/brokerFeature";
+import { brokerUsable, readBrokerChoice } from "./brokerStore";
 
 interface Deps {
   verifyJwt: (req: any, res: any) => Promise<string | null>;
@@ -23,7 +26,7 @@ interface Deps {
 type Out = { status: number; body: any };
 
 /** Commits only a success. A refusal returned from inside (status 400 and up) is rolled back. */
-const runTx: RunTx = async (fn) => {
+export const runTx: RunTx = async (fn) => {
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
@@ -61,8 +64,22 @@ export function registerBookRoutes(app: Express, d: Deps) {
 
   app.patch("/api/agent/policies/:id/facts", route(false, "update_client", (req, a) =>
     saveHealthFacts(pool as any, a, req.params.id as string, req.body)));
-  app.post("/api/agent/policies/manual", route(true, "policy_manual_add", (req, a) =>
-    addManualPolicy(pool as any, a, req.body, { deriveSharedColumns })));
+  app.post("/api/agent/policies/manual", route(true, "policy_manual_add", async (req, a) => {
+    // "Sold through" (migration 050): read only when the feature is on for this advisor, so
+    // indsure.in's portal, which never sends it, gets exactly today's insert.
+    let broker: ManualBroker = null;
+    const picked = readBrokerChoice(req.body);
+    if (picked.sent && (await brokerAccess(a)) === "on") {
+      if (!picked.ok) return { status: 400, body: { error: "BAD_BROKER", message: picked.message } };
+      if (picked.value.sold_via) {
+        if (!(await brokerUsable(pool as any, picked.value))) {
+          return { status: 400, body: { error: "BAD_BROKER", message: "That broker is no longer in the list. Pick another, or choose Other." } };
+        }
+        broker = picked.value as ManualBroker;
+      }
+    }
+    return addManualPolicy(pool as any, a, req.body, { deriveSharedColumns, broker });
+  }));
   app.post("/api/agent/policies/:id/renews", route(false, "policy_renewal_link", (req, a) =>
     linkRenewal(pool as any, a, req.params.id as string, req.body?.old_id)));
   app.post("/api/agent/customers/:id/merge", route(true, "customer_merge", (req, a) =>
