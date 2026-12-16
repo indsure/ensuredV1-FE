@@ -56,6 +56,7 @@ import {
   LicPolicyDetail,
   AddPolicy,
   SetBrokers,
+  Earnings,
   PolicyDetail,
   CustomersNew,
   CustomerDetail,
@@ -289,6 +290,17 @@ function App() {
                       </Route>
                       <Route path="/agent/policies/brokers">
                         {() => <AgentProtectedRoute><SetBrokers /></AgentProtectedRoute>}
+                      </Route>
+                      {/* Earnings (migration 051): one screen, three tabs; it checks the server switch itself. */}
+                      <Route path="/agent/earnings">
+                        {() => <AgentProtectedRoute><Earnings /></AgentProtectedRoute>}
+                      </Route>
+                      {/* Explicit shapes: ":rest*" matches one segment only, so a partner's page 404'd. */}
+                      <Route path="/agent/earnings/:tab">
+                        {() => <AgentProtectedRoute><Earnings /></AgentProtectedRoute>}
+                      </Route>
+                      <Route path="/agent/earnings/partners/:id">
+                        {() => <AgentProtectedRoute><Earnings /></AgentProtectedRoute>}
                       </Route>
                       <Route path="/agent/policies/:id">
                         {() => <AgentProtectedRoute><PolicyDetail /></AgentProtectedRoute>}

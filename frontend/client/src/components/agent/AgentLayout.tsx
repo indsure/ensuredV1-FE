@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useMemo, useState } from "react"
 import { Link, useLocation, useSearch } from "wouter"
-import { Lock, BookOpen, BookMarked, ChevronRight, CreditCard, FileText, HeartHandshake, HelpCircle, LayoutDashboard, MessageCircle, Settings, LogOut, Upload, User, Users, Menu, X, UsersRound, Wrench } from "lucide-react"
+import { Lock, BookOpen, BookMarked, ChevronRight, CreditCard, FileText, HeartHandshake, HelpCircle, IndianRupee, LayoutDashboard, MessageCircle, Settings, LogOut, Upload, User, Users, Menu, X, UsersRound, Wrench } from "lucide-react"
 
 import { supabase } from "@/lib/supabase"
 import { useAgent } from "@/context/AgentContext"
@@ -13,6 +13,7 @@ import { useLanguage, LanguageToggle } from "@/i18n/LanguageContext"
 import { recordLocation } from "@/lib/navHistory"
 import { AgentTabBar } from "@/components/agent/AgentTabBar"
 import { preloadAgentRoute } from "@/pages/agent/lazyRoutes"
+import { useEarningsFeature } from "@/lib/earnings"
 import { EntitlementSync } from "@/components/agent/PaidOnly"
 
 // Paid-only screens for the limited Free plan (founder, 2026-11-02). Kept in the rail with a
@@ -62,6 +63,8 @@ export default function AgentLayout({ children }: AgentLayoutProps) {
 
   const { t, locale } = useLanguage()
   const search = useSearch()
+  // Earnings (migration 051) is in the menu only when the server says it is on for this advisor.
+  const earningsOn = useEarningsFeature() === true
   // During render, not in an effect: the page's BackLink renders inside this
   // layout and must see the stack already updated. Idempotent, so a second
   // render (StrictMode) records nothing new.
@@ -148,6 +151,19 @@ export default function AgentLayout({ children }: AgentLayoutProps) {
           { label: label("layout.policy_values", "Surrender Value"), href: "/agent/values" },
         ],
       },
+      ...(earningsOn
+        ? [{
+            key: "earnings",
+            label: label("layout.nav_earnings", "Earnings"),
+            href: "/agent/earnings",
+            icon: <IndianRupee className="h-4 w-4" />,
+            children: [
+              { label: label("layout.earnings_overview", "Overview"), href: "/agent/earnings" },
+              { label: label("layout.earnings_partners", "Partners"), href: "/agent/earnings/partners" },
+              { label: label("layout.earnings_rates", "My rates"), href: "/agent/earnings/rates" },
+            ],
+          }]
+        : []),
       {
         key: "services",
         label: label("layout.nav_services", "Services"),
@@ -177,7 +193,7 @@ export default function AgentLayout({ children }: AgentLayoutProps) {
           }]
         : []),
     ],
-    [locale, team?.isOwner, teamRequestPending]
+    [locale, team?.isOwner, teamRequestPending, earningsOn]
   )
 
   // A child is active on an exact match including the query string, so

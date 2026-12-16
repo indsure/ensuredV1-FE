@@ -49,7 +49,9 @@ const enc = encodeURIComponent;
 
 /* ── Is it on for me? ── */
 
-let featureAsk: Promise<boolean> | null = null;
+export interface Features { brokers: boolean; earnings: boolean }
+const OFF: Features = { brokers: false, earnings: false };
+let featureAsk: Promise<Features> | null = null;
 let featureAt = 0;
 let featureWho = "";
 
@@ -65,23 +67,26 @@ async function who(): Promise<string> {
   }
 }
 
-export async function fetchBrokerFeature(): Promise<boolean> {
+/** Broker tagging (050) and Earnings (051), from one request. */
+export async function fetchFeatures(): Promise<Features> {
   const me = await who();
   // Asked again after 5 minutes, so switching the pilot on shows without a reload.
   if (!featureAsk || me !== featureWho || Date.now() - featureAt > 300_000) {
     featureAt = Date.now();
     featureWho = me;
-    featureAsk = send<{ brokers?: boolean }>("/api/agent/features", "GET")
-      .then((r) => r?.brokers === true)
+    featureAsk = send<{ brokers?: boolean; earnings?: boolean }>("/api/agent/features", "GET")
+      .then((r) => ({ brokers: r?.brokers === true, earnings: r?.brokers === true && r?.earnings === true }))
       .catch(() => {
         // Off on any failure (an older server has no such route). Asked again a minute later,
         // not on every page.
         featureAt = Date.now() - 240_000;
-        return false;
+        return OFF;
       });
   }
   return featureAsk;
 }
+
+export const fetchBrokerFeature = async () => (await fetchFeatures()).brokers;
 
 export function useBrokerFeature(): boolean {
   const [on, setOn] = useState(false);
