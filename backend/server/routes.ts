@@ -52,6 +52,9 @@ import { registerPaymentRoutes } from "./services/payments";
 import { log } from "./lib/logger";
 import { isLimitedFree, NEEDS_UPGRADE } from "./lib/entitlement";
 import { registerBookRoutes } from "./services/bookRoutes";
+import { registerBrokerRoutes } from "./services/brokerRoutes";
+import { brokerAccess } from "./lib/brokerFeature";
+import { brokerUsable, readBrokerChoice, type BrokerChoice } from "./services/brokerStore";
 
 /* ---------- SUPABASE ADMIN CLIENT ---------- */
 
@@ -4685,6 +4688,21 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
           return res.status(400).json({ error: "No file uploaded" });
         }
 
+        // "Sold through" (migration 050), chosen on the upload page for the whole batch. Only
+        // stored for an advisor the feature is on for, and never a reason to refuse an upload:
+        // anything unusable just leaves the policy Not set. indsure.in's portal never sends it,
+        // and then the insert below is exactly the one it was before.
+        let soldThrough: BrokerChoice | null = null;
+        try {
+          const picked = readBrokerChoice(req.body);
+          if (picked.sent && picked.ok && picked.value.sold_via && (await brokerAccess(agentId)) === "on"
+              && (await brokerUsable(pool as any, picked.value))) {
+            soldThrough = picked.value;
+          }
+        } catch (e: any) {
+          log.warn("analyze_sold_through_ignored", { message: e?.message });
+        }
+
         // Metering. Health forensic analysis draws from credits; the OCR /
         // data-entry lanes (motor/life/term/travel/property) draw from the
         // separate per-plan OCR allowance. One check is reserved here and
@@ -4741,7 +4759,21 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
         await persistJob(job);
 
         // Create client record immediately
-        const clientResult = await pool.query(
+        const clientResult = soldThrough
+          ? await pool.query(
+              `INSERT INTO clients (
+                agent_id, status, filename, file_size,
+                policyholder_name, client_email, client_phone, policy_identifier,
+                insurance_type, created_at, sold_via, broker_id, broker_other_name, broker_ref
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11, $12, $13)
+              RETURNING id, share_token`,
+              [
+                agentId, 'pending', file.originalname, file.size, policyholder_name, client_email, client_phone,
+                policy_identifier, insuranceType,
+                soldThrough.sold_via, soldThrough.broker_id, soldThrough.broker_other_name, soldThrough.broker_ref,
+              ]
+            )
+          : await pool.query(
           `INSERT INTO clients (
             agent_id, status, filename, file_size,
             policyholder_name, client_email, client_phone, policy_identifier,
@@ -8129,6 +8161,9 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
   registerPaymentRoutes(app, { getUserIdFromToken });
 
   // Edits to the advisor's own book: health corrections, adding by hand, renewals, merges.
+  // Which broker each policy was sold through (migration 050). Pilot-gated on the server.
+  registerBrokerRoutes(app, { verifyJwt, recordAccess });
+
   registerBookRoutes(app, { verifyJwt, recordAccess, supabaseAdmin, pdfBucket: PDF_BUCKET, ownedStorageObject,
     oneFile: [signedInBeforeUpload, (req: any, res: any, next: () => void) => upload.single("file")(req, res, (err: any) => {
       if (err) return res.status(400).json({ error: "UPLOAD", message: "The file could not be uploaded. It must be under 25MB." });

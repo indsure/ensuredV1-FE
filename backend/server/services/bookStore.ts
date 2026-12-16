@@ -160,9 +160,12 @@ function checkShared(shared: Record<string, any>) {
   return errors;
 }
 
+/** "Sold through" (migration 050), already checked by the caller. Null = write what was written before 050. */
+export type ManualBroker = { sold_via: string; broker_id: string | null; broker_other_name: string | null; broker_ref: string | null } | null;
+
 export async function addManualPolicy(
   db: Db, agentId: string, body: any,
-  deps: { deriveSharedColumns: (t: string, d: Record<string, any>) => Record<string, any> }
+  deps: { deriveSharedColumns: (t: string, d: Record<string, any>) => Record<string, any>; broker?: ManualBroker }
 ): Promise<SaveResult> {
   const type = String(body?.type ?? "");
   if (type !== "health" && !isDataEntryType(type)) return bad("UNSUPPORTED_INSURANCE_TYPE", "Pick the type of policy.");
@@ -195,6 +198,21 @@ export async function addManualPolicy(
     if (errors.length) return invalid(errors);
   }
   // share_enabled is true by default in the database; here the advisor has not chosen to share.
+  const broker = deps.broker ?? null;
+  if (broker) {
+    const withBroker = await db.query(
+      `INSERT INTO clients (agent_id, status, filename, file_size, policyholder_name, client_email, client_phone,
+          policy_identifier, insurance_type, extracted_data, insurer, policy_name, expiry_date, sum_insured, customer_id, share_enabled, created_at,
+          sold_via, broker_id, broker_other_name, broker_ref)
+       VALUES ($1, 'done', $2, 0, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, false, NOW(), $14, $15, $16, $17) RETURNING id`,
+      [
+        agentId, ADDED_BY_HAND, holder, text(body.client_email), text(body.client_phone, 30), number, type, JSON.stringify(data),
+        shared.insurer ?? null, shared.policy_name ?? null, shared.expiry_date ?? null, shared.sum_insured ?? null, customerId,
+        broker.sold_via, broker.broker_id, broker.broker_other_name, broker.broker_ref,
+      ]
+    );
+    return { status: 200, body: { ok: true, id: withBroker.rows[0].id } };
+  }
   const ins = await db.query(
     `INSERT INTO clients (agent_id, status, filename, file_size, policyholder_name, client_email, client_phone,
         policy_identifier, insurance_type, extracted_data, insurer, policy_name, expiry_date, sum_insured, customer_id, share_enabled, created_at)

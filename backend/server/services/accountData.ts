@@ -58,6 +58,9 @@ export const AGENT_TABLES: OwnedTable[] = [
   { table: "lic_policy_customers", key: "agent_id", exportable: true, label: "LIC policy customers" },
   // Families (migration 044): "Not family" choices reference customers, customers reference families.
   { table: "family_dismissals",   key: "agent_id", exportable: true,  label: "Not family choices" },
+  // Broker tagging (migration 050): the history references policies; starred brokers reference only the list.
+  { table: "policy_change_log",   key: "agent_id", exportable: true,  label: "Policy change history" },
+  { table: "agent_broker_pins",   key: "agent_id", exportable: true,  label: "Starred brokers" },
   { table: "clients",             key: "agent_id", exportable: true,  label: "Policies" },
   { table: "customers",           key: "agent_id", exportable: true,  label: "Customers" },
   { table: "families",            key: "agent_id", exportable: true,  label: "Families" },
