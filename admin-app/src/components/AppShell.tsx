@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, Users, Ticket, LogOut, TrendingUp, Activity, UserCheck, User, IndianRupee, Briefcase } from "lucide-react";
+import { LayoutDashboard, Users, Ticket, LogOut, TrendingUp, Activity, UserCheck, User, IndianRupee, Briefcase, Building2 } from "lucide-react";
 import { cn } from "@/components/ui";
 
 const navItems = [
@@ -11,6 +11,7 @@ const navItems = [
   { href: "/consumers", label: "Consumers", icon: User },
   { href: "/payments", label: "Paying users", icon: IndianRupee },
   { href: "/commercial", label: "Commercial", icon: Briefcase },
+  { href: "/brokers", label: "Brokers", icon: Building2 },
   { href: "/invite-codes", label: "Invite Codes", icon: Ticket },
   { href: "/revenue", label: "Revenue Projector", icon: TrendingUp },
   { href: "/usage", label: "Gemini Usage", icon: Activity },
