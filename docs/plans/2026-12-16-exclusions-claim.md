@@ -2,8 +2,7 @@
 
 Tier: **T2** (public claims). Target: `pr-6` (beta.indsure.in) only. Not `main`.
 Branch `fix/exclusions-claim-2026-12-16`, worktree `E:\Indsurefi\worktrees\_wtexcl`, from `origin/pr-6` 8e3a09f.
-Status: plan finalized after the independent critic (section 10). **Waiting for the founder's pick
-(section 7). Nothing is built.**
+Status: **Option 1 picked by the founder on 2026-12-16 and built** (section 11).
 
 ## 0. Finding: what the health report really shows about exclusions
 
@@ -190,12 +189,12 @@ plan's exclusions as yours is worse than showing none.
 
 | Claim shown | Source of truth | Verified |
 |---|---|---|
-| "Illnesses named for you" / "what it says about each" | `personal_waiting_periods`, rendered at `PolicyAuditReport.tsx:1895` (table) and `:504` (Answer 3), both states after R | at build |
-| faq_a1, how.s2_d3, cauth.benefit_2 "illnesses ... named for you" | same | at build |
+| "Illnesses named for you" / "what it says about each" | `personal_waiting_periods`, rendered at `PolicyAuditReport.tsx:1895` (table) and `:504` (Answer 3), both states after R | 2026-12-16 (built; section 11) |
+| faq_a1, how.s2_d3, cauth.benefit_2 "illnesses ... named for you" | same | 2026-12-16 (built; section 11) |
 | `pcl.sub` "reads every clause and rider in it" | the whole upload reaches the model when within budget (`inputBudget.ts` tier 1, `truncateHeadTail` only past budget, and flagged) | 2026-12-16 |
 | "Finding the clauses most claims fail on" | the prompt's scoring rules (`promptTemplate.ts` STEP 4 table, `:414-449`) | 2026-12-16 |
-| Report "No cover date for X ... It may never be covered" | personal row in `no_end_date` state; `promptTemplate.ts:266` (permanent goes here) | at build |
-| Report "Not covered yet: X" | personal row with a real wait (`timed`) | at build |
+| Report "No cover date for X ... It may never be covered" | personal row in `no_end_date` state; `promptTemplate.ts:266` (permanent goes here) | 2026-12-16 (built; section 11) |
+| Report "Not covered yet: X" | personal row with a real wait (`timed`) | 2026-12-16 (built; section 11) |
 
 ## 4. Blast radius
 
@@ -319,3 +318,39 @@ fixes".
 | 13 | Option 2 costs were missing tokens and the empty-list case; rejecting the catalog idea is correct | **Fixed** |
 
 Scope is locked at the above. Anything found during the build becomes a new item.
+
+## 11. Build log (2026-12-16, Option 1)
+
+Commits on `fix/exclusions-claim-2026-12-16`, rebased onto `origin/pr-6` db46a18:
+- `9c0ba49` Report fix R: `personalWaitState`, rows, table, keys, `rpt.pw_*` en + hi, tests.
+- `2bb47d1` Copy, en + hi, plus the two `prerender.mjs` strings.
+
+One refinement made during the build, within the plan's rules: a numeric duration decides on its
+own. A 0 next to an `end_date` is `no_end_date`, because the model often copies the start date
+across. Without this, the "never green" rule broke for that shape: the table showed "No waiting
+period". A test covers it.
+
+Checks:
+- **Tests:** `npm test`: 1073 tests, 1072 pass, 0 fail (one not run, as before). Six test files
+  failed on the first run only because this new worktree had not installed `backend/` packages. The new
+  `personalWaitState.test.ts` has 13 tests: the helper states, plus advisor keys ("pre-existing"
+  and "knee" titles no longer file as `ped` or `sublimit`, and no topic is passed on).
+- **Typecheck:** `tsc --noEmit -p backend` is clean.
+- **Guard:** PASS. No budget grew: sub-14px 703/797, low-contrast 306/359, native-dialog 5/5.
+- **Build:** `npm run build` in `frontend/` passes; prerender wrote 8/8 real HTML.
+  - `dist/policychecker/index.html` has the new text in the page and in the FAQPage JSON-LD.
+  - None of the old phrases appear in `dist/policychecker`, `dist/index.html` or
+    `dist/how-it-works`.
+- **Fixture:** `PolicyAuditReport` was rendered server-side (vite `ssrLoadModule`, no port, no
+  network) with the health sample plus six personal rows, in en and hi. Every row showed the
+  expected state:
+  - null + "permanent", active: "No cover date" (was "Several months remaining").
+  - null, not active: shown (was dropped).
+  - 0 + end date: "⚠ No cover date" (was a green "No waiting period").
+  - The string "Permanent": "No cover date".
+  - 36 months: countdown, "Not covered yet".
+  - Empty name + end date: countdown under "A condition named in your schedule" (the table used
+    to say "Not stated").
+- **Not done:** a visual check in a browser at 375 px or in print. The worktree's dev server could
+  not be added to the shared launch file, so the render check above is text only. The rows reuse
+  existing components with no new layout.
