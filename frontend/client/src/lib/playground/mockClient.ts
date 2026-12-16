@@ -21,6 +21,7 @@ import {
 import { DEMO_AGENT_ID, DEMO_EMAIL, exitPlayground, isPlaygroundMode } from "./mode";
 import { playgroundTeamApi } from "./teamSeed";
 import { demoManualBroker, playgroundBrokerApi, seedDemoBrokers } from "./brokerSeed";
+import { playgroundEarningsApi } from "./earningsSeed";
 import { buildDemoDocumentRules } from "./policyTermsSeed";
 
 let store: Store | null = null;
@@ -424,6 +425,10 @@ function playgroundApiResponse(url: string, init?: any): Response {
   /* Which broker each policy was sold through (services/brokerRoutes.ts on the server). */
   const broker = playgroundBrokerApi(url, init, getStore);
   if (broker) return broker;
+
+  /* Earnings: rates, partners, commission and money (services/commissionRoutes.ts on the server). */
+  const earnings = playgroundEarningsApi(url, init, getStore);
+  if (earnings) return earnings;
 
   /* The advisor's own edits to the book (services/bookRoutes.ts on the server). */
   const book = playgroundBookApi(url, init);
