@@ -123,7 +123,7 @@ export function playgroundBrokerApi(url: string, init: any, store: () => any): R
   const done = rows.filter((r) => r.status === "done");
   const missing = json({ error: "NOT_FOUND", message: "Not found" }, 404);
 
-  if (url.includes("/api/agent/features")) return json({ brokers: true });
+  if (url.includes("/api/agent/features")) return json({ brokers: true, earnings: true });
 
   if (url.includes("/api/agent/brokers/not-set")) {
     return json({
