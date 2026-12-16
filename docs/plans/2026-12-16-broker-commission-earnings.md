@@ -3,8 +3,8 @@
 - Date: 2026-12-16
 - Source: "Agent portal: multi-broker tagging, commission sharing and earnings tracking" (Aniket Bang, 2026-12-16, for review by Deep)
 - Tier: **T2** (schema on the shared database, money, partners' personal data, new screens). Full loop.
-- Status: **Plan + Critique + Finalize done. D1, D2, D4 answered (section 0a). Mockups made.
-  Nothing built, no SQL run, no worktree made.**
+- Status: **Phase 1 LIVE on beta (section 17). Phases 2 and 3 LIVE on beta 2026-12-16 (section 19):
+  051 on the shared database and EC2 spliced 2026-12-16, pushed to pr-6 (beta). NOT on main.**
 - Mockups: https://claude.ai/artifact/2oUBuycAsZz3Rzq9JHP1q6 (7 screens, fake names; source in
   `E:/Indsurefi/design/broker-commission-mockups-2026-12-16/`).
 - Code read: `origin/pr-6` at db46a18, 2026-12-16.
@@ -598,3 +598,225 @@ b24b3a0. Nothing committed, pushed, deployed or run on the shared database.
 - Deploy the backend to EC2 (splice) before the portal goes out, then set
   `COMMISSION_PILOT_AGENT_IDS`.
 - Commit and push.
+
+## 18. Phase 2 design: rates, commission, partners, money, Earnings (2026-12-16, for the critic)
+
+Founder: "start Phase 2 commission and earnings" (Phase 2 + Phase 3 of this plan, one build).
+Built on Phase 1 as shipped (pr-6 3556cef, EC2, 050 on the shared database, pilot `*` = every
+paid advisor). **This section replaces sections 4 (Phase 2), 5, 7 and 8 where they differ.**
+Section 0a still wins over everything.
+
+### 18.1 Model: worked out when read, stored only when the advisor acts
+
+The commission on a policy is never written by a batch. It is worked out on every read by one
+pure module, `shared/commission.ts`, from:
+- the policy's **premium for commission** (18.2), type, start date, and sold-through (050 columns);
+- the advisor's **rates** and **settings**;
+- the policy's **commission record**, if the advisor ever touched this policy's commission;
+- its **partner shares**, **payments** and **write-offs**.
+
+So "saving rates recomputes every policy not changed by hand and with no money" (0a) is automatic:
+a policy that follows the rate and has no payments simply reads the new rate next time. There is
+no rebuild step that can half-run.
+
+**Freezing.** The first payment recorded on any line of a policy stores, in the same transaction,
+`frozen_total_paise` and `frozen_premium_paise` on its record (creating the record, basis `rate`,
+if there was none). From then on that policy's total no longer follows rates or premium edits.
+The rates screen counts, before saving: policies that follow the rate, policies changed by hand
+(keep their own), policies with money recorded (keep today's amount), and policies that will have
+**no rate** (not counted, listed as "needs a rate").
+
+### 18.2 The base: premium for commission
+
+`shared/premiumForCommission.ts` (moved out of `frontend/client/src/lib/business.ts` `toMoney().book`,
+which then calls it, so Home and Earnings can never disagree): the premium **printed on the
+policy** for one policy period. Yearly products: the yearly figure. Travel, marine, CAR and single
+premium: the printed amount. Life and term: the yearly premium (first year only, D7). Missing,
+paid up or unreadable: **none**, and the policy is listed as "needs a premium" (never ₹0).
+
+Every screen names the base: "15% of ₹56,000, the premium on the policy." See D17 (GST, motor OD).
+
+### 18.3 Which rate a policy uses
+
+Type groups (grid columns): Health, Motor, Life, Term, Travel, Others (property, fire, marine,
+contractor's all risk, other). Lookup for a policy, first match wins:
+1. its own hand entry (record basis `percent` or `amount`);
+2. sold through a listed broker that has a row: that row's % for the type group;
+3. sold Direct: the Direct row;
+4. sold through a listed broker with no row, or Other: the "Any other broker" row;
+5. Not set, or the cell is empty: **no rate**. Not counted. Listed under "needs a rate" with the
+   reason (no broker set / no rate for Mitra Travel).
+
+A cell may hold 0 ("I earn nothing on this"), which counts as ₹0 and is not "needs a rate".
+
+### 18.4 Partners and lines
+
+- Settings: POSP %, partner agent %, who the broker usually pays (me / the partner), days until
+  money is expected (default 45), and **track money from** (date, D18).
+- A policy has at most one record and any number of partner shares (`commission_shares`, one per
+  partner, part as % of the total or ₹). Defaults from settings fill the form; nothing is shared
+  unless the advisor adds the partner on that policy (or in bulk, 18.6).
+- Lines (worked out, never stored): **from the source** (the broker, the insurer when Direct, or
+  the holding partner when "the partner gets paid") and **to each other partner**. Rules 1 to 5 of
+  section 5 stand (paise, flooring, My share = in - out), TDS removed (D2).
+- A line's expected date: start date + expected days, unless changed on that line.
+- Write-off is stored per line (`written_off_at` on the record for the source line, on the share
+  for a partner line). Undo clears it.
+
+### 18.5 Status and "track money from"
+
+Line status at read, India date, as section 5 without TDS: Written off / Not payable > Received /
+Paid > Late > Part received / Part paid > Not due yet. **New:** a line whose expected date is before
+the advisor's *track money from* date and has no payments reads **"Before tracking"**: counted in
+My earnings, left out of Still to come, Late and I still owe. Without this, the day an advisor first
+saves rates every old policy would show as late money (D18).
+
+### 18.6 Screens (mockup names)
+
+1. **Earnings > Overview** (`/agent/earnings`): period (This month, Last month, This financial
+   year, Custom), broker, partner, type filters in the URL. Three big cards; "Where my earnings came
+   from"; "Money to come" breakdown; three bar charts each with a table; Money list with tabs (To come
+   to me, I have to give, Late only, Needs a rate), tick boxes and bulk **Mark as received** with Undo.
+   "LIC commission from your LIC sheets is not counted here yet."
+2. **Earnings > Partners**: list with Call and WhatsApp; a partner's page with their policies and
+   payments; add, edit, archive, bring back.
+3. **Earnings > My rates**: the grid, the sharing defaults, the preview counts (18.1), Save.
+4. **Policy page > Commission card**: total and where it came from; partners and their parts;
+   "Change for this policy"; lines with status; Record payment; payments with Remove; Write off and
+   Undo; History.
+5. **Phone**: the same cards stacked, Late money list.
+Menu: "Earnings" after Life (D9). Paid and pilot only, like Phase 1. Excel export of the filtered
+list plus a summary sheet; Print uses a print stylesheet.
+
+### 18.7 Data: `051_commission.sql` (server-only tables, RLS on, no browser rights)
+
+- `commission_settings` (`agent_id` pk, `posp_pct`, `partner_pct` numeric(5,2) null,
+  `default_payer` ('me','partner'), `expected_days` smallint 0..365 default 45, `track_from` date,
+  `updated_at`).
+- `commission_rates` (`id`, `agent_id`, `row_kind` ('broker','direct','any_other'), `broker_id`
+  (only for 'broker', FK restrict), `type_group`, `pct` numeric(5,2) 0..100, unique per advisor + row
+  + group via two partial unique indexes).
+- `commission_partners` (personal data): as section 4.
+- `policy_commissions` (`client_id` pk FK clients **cascade**, `agent_id`, `basis`
+  ('rate','percent','amount'), `percent`, `amount_paise`, `holder_partner_id` FK partners restrict,
+  `expected_on` (source line), `written_off_at` (source line), `frozen_total_paise`,
+  `frozen_premium_paise`, `note`, `version` int (stale-save check), timestamps).
+- `commission_shares` (`id`, `client_id` FK policy_commissions cascade, `agent_id`, `partner_id` FK
+  partners restrict, `part_kind` ('percent','amount'), `part_value`, `expected_on`,
+  `written_off_at`, unique (client_id, partner_id)).
+- `commission_payments` (`id`, `client_id` FK clients cascade, `agent_id`, `line` ('source' or a
+  partner id), `amount_paise` > 0, `paid_on`, `mode`, `reference`, `note`, `bulk_id`, `created_at`).
+- Policy delete keeps working for prod's portal (no new refusal): commission rows cascade, and a
+  `BEFORE DELETE` trigger on `policy_commissions` writes one log row with the total, shares and
+  payments, so the history survives. The beta portal asks a second time when payments exist.
+- Every server write runs in `runTx` with its `policy_change_log` row (areas commission, line,
+  payment, partner; rates and settings changes logged with `client_id` null).
+- `accountData.ts`: the 6 tables, children first.
+
+### 18.8 Endpoints (`services/commissionRoutes.ts`, all gated like Phase 1)
+
+`GET/PUT /api/agent/commission/settings` (rates + settings; PUT with `preview: true` returns the
+counts without saving); partners `GET/POST/PATCH`, `POST .../archive|restore`;
+`GET/PUT/DELETE /api/agent/policies/:id/commission`; `POST /api/agent/policies/:id/payments`,
+`DELETE /api/agent/payments/:id`; `POST .../lines/:line/write-off|undo-write-off`;
+`POST /api/agent/commission/receive-bulk` and `.../receive-bulk/:bulkId/undo`;
+`GET /api/agent/earnings?period&broker&partner&type` (cards, charts, lines, needs-a-rate, from one
+`summarise()`).
+
+### 18.9 Decisions for the founder (defaults used if no answer)
+
+| # | Decision | Default |
+|---|---|---|
+| D17 | The rate is a % of which premium? Stored premiums are as printed (motor includes 18% GST and third party; health and life are now GST free) | % of the premium printed on the policy, said on every screen; the advisor adjusts the rate or changes one policy by hand |
+| D18 | Old policies when rates are first saved | "Track money from" = the day rates are first saved; older lines read "Before tracking" (counted as earned, not as money to come); the advisor can move the date back |
+| D19 | Bulk partner assignment (a POSP on 40 policies) | Not in this build; one policy at a time |
+
+**Answered by the founder, 2026-12-16:** D17 = printed premium (as the default above). D18 =
+**start of this financial year**: "track money from" defaults to 1 April of the current financial
+year (1 April 2026 today), changeable on My rates; older lines read "Before tracking". D19 = one
+policy at a time.
+
+### 18.10 Tests
+
+Section 15's list, plus: rate lookup order; frozen totals ignore new rates; "Before tracking";
+preview counts equal what a save then shows; premium base equals Home's `book` on the same rows;
+policy delete through prod's request shape still succeeds and leaves one log row.
+
+### 18.11 Critic log and Finalize (Phase 2), 2026-12-16
+
+Independent critic read section 18 against the code at 3556cef. The builder checked the date fields
+(`extractionFields.ts:94,115,166,194,259`, `promptTemplate.ts:240-251,644-660`), the history list
+(`brokerStore.ts` policyHistory, `SoldThroughCard.tsx`) and the 050 log CHECKs before acting.
+**Where this subsection and 18.1 to 18.10 differ, this subsection wins.**
+
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | Blocker: a delete trigger on `policy_commissions` runs inside the cascade after the policy row is gone; its log insert fails and so does prod's delete | **Fixed**: `BEFORE DELETE ON clients` trigger (SECURITY DEFINER) writes one log row (client_id null, label, total, shares, payments) only when a record exists; payments hang off `policy_commissions` (cascade); `_check.sql` proves a prod-shaped delete; account order payments, shares, records, then partners, rates, settings; test pin 31 to 37 |
+| 2 | Blocker: no single start date; health inception is the first-ever year; hand-typed health has none | **Fixed**: shared `periodStart(row)` per type (motor/property/fire/marine/other `policy_start_date`, travel `trip_start_date`, CAR `project_start_date`, life/term `start_date`, health = report expiry minus tenure plus one day, tenure missing = one year, shown on the policy page). No date = **"needs a date"**, never created_at. Per-policy `earned_on` override restored |
+| 3 | Major: period filter hides late money | **Fixed**: the period applies to earned figures only (My earnings, where it came from, by month). Still to come, Late, I still owe, the Late tab, Partners and the phone list are **as of today, all periods**. Two identities, both tested |
+| 4 | Major: `book` depends on today, floats, paid-up life turns null | **Fixed**: new time-free `shared/commissionBase.ts` (`printedPremiumPaise`, `readFrequency` copy). Earnings uses only it. Life with no frequency and no stated yearly total = "needs a premium". Home is **not changed** in this build (follow-up: make Home call it) |
+| 5 | Major: freezing gaps; parts above the total | **Fixed**: freeze on first payment **or write-off**; unfreeze when the last one is removed. Parts above the total = **"needs a look"**, not summed. Guards: no share removal, holder change or cut below settled while money is recorded |
+| 6 | Major: free-text line on payments; races | **Fixed**: `share_id` FK (null = the source line); every money write locks the record (`FOR UPDATE`, created first with `ON CONFLICT DO NOTHING`); bulk locks in id order; idempotency key from the page; no ₹1 slack |
+| 7 | Major: Before tracking and written-off part-paid lines break the card sums | **Fixed**: money buckets = payments + remaining balance by status, Before tracking on both sides; random-data identity tests |
+| 8 | Major: Phase 1 history shows every area; 050 log CHECKs refuse new areas/actions | **Fixed**: policyHistory filters `area = 'broker'`; 051 re-adds both CHECKs with `rates` area and `freeze`, `unfreeze`, `policy_deleted`, `archive`, `restore` actions |
+| 9 | Major: gate checks only 050; no way to switch Phase 2 off alone | **Fixed**: own flag `earnings`, env `EARNINGS_PILOT_AGENT_IDS`, checks 051 |
+| 10 | Major: motor premium is gross | **Founder answered D17 = printed premium.** Kept; every screen names the base; the Rates page says "Life: first-year commission only" |
+| 11 | Minor: screens vs data | **Fixed**: neutral words ("You give", "You get"); preview splits cleanly to the total; Rates shows "Track money from"; grid rows = brokers with a rate + brokers on policies + stars; phone mark-received opens the short form (date today, mode required); a partner both ways shows two figures |
+| 12 | Minor: speed | **Fixed**: one data request per visit; the browser filters and sums with the same shared module |
+| 13 | Minor: missing items | **Fixed**: playground fakes + seed + delete; "needs a broker" vs "needs a rate"; first run leads to My rates; Hindi; Excel leaves out partner phone/email. **Not fixed**: LIC policy PDFs in `clients` would double count once D13 reads LIC sheets (note for D13); broker change after payments is not asked again |
+
+**Defaults taken on the critic's open questions** (reported to the founder):
+- Changing a rate or a premium restates earlier months for policies with no money recorded; the Rates
+  page says so.
+- **My earnings leaves out written-off money** (what never came is not earned); it shows on its own
+  card.
+- A delete from prod's portal removes that policy's money from the cards; the log keeps it.
+- No clawback (negative payment) in this build. No separate rates for fresh vs renewal or per insurer.
+- With two partners and "the partner gets paid", the advisor picks which one; nothing is assumed.
+- **Cut for the first release**: per-line expected dates (one date per policy), chart drawings beyond
+  simple bars with their tables. Kept: "the partner gets paid" (0a lists it).
+
+## 19. Build log: Phases 2 and 3 (rates, commission, partners, money, Earnings), 2026-12-16
+
+Built in `E:/Indsurefi/worktrees/_wtbroker`, uncommitted. 18.11 followed throughout.
+
+- **Database**: `migrations/051_commission.sql` (+ `_check.sql`, `_down.sql`, Supabase copy
+  `20261216100000_commission.sql`). Six server-only tables, the `clients` BEFORE DELETE trigger, log
+  CHECKs widened. Partner FKs are NO ACTION (not RESTRICT) so deleting an advisor never depends on
+  cascade order. Local: up, check (14/14 true), down and up again all pass.
+- **Server**: `services/commissionStore.ts` + `commissionRoutes.ts`, gate `earningsAccess`
+  (`EARNINGS_PILOT_AGENT_IDS`, empty = off; needs broker tagging on, a paid plan and 051).
+  `/api/agent/features` returns `{brokers, earnings}`. Bulk "Mark as received" and its Undo write one
+  history line per payment (same shape as a single payment), so each policy's history shows them.
+- **Portal**: Earnings tab (Overview, Partners, My rates), Commission card on the policy page, menu
+  entry, Hindi, Excel (no partner phone or email), print. Period applies to earned figures only; the
+  page says so under the cards. Pop-up confirms replaced by the shared dialog (guard budget).
+- **Playground**: `lib/playground/earningsSeed.ts`, same rules from `shared/commission.ts`. Four
+  made-up partners, rates for all demo brokers (Travel empty for Mitra and "Any other" so two
+  policies show "no rate yet"), payments only on money due since 1 April.
+- **Privacy**: history line widened; new line for partners and commission.
+- **Checks**: 17 pure + 11 store tests; full suite 1118 pass, 0 fail (run three files at a time:
+  the PC was short of memory); `scripts/dev-db/check-earnings.mts` 38/38 against the local stack;
+  frontend type check clean except the 3 old errors; build and guard pass; browser: English, Hindi,
+  phone width, demo, first run, policy card, bulk receive and Undo. Print not checked by eye.
+- **Review pass (same day)**: every write tried from the real screens against the local server (rates,
+  partner, commission with a share, payment add and remove through the confirm box, bulk receive and
+  Undo), all 200. Custom dates and filters kept in the page address (Overview, as 18 promises). A
+  partner's own page 404'd (`:rest*` matches one segment in wouter 3): explicit routes now. Off states
+  checked with 051 removed locally (no menu, no card, off message, policy delete works), then 051 put
+  back (check 14/14). Excel read back: rupees, no partner phone or email. `check:env` ok.
+- **Changed from 18 on purpose**: no fourth "Needs a rate" tab in the money list. The banner above the
+  cards lists every policy that cannot be worked out (no broker, no rate, no premium, no date, parts
+  too big), each linked to its policy, which covers it.
+- **Rolled out (same day)**: founder ran 051 + check on the shared database (all true) and approved
+  the privacy lines as written. EC2 spliced 16:11 UTC (hash-checked, backups, rollback by itself if
+  unhealthy): health 200, restart count +1, features / brokers / earnings / commission answer 401
+  without a token while an unknown route answers 404, no new error lines.
+  `EARNINGS_PILOT_AGENT_IDS=*` (founder: "Yes, Earnings on for all"; only beta has the screens).
+  Rollback tag `20261216-161112-earnings` in `backend/server/_backups`.
+- **Phase 1 miss found and fixed**: the Phase 1 splice never copied `services/bookRoutes.ts`. From
+  09:59 to 16:11 UTC, EC2's broker routes imported a `runTx` that its old `bookRoutes.ts` did not
+  export (the backend runs as CommonJS, so no boot error): bulk "set broker" and its Undo would have
+  answered 500, and a broker picked while adding a policy by hand was not saved. No such errors in
+  the logs. This splice put pr-6's `bookRoutes.ts` on EC2 (the commission routes need `runTx` too).
+- **Not verified on EC2**: no signed-in call was made there; the beta check is by hand.
