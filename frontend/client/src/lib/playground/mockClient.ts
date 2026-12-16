@@ -20,6 +20,7 @@ import {
 } from "./seed";
 import { DEMO_AGENT_ID, DEMO_EMAIL, exitPlayground, isPlaygroundMode } from "./mode";
 import { playgroundTeamApi } from "./teamSeed";
+import { demoManualBroker, playgroundBrokerApi } from "./brokerSeed";
 import { buildDemoDocumentRules } from "./policyTermsSeed";
 
 let store: Store | null = null;
@@ -381,6 +382,10 @@ function playgroundApiResponse(url: string, init?: any): Response {
       status: "processing",
       score: null,
       report_data: null,
+      ...demoManualBroker({
+        sold_via: field(init, "sold_via"), broker_id: field(init, "broker_id"),
+        broker_other_name: field(init, "broker_other_name"), broker_ref: field(init, "broker_ref"),
+      }),
     });
     pendingJobs.set(jobId, { clientId });
     return json({ clientId, jobId, success: true });
@@ -412,6 +417,10 @@ function playgroundApiResponse(url: string, init?: any): Response {
     }
     return json({ ok: true, extracted_data: row?.extracted_data ?? patch, rev: row?.extracted_data?._rev ?? null });
   }
+
+  /* Which broker each policy was sold through (services/brokerRoutes.ts on the server). */
+  const broker = playgroundBrokerApi(url, init, getStore);
+  if (broker) return broker;
 
   /* The advisor's own edits to the book (services/bookRoutes.ts on the server). */
   const book = playgroundBookApi(url, init);
@@ -625,6 +634,7 @@ function playgroundBookApi(url: string, init?: any): Response | null {
       sum_insured: f.sum_insured ?? f.sum_assured ?? f.idv ?? f.contract_value ?? null, score: null, report_data: null,
       extracted_data: { ...f, policyholder_name: body.policyholder_name, policy_number: body.policy_number || null, __by_hand: true },
       filename: "Added by hand", file_size: 0, pdf_url: null, share_token: null, share_enabled: false, views: 0, created_at: new Date().toISOString(),
+      ...demoManualBroker(body),
     });
     return json({ ok: true, id });
   }

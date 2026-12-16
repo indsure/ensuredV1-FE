@@ -18,6 +18,9 @@ export interface ExportablePolicy {
   score?: number | null;
   created_at?: string | null;
   extracted_data?: Record<string, any> | null;
+  /** "Sold through" (migration 050), already named. Absent = the columns are left out. */
+  sold_through?: string;
+  broker_ref?: string;
 }
 
 /**
@@ -48,6 +51,7 @@ function baseRow(p: ExportablePolicy): Record<string, any> {
     Insurer: p.insurer || "",
     "Plan / Policy": p.policy_name || "",
     "Policy ID": p.policy_identifier || "",
+    ...(p.sold_through !== undefined ? { "Sold through": p.sold_through, "Broker ref. no.": p.broker_ref ?? "" } : {}),
     "Expiry": p.expiry_date || "",
     "Sum Insured": p.sum_insured ?? "",
     Score: scoreFor(type, p),
@@ -173,7 +177,9 @@ export async function exportPoliciesToExcel(
  *  its figures come on different bases and the Free plan does not see them. */
 export async function exportLifePolicies(
   rows: LifeListRow[],
-  typeFilter: "all" | "life" | "term"
+  typeFilter: "all" | "life" | "term",
+  /** "Sold through" (migration 050) when the advisor has it; absent = the columns are left out. */
+  broker?: (id: string) => { sold: string; ref: string }
 ): Promise<void> {
   const XLSX = await import("xlsx");
   const data = rows.map((r) => ({
@@ -182,6 +188,7 @@ export async function exportLifePolicies(
     Insurer: r.insurer ?? "",
     "Plan / Policy": r.planName ?? "",
     "Policy number": r.policyNumber ?? "",
+    ...(broker ? { "Sold through": broker(r.id).sold, "Broker ref. no.": broker(r.id).ref } : {}),
     "Sum assured": r.sumAssured ?? "",
     Premium: r.premium ?? "",
     "Premium frequency": r.frequency ?? "",

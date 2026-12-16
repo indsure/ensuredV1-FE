@@ -3,6 +3,7 @@ import { useLocation, useSearch } from "wouter";
 import { Loader2 } from "lucide-react";
 
 import { BackLink } from "@/components/agent/BackLink";
+import BrokerPicker, { checkPicked, type PickerValue } from "@/components/agent/BrokerPicker";
 import { FrequencySelect, selectCls } from "@/components/agent/HealthFactsForm";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import { addManualPolicy } from "@/lib/bookApi";
 import { fetchCustomers, type Customer } from "@/lib/customers";
 import { getFields, isDataEntryType, TYPE_META, typeLabel, type ExtractionField, type InsuranceType } from "@/lib/insuranceTypes";
 import { parseRupees } from "@/lib/policyNumbers";
+import { useBrokerFeature, useBrokerList } from "@/lib/brokers";
 
 const labelKey = (s: string) => "xform.f_" + s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
@@ -47,6 +49,11 @@ export default function AddPolicy() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // "Sold through" (migration 050): asked only when the server says it is on for this advisor.
+  const brokersOn = useBrokerFeature();
+  const { list: brokerList, reload: reloadBrokers, failed: brokersFailed } = useBrokerList(brokersOn);
+  const [sold, setSold] = useState<PickerValue>(null);
+  const [brokerRef, setBrokerRef] = useState("");
 
   useEffect(() => {
     if (!agent?.agentId) return;
@@ -80,11 +87,17 @@ export default function AddPolicy() {
         else bad[f.key] = t("xform.bad_number", { field: tOr(t, labelKey(f.label), f.label) });
       } else out[f.key] = raw;
     }
+    let soldThrough: Record<string, unknown> = {};
+    if (brokersOn) {
+      const picked = checkPicked(sold, t);
+      if (!picked.ok) bad.sold_via = picked.message;
+      else if (picked.tag !== "later") soldThrough = { ...picked.tag, broker_ref: brokerRef.trim() || null };
+    }
     setErrs(bad);
     if (Object.keys(bad).length) return;
     setSaving(true);
     try {
-      const { id } = await addManualPolicy({ type, customer_id: customerId || null, ...who, fields: out });
+      const { id } = await addManualPolicy({ type, customer_id: customerId || null, ...who, fields: out, ...soldThrough });
       toast({ variant: "success", title: t("book.added") });
       setLocation(`/agent/policies/${id}`);
     } catch (err: unknown) {
@@ -134,6 +147,23 @@ export default function AddPolicy() {
                 : <Input className="h-11" type={f.type === "date" ? "date" : "text"} inputMode={f.type === "number" ? "decimal" : undefined}
                     value={values[f.key] ?? ""} onChange={(e) => setValues((s) => ({ ...s, [f.key]: e.target.value }))} />))}
             </div>
+            {brokersOn && (
+              <div className="space-y-4 border-t border-slate-100 pt-6">
+                <div>
+                  <span id="sold-through-label" className={label}>
+                    {t("broker.sold_through")} <span className="font-normal text-slate-600">{t("broker.needed")}</span>
+                  </span>
+                  <div className="mt-1.5">
+                    {brokersFailed
+                      ? <p role="alert" className="text-base text-rose-700">{t("broker.list_failed")} <button type="button" className="font-semibold underline" onClick={reloadBrokers}>{t("broker.retry")}</button></p>
+                      : <BrokerPicker labelId="sold-through-label" value={sold} onChange={(v) => { setSold(v); setErrs((e) => ({ ...e, sold_via: "" })); }}
+                          list={brokerList} onPinsChanged={reloadBrokers} error={errs.sold_via || null} />}
+                  </div>
+                </div>
+                {sold !== null && sold !== "later" && box("broker_ref", `${t("broker.ref")} ${t("broker.optional")}`,
+                  <Input className="h-11 sm:max-w-sm" maxLength={60} value={brokerRef} onChange={(e) => setBrokerRef(e.target.value)} />)}
+              </div>
+            )}
             <Button type="submit" className="h-11 bg-[#0D9488] px-8 hover:bg-[#0f766e]" disabled={saving}>
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {t("book.add_save")}
             </Button>

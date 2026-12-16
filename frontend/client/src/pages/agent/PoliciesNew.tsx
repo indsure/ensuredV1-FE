@@ -25,6 +25,7 @@ import { useLanguage } from "@/i18n/LanguageContext"
 import { dateLocale, tOr } from "@/i18n"
 import { HasTypeFilter, HAS_TYPE_OFF, matchesHasType, type HasTypeValue } from "@/components/agent/HasTypeFilter"
 import { PoliciesMobileList } from "@/components/agent/PoliciesMobileList"
+import { brokerName, fetchBrokerTags, useBrokerFeature, useBrokerList, type BrokerTag } from "@/lib/brokers"
 import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns"
 import { scoreMotorPolicy, motorScoreTone, motorScoreVerdict } from "@shared/motorScore"
 
@@ -283,6 +284,39 @@ export default function PoliciesNew() {
   const shareBaseUrl = typeof window !== "undefined" ? window.location.origin : "";
   const { agent } = useAgent();
 
+  /* "Sold through" (migration 050): only when the server says it is on. Read in its own query,
+     so the list above never depends on the broker columns existing. The filter lives in the URL
+     with the type, so Back returns to the list as it was. */
+  const brokersOn = useBrokerFeature();
+  const { list: brokerList } = useBrokerList(brokersOn);
+  const [brokerTags, setBrokerTags] = useState<Map<string, BrokerTag> | null>(null);
+  const brokerFilter = brokersOn ? new URLSearchParams(search_).get("broker") ?? "" : "";
+  const setBrokerFilter = useCallback((v: string) => {
+    const q = new URLSearchParams(search_);
+    if (v) q.set("broker", v); else q.delete("broker");
+    const qs = q.toString();
+    setLocation(`/agent/policies${qs ? `?${qs}` : ""}`, { replace: true });
+  }, [search_, setLocation]);
+  useEffect(() => {
+    if (!brokersOn || !agent?.agentId) return;
+    let live = true;
+    fetchBrokerTags(agent.agentId).then((r) => { if (live) setBrokerTags(r.ok ? r.tags : null); });
+    return () => { live = false; };
+  }, [brokersOn, agent?.agentId, rows]);
+  const brokerMatches = useCallback((id: string) => {
+    if (!brokerFilter || !brokerTags) return true;
+    const tag = brokerTags.get(id);
+    if (brokerFilter === "not_set") return !tag?.sold_via;
+    if (brokerFilter === "direct" || brokerFilter === "other") return tag?.sold_via === brokerFilter;
+    return tag?.sold_via === "broker" && tag.broker_id === brokerFilter;
+  }, [brokerFilter, brokerTags]);
+  const brokerOptions = useMemo(() => {
+    if (!brokerList || !brokerTags) return [];
+    const ids = new Set<string>();
+    for (const tag of brokerTags.values()) if (tag.broker_id) ids.add(tag.broker_id);
+    return brokerList.brokers.filter((b) => ids.has(b.id)).sort((a, b) => a.name.localeCompare(b.name));
+  }, [brokerList, brokerTags]);
+
   const fetchPolicies = useCallback(async () => {
     if (!agent?.agentId) return;
     setLoading(true);
@@ -493,6 +527,7 @@ export default function PoliciesNew() {
     if (activeTab === "healthy") list = list.filter(r => isHealthRow(r) && r.score !== null && r.score >= 70);
 
     if (hasType.type) list = list.filter(r => matchesHasType(money.holdingOf(r), hasType));
+    if (brokerFilter) list = list.filter(r => brokerMatches(r.id));
 
     // High to low; a policy with no figure goes to the bottom.
     const desc = (x: number | null | undefined, y: number | null | undefined) =>
@@ -506,7 +541,7 @@ export default function PoliciesNew() {
       if (activeSort === "count") return count(b) - count(a);
       return (a.policyholder_name || a.name || "").localeCompare(b.policyholder_name || b.name || "");
     });
-  }, [typed, search, activeTab, activeSort, nextDays, customersById, hasType, money]);
+  }, [typed, search, activeTab, activeSort, nextDays, customersById, hasType, money, brokerFilter, brokerMatches]);
 
   /* The same search, tab, customer filter and sort, applied to the LIC rows. */
   const licFiltered = useMemo(() => {
@@ -520,8 +555,10 @@ export default function PoliciesNew() {
     if (activeTab === "switch" || activeTab === "healthy") list = [];
     // An LIC policy is a life policy, held by a person not yet linked to a customer.
     if (hasType.type) list = list.filter(() => matchesHasType({ life: 1 }, hasType));
+    // LIC sheet policies carry no broker: a "sold through" filter leaves them out.
+    if (brokerFilter) list = [];
     return list;
-  }, [licTyped, search, activeTab, hasType, licToday]);
+  }, [licTyped, search, activeTab, hasType, licToday, brokerFilter]);
 
   /* Older-sheet LIC policies: the same search and filters; never "expiring" (no due date). */
   const licOlderFiltered = useMemo(() => {
@@ -533,8 +570,9 @@ export default function PoliciesNew() {
     );
     if (activeTab === "expiring" || activeTab === "switch" || activeTab === "healthy") list = [];
     if (hasType.type) list = list.filter(() => matchesHasType({ life: 1 }, hasType));
+    if (brokerFilter) list = [];
     return list;
-  }, [licOlderTyped, search, activeTab, hasType]);
+  }, [licOlderTyped, search, activeTab, hasType, brokerFilter]);
 
   /* One list, one sort: checked policies and LIC policies interleave by the chosen key. */
   type Item = { k: "c"; c: ClientRow } | { k: "l"; l: LicRow } | { k: "o"; o: LicOlderItem };
@@ -614,7 +652,13 @@ export default function PoliciesNew() {
                 // LIC rows go in too, filtered and sorted exactly as the list shows them.
                 const licInOrder = items.filter(i => i.k === "l").map(i => (i as { k: "l"; l: LicRow }).l)
                 const olderInOrder = items.filter(i => i.k === "o").map(i => (i as { k: "o"; o: LicOlderItem }).o)
-                await exportPoliciesToExcel(filtered.map(r => ({ ...r, sum_insured: parseAmount(r.sum_insured) })), typeFilter, licInOrder, olderInOrder)
+                await exportPoliciesToExcel(filtered.map(r => ({
+                  ...r, sum_insured: parseAmount(r.sum_insured),
+                  ...(brokersOn && brokerTags ? {
+                    sold_through: brokerName(brokerTags.get(r.id), brokerList, t) ?? t("broker.not_set"),
+                    broker_ref: brokerTags.get(r.id)?.broker_ref ?? "",
+                  } : {}),
+                })), typeFilter, licInOrder, olderInOrder)
               } catch {
                 toast({ title: t("policies.export_failed"), description: t("policies.export_failed_desc"), variant: "destructive" })
               } finally {
@@ -632,6 +676,17 @@ export default function PoliciesNew() {
           </button>
         </div>
       </div>
+
+      {/* POLICIES WITH NO BROKER YET (migration 050) */}
+      {brokersOn && (brokerList?.used.not_set ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <span className="text-base font-semibold text-amber-900">{t("broker.banner", { n: brokerList!.used.not_set })}</span>
+          <button type="button" onClick={() => setLocation("/agent/policies/brokers")}
+            className="min-h-11 rounded-lg bg-[#0F766E] px-4 text-base font-semibold text-white hover:bg-[#115E59]">
+            {t("broker.banner_cta")}
+          </button>
+        </div>
+      )}
 
       {/* STAT STRIP */}
       {!loading && (
@@ -746,6 +801,19 @@ export default function PoliciesNew() {
           {/* CUSTOMER HAS / DOES NOT HAVE */}
           <div className="px-6 py-3 border-b border-slate-50">
             <HasTypeFilter value={hasType} onChange={setHasType} label={t("policies.filter_customer")} />
+            {brokersOn && brokerTags && (
+              <label className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700">
+                {t("broker.filter_label")}
+                <select value={brokerFilter} onChange={(e) => setBrokerFilter(e.target.value)}
+                  className="min-h-11 min-w-0 max-w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0D9488]/30">
+                  <option value="">{t("broker.filter_all")}</option>
+                  <option value="not_set">{t("broker.not_set")}</option>
+                  <option value="direct">{t("broker.direct")}</option>
+                  <option value="other">{t("broker.other")}</option>
+                  {brokerOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+            )}
           </div>
 
           {/* TABLE (md and up) / LIST (phones) */}
@@ -754,8 +822,9 @@ export default function PoliciesNew() {
               {(loading || filtered.length > 0 || (licFiltered.length === 0 && licOlderFiltered.length === 0)) && <PoliciesMobileList
                 rows={filtered}
                 loading={loading}
-                emptyText={search ? t("common.no_results_for", { query: search }) : hasType.type ? t("policies.no_match_filter") : t("policies.empty_category")}
+                emptyText={search ? t("common.no_results_for", { query: search }) : (hasType.type || brokerFilter) ? t("policies.no_match_filter") : t("policies.empty_category")}
                 onOpen={(id) => setLocation(`/agent/policies/${id}`)}
+                soldThrough={brokersOn && brokerTags ? (id) => brokerName(brokerTags.get(id), brokerList, t) : undefined}
               />}
               <LicMobileCards
                 rows={items.filter(i => i.k === "l").map(i => (i as { k: "l"; l: LicRow }).l)}
@@ -797,7 +866,7 @@ export default function PoliciesNew() {
                 {!loading && items.length === 0 && (
                   <tr>
                     <td colSpan={colCount} className="px-6 py-16 text-center text-slate-400 italic">
-                      {search ? t("common.no_results_for", { query: search }) : hasType.type ? t("policies.no_match_filter") : t("policies.empty_category")}
+                      {search ? t("common.no_results_for", { query: search }) : (hasType.type || brokerFilter) ? t("policies.no_match_filter") : t("policies.empty_category")}
                     </td>
                   </tr>
                 )}
@@ -860,7 +929,12 @@ export default function PoliciesNew() {
                           {TYPE_META[(p.insurance_type || "health") as InsuranceType]?.emoji} {tOr(t, `common.type_${p.insurance_type || "health"}`, typeLabel(p.insurance_type))}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-slate-500" data-label={t("policies.col_insurer")}>{p.insurer || "—"}</td>
+                      <td className="px-6 py-4 text-slate-500" data-label={t("policies.col_insurer")}>
+                        {p.insurer || "—"}
+                        {brokersOn && brokerTags?.get(p.id)?.sold_via && (
+                          <div className="mt-0.5 text-xs font-medium text-slate-500">{t("broker.sold_through")}: {brokerName(brokerTags.get(p.id), brokerList, t)}</div>
+                        )}
+                      </td>
                       <td className="px-6 py-4" data-label={t("policies.col_next_premium")}><NextPremiumBadge dateStr={npDate} type={p.insurance_type} /></td>
                       {showScore && <td className="px-6 py-4" data-label={t("policies.col_score")}>{isHealth ? <ScoreBadge score={p.score} /> : isMotor ? <MotorScoreBadge extracted={p.extracted_data} /> : <span className="text-slate-300 text-sm">—</span>}</td>}
                       {showRecommendation && (

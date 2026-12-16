@@ -76,11 +76,14 @@ export function PoliciesMobileList({
   loading,
   emptyText,
   onOpen,
+  soldThrough,
 }: {
   rows: Row[]
   loading: boolean
   emptyText: string
   onOpen: (id: string) => void
+  /** "Sold through" name for a policy, when the advisor has the feature (migration 050). */
+  soldThrough?: (id: string) => string | null
 }) {
   const { t, locale } = useLanguage()
   if (loading) {
@@ -142,6 +145,9 @@ export function PoliciesMobileList({
               </div>
 
               <span className="truncate text-[13px] text-slate-500">{p.insurer || "—"}</span>
+              {soldThrough?.(p.id) && (
+                <span className="truncate text-[13px] text-slate-500">{t("broker.sold_through")}: {soldThrough(p.id)}</span>
+              )}
 
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex min-h-[23px] items-center rounded-md bg-slate-100 px-2 text-xs font-bold text-slate-600">
