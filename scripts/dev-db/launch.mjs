@@ -54,6 +54,7 @@ const env = {
   // "Sold through" (migration 050) is a pilot on the live site. Fake data here, so on for every
   // paid advisor unless the shell says otherwise.
   COMMISSION_PILOT_AGENT_IDS: process.env.COMMISSION_PILOT_AGENT_IDS ?? "*",
+  EARNINGS_PILOT_AGENT_IDS: process.env.EARNINGS_PILOT_AGENT_IDS ?? "*",
 };
 
 for (const k of ["DATABASE_URL", "SUPABASE_URL", "VITE_DEV_SUPABASE_URL"]) {
