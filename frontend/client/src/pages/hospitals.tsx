@@ -703,14 +703,17 @@ export default function HospitalFinder({ embedded = false }: { embedded?: boolea
                                             <ChevronDown className="w-4 h-4 group-open:rotate-180 transition-transform" aria-hidden="true" />
                                         </summary>
                                         <div style={{ left: areaPanel.left, width: areaPanel.width }} className="absolute z-30 mt-2 rounded-3xl border border-[#EFE6D8] bg-white p-3 shadow-[0_24px_60px_-20px_rgba(60,40,10,0.4)]">
-                                            <fieldset>
+                                            {/* min-w-0: a fieldset will not shrink below its widest row by
+                                                default, so long area names pushed the list and its scrollbar
+                                                out past the panel's right edge. Now long names truncate. */}
+                                            <fieldset className="min-w-0">
                                                 <legend className="text-[14px] font-bold mb-1 px-1">{t("hosp.area_h")}</legend>
-                                                <div className={`space-y-0.5 ${allAreas ? "max-h-[320px] overflow-y-auto pr-1" : ""}`}>
+                                                <div className={`space-y-0.5 ${allAreas ? "max-h-[320px] overflow-y-auto pr-2" : ""}`}>
                                                     {areaRows.map((p) => (
                                                         <label key={p.pin} className="flex items-center gap-3 min-h-[40px] px-1 text-[16px] cursor-pointer">
-                                                            <input type="checkbox" checked={pickedAreas.includes(p.pin)} onChange={() => toggleArea(p.pin)} className="w-[18px] h-[18px] accent-[var(--color-teal-600)]" />
+                                                            <input type="checkbox" checked={pickedAreas.includes(p.pin)} onChange={() => toggleArea(p.pin)} className="w-[18px] h-[18px] shrink-0 accent-[var(--color-teal-600)]" />
                                                             <span className="min-w-0 truncate">{p.area ? <>{p.area} <span className="text-[#78716C] tabular-nums">{p.pin}</span></> : <span className="tabular-nums">{p.pin}</span>}</span>
-                                                            <span className="ml-auto tabular-nums text-[#78716C]">{p.count}</span>
+                                                            <span className="ml-auto shrink-0 tabular-nums text-[#78716C]">{p.count}</span>
                                                         </label>
                                                     ))}
                                                 </div>
