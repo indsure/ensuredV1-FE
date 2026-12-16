@@ -22,6 +22,7 @@ import {
     deriveCoverView,
     isScoredUnderOldRules,
     getBenefitStatus,
+    personalWaitState,
     roomRentCapCutsClaims
 } from "@shared/policy";
 import type { WaitingPeriodView, BenefitView, ClauseSource } from "@shared/policy";
@@ -337,7 +338,9 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     };
 
     const getRiskItems = (auditResult: ForensicAuditReport) => {
-        const items: { issue: string; real_world_claim_impact: string; quantified_oop_risk?: string; severity: "high" | "medium" | "low"; source?: ClauseSource }[] = [];
+        // `key` / `advisorKey` are set where the title must not be keyword-matched
+        // (it carries the insured's own condition name); see personalWaitState.
+        const items: { issue: string; real_world_claim_impact: string; quantified_oop_risk?: string; severity: "high" | "medium" | "low"; source?: ClauseSource; key?: string; advisorKey?: string }[] = [];
 
         try {
             const ageStr = auditResult.identity?.ages?.[0]?.toString() || "35";
@@ -503,13 +506,30 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                 }
                 if (waiting.personal_waiting_periods && waiting.personal_waiting_periods?.length > 0) {
                     waiting.personal_waiting_periods.forEach(pw => {
+                        const condition = (typeof pw?.condition === "string" && pw.condition.trim()) || t("rpt.pw_unnamed");
+                        // A permanent personal exclusion arrives with a null or 0 duration.
+                        // It used to read "Several months remaining", or vanish when the
+                        // stored is_active_today was false. Shown always, whatever that says.
+                        if (personalWaitState(pw) === "no_end_date") {
+                            items.push({
+                                issue: t("rpt.pw_nodate_t", { condition }),
+                                real_world_claim_impact: t("rpt.pw_nodate_b", { condition }),
+                                quantified_oop_risk: t("rpt.pw_nodate_r"),
+                                severity: "high",
+                                key: "personal",
+                                advisorKey: "generic",
+                            });
+                            return;
+                        }
                         const live = liveWaiting(pw.duration_months, pw.is_active_today, pw.end_date);
                         if (live.active) {
                             items.push({
-                                issue: `Condition Exclusion: ${pw.condition}`,
+                                issue: t("rpt.pw_timed_t", { condition }),
                                 real_world_claim_impact: `${live.monthsLeft ?? "Several"} months remaining before this specific condition is covered.`,
                                 quantified_oop_risk: `Claims rejected until ${live.endDate || "waiting period ends"}.`,
-                                severity: "high"
+                                severity: "high",
+                                key: "personal",
+                                advisorKey: "generic",
                             });
                         }
                     });
@@ -596,7 +616,7 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     // flags, high and medium only. The questions card and the page's one-time
     // prompt both count from this, so "{n} points" matches what is on the page.
     const advisorFindings: AdvisorFinding[] = seriousFindings([
-        ...dynamicRiskItems.map((it) => ({ issue: it.issue, severity: it.severity })),
+        ...dynamicRiskItems.map((it) => ({ issue: it.issue, severity: it.severity, key: it.advisorKey })),
         ...(data?.benefit_evaluation?.structural_red_flags ?? []).map((f) => ({
             issue: f.flag,
             severity: (f.severity === "high" || f.severity === "medium" ? f.severity : "low") as AdvisorFinding["severity"],
@@ -697,7 +717,9 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
     const claimRules = (() => {
         const rows: RuleRow[] = [];
         dynamicRiskItems.forEach((it) => rows.push({
-            key: ruleKeyOf(it.issue),
+            // A personal row's title holds the condition name, which must not pick
+            // up another clause's verified quote ("pre-existing ..." took the PED one).
+            key: it.key ?? ruleKeyOf(it.issue),
             tone: it.severity === "high" ? "bad" : "limit",
             title: it.issue,
             body: it.real_world_claim_impact,
@@ -1893,14 +1915,33 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
                                     })()}
 
                                     {data.waiting_period_analysis?.personal_waiting_periods?.map((wp, i) => {
-                                        const endDate = computeUnlockDateMonths(data.policy_timeline?.policy_inception_date, wp.duration_months);
+                                        const condition = (typeof wp?.condition === "string" && wp.condition.trim()) || t("rpt.pw_unnamed");
+                                        // null / 0 is how a permanent personal exclusion arrives. It read
+                                        // "Not stated" for null and a green "No waiting period" for 0.
+                                        if (personalWaitState(wp) === "no_end_date") {
+                                            const view: WaitingPeriodView = {
+                                                status: "no_end_date",
+                                                label: t("rpt.pw_nodate_label"),
+                                                tone: "bad",
+                                                note: t("rpt.pw_nodate_b", { condition }),
+                                                detail: t("rpt.pw_nodate_d"),
+                                            };
+                                            return <WaitingPeriodRow key={i} title={condition} detail="" view={view} />;
+                                        }
+                                        const months = typeof wp.duration_months === "number" && wp.duration_months > 0 ? wp.duration_months : null;
+                                        const endDate =
+                                            computeUnlockDateMonths(data.policy_timeline?.policy_inception_date, months) ||
+                                            (typeof wp.end_date === "string" ? wp.end_date : null);
                                         const view = getWaitingPeriodStatus({
-                                            duration: wp.duration_months,
+                                            // A timed row with no duration still has a date or months left to
+                                            // count from. getWaitingPeriodStatus reads the duration only to rule
+                                            // out "not stated" and "none", which personalWaitState already did.
+                                            duration: months ?? 1,
                                             isActive: endDate ? new Date() < new Date(endDate) : !!wp.is_active_today,
                                             monthsRemaining: wp.months_remaining,
                                             endDate,
                                         });
-                                        return <WaitingPeriodRow key={i} title={wp.condition} detail={t("rpt.n_months", { n: wp.duration_months ?? "" })} view={view} />;
+                                        return <WaitingPeriodRow key={i} title={condition} detail={months ? t("rpt.n_months", { n: months }) : ""} view={view} />;
                                     })}
 
                                     {data.waiting_period_analysis?.maternity?.relevant && (() => {

@@ -80,6 +80,13 @@ export function questionKeyOf(issue: string | null | undefined): string {
 export interface AdvisorFinding {
   issue: string;
   severity: "high" | "medium" | "low";
+  /**
+   * Set when the title must not be keyword-matched. A personal exclusion's
+   * title carries the insured's own condition name, so "pre-existing diabetes"
+   * would file under the PED wait ("can that wait be shortened?") and "knee
+   * pain" under sub-limits. Those rows pass "generic" here.
+   */
+  key?: string;
 }
 
 /** Findings that make a policy "bad enough" to show the questions card. */
@@ -101,7 +108,7 @@ export function advisorQuestions(
   const sorted = [...seriousFindings(items)].sort((a, b) => weight[a.severity] - weight[b.severity]);
   for (const it of sorted) {
     if (out.length >= max) break;
-    const key = questionKeyOf(it.issue) || "generic";
+    const key = it.key || questionKeyOf(it.issue) || "generic";
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ key, issue: it.issue });
