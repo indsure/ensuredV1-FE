@@ -266,7 +266,7 @@ const STATIC_ROUTES = [
     src: ["pages/home.tsx"],
     h1: "Your family's insurance, explained in one place",
     intro:
-      "IndSure reads your Indian health, term life, or motor insurance policy PDF and explains what it actually covers: room-rent cap, co-pay, sub-limits, waiting periods, exclusions, and the gaps that cost people money at claim time. Free, private, and with no sales calls.",
+      "IndSure reads your Indian health, term life, or motor insurance policy PDF and explains what it actually covers: room-rent cap, co-pay, sub-limits, waiting periods, and the gaps that cost people money at claim time. Free, private, and with no sales calls.",
   },
   {
     path: "/how-it-works",
@@ -683,7 +683,7 @@ async function main() {
         step: [
           { "@type": "HowToStep", position: 1, name: "Upload your policy", text: "Upload your health, term life, or motor insurance policy PDF." },
           { "@type": "HowToStep", position: 2, name: "IndSure reads it", text: "IndSure reads the policy clause by clause and extracts the terms that matter." },
-          { "@type": "HowToStep", position: 3, name: "Get a plain-language verdict", text: "See your coverage, limits, waiting periods, exclusions, and gaps explained simply." },
+          { "@type": "HowToStep", position: 3, name: "Get a plain-language verdict", text: "See your coverage, limits, waiting periods and gaps explained simply." },
         ],
       });
     }
