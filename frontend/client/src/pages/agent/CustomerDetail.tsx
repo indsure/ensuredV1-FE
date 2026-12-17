@@ -34,7 +34,7 @@ import {
   type PortfolioPolicy,
 } from "@/lib/customers";
 import {
-  dayText, fetchLicPolicyIndex, inr, mergeLicStats, niceName, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
+  dayText, fetchLicPolicyIndex, inr, licWithoutCover, mergeLicStats, niceName, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
   type LicPolicyRef,
 } from "@/lib/lic";
 
@@ -357,8 +357,8 @@ export default function CustomerDetail() {
               {stats.totalPremium != null && (
                 <p className="mt-2 text-[11px] text-slate-400 font-medium">{t("customer_detail.premium_yearly", { amount: formatAmount(Math.round(stats.totalPremium)), priced: stats.pricedCount, total: stats.inForceCount })}</p>
               )}
-              {linkedLic.length > 0 && (
-                <p className="mt-2 text-xs text-slate-500 font-medium">{t("customer_detail.lic_cover_note", { count: linkedLic.length })}</p>
+              {licWithoutCover(linkedLic, licToday) > 0 && (
+                <p className="mt-2 text-xs text-slate-500 font-medium">{t("customer_detail.lic_cover_note", { count: licWithoutCover(linkedLic, licToday) })}</p>
               )}
             </div>
             <div className="bg-white rounded-xl border border-amber-100 shadow-sm p-5 border-l-4 border-l-amber-400">
@@ -579,9 +579,17 @@ export default function CustomerDetail() {
                             </span>
                           </td>
                           <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_insurer")}>LIC</td>
-                          <td className="px-6 py-4 text-slate-400 text-xs" data-label={t("customer_detail.col_cover")}>{t("customer_detail.lic_no_cover")}</td>
+                          {p.saved?.sumAssured != null && p.saved.sumAssured > 0 ? (
+                            <td className="px-6 py-4 font-semibold text-slate-700" data-label={t("customer_detail.col_cover")}>{inr(p.saved.sumAssured, locale)}</td>
+                          ) : (
+                            <td className="px-6 py-4 text-slate-400 text-xs" data-label={t("customer_detail.col_cover")}>{t("customer_detail.lic_no_cover")}</td>
+                          )}
                           <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_next_premium")}>
-                            {!p.current ? <span className="text-slate-300">—</span> : (
+                            {!p.current ? (
+                              p.saved?.premium != null && p.saved.mode ? (
+                                <div className="text-[11px] text-slate-400 font-medium">{inr(p.saved.premium, locale)} · {t(`lic.mode_${p.saved.mode}`)}</div>
+                              ) : <span className="text-slate-300">—</span>
+                            ) : (
                               <>
                                 <div>{p.current.status === "paid" ? t("lic.status_paid") : dayText(p.current.dueDate, locale)}</div>
                                 <div className="text-[11px] text-slate-400 font-medium mt-0.5">

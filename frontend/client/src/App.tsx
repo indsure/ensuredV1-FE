@@ -54,6 +54,7 @@ import {
   LicPlanDirectory,
   LicPolicies,
   LicPolicyDetail,
+  LicBondCheck,
   AddPolicy,
   SetBrokers,
   Earnings,
@@ -369,6 +370,9 @@ function App() {
                       </Route>
                       <Route path="/agent/lic/policy/:policyNo">
                         {() => <AgentProtectedRoute><LicPolicyDetail /></AgentProtectedRoute>}
+                      </Route>
+                      <Route path="/agent/lic/check/:id">
+                        {() => <AgentProtectedRoute><LicBondCheck /></AgentProtectedRoute>}
                       </Route>
                       <Route path="/agent/lic-plans">
                         {() => <AgentProtectedRoute><LicPlanDirectory /></AgentProtectedRoute>}

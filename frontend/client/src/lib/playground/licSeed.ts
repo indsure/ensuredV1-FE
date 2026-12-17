@@ -240,5 +240,14 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
     return json({ error: "DEMO", message: "Uploading LIC sheets is not part of the demo. Sign up free to upload your own." }, 400);
   }
 
+  // Policies typed by hand or imported from Excel: the demo shows the screens but keeps none.
+  if (path === "/api/lic/saved-policies") return json({ today, policies: [] });
+  if (path === "/api/lic/saved-details") return json({ details: [] });
+  if (path === "/api/lic/bonds/drafts") return json({ drafts: [], keepDays: 7 });
+  if (path === "/api/lic/bonds/imports") return json({ imports: [] });
+  if (path.startsWith("/api/lic/bonds")) {
+    return json({ error: "DEMO", message: "Adding LIC policies is not saved in the demo. Sign up free to add your own." }, 400);
+  }
+
   return json({ error: "not_found" }, 404);
 }

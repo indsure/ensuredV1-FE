@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "wouter";
-import { MessageCircle } from "lucide-react";
+import { Link, useLocation, useParams } from "wouter";
+import { MessageCircle, Pencil, Plus } from "lucide-react";
 
 import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { BackLink } from "@/components/agent/BackLink";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import CustomerTagCard from "@/components/agent/CustomerTagCard";
+import { toast } from "@/hooks/use-toast";
+import { licErrorText, startTypedBond } from "@/lib/licBonds";
 import {
   dayText, fetchLicPolicy, inr, monthText, niceName, payerName, reminderHref, setLicPolicyCustomer,
   type LicPolicyDetail as Detail,
@@ -14,8 +16,9 @@ import {
 import { getLicPlan } from "@shared/licPlans";
 
 // One LIC policy, opened from My Policies or Policies > LIC (founder, 2026-11-28). Laid out like
-// the policy details form, but read-only: every field comes from LIC's own sheets, so the place
-// to change it is the next sheet, not a text box here.
+// the policy details form. What comes from LIC's own sheets is read-only (the place to change it
+// is the next sheet); the details the agent typed or imported (2026-12-17) have their own card
+// with an Edit button. A policy on no sheet shows only those.
 
 const STATUS_CHIP: Record<string, string> = {
   past_grace: "bg-red-50 text-red-800 border-red-200",
@@ -44,8 +47,9 @@ export default function LicPolicyDetail() {
 
   const p = data?.policy ?? null;
   const pay = data?.payments ?? [];
-  const holder = p?.holderName ?? pay[0]?.holderName ?? "";
-  const planNo = p?.planNo ?? pay[0]?.planNo ?? null;
+  const bond = data?.bond ?? null;
+  const holder = p?.holderName ?? pay[0]?.holderName ?? bond?.holderName ?? "";
+  const planNo = p?.planNo ?? pay[0]?.planNo ?? bond?.planNo ?? null;
   const plan = planNo != null ? getLicPlan(planNo) : undefined;
   const chosenTerm = p?.chosenTerm ?? pay[0]?.term ?? null;
   const commenced = p?.doc ?? pay[0]?.riskDate ?? null;
@@ -66,7 +70,7 @@ export default function LicPolicyDetail() {
           <header className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-black uppercase tracking-widest text-amber-700">{t("lic.detail_eyebrow")}</p>
-              <h1 className="mt-1 text-3xl font-bold text-slate-900 font-['Playfair_Display']">{proposer}</h1>
+              <h1 className="mt-1 text-3xl font-bold text-slate-900 font-['Playfair_Display']">{proposer || t("lic.policy_no", { no: policyNo })}</h1>
               <p className="mt-1 text-base text-slate-600">
                 {t("lic.policy_no", { no: policyNo })}{plan ? ` · ${plan.name}` : ""}
               </p>
@@ -114,6 +118,9 @@ export default function LicPolicyDetail() {
             />
           )}
 
+          <BondDetails bond={bond} policyNo={policyNo} />
+
+          {(p || pay.length > 0) && (<>
           <section aria-labelledby="lic-details" className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-4">
               <h2 id="lic-details" className="text-lg font-bold text-slate-900">{t("lic.detail_title")}</h2>
@@ -162,9 +169,72 @@ export default function LicPolicyDetail() {
               </ul>
             )}
           </section>
+          </>)}
         </>
       )}
     </div>
+  );
+}
+
+/** The details the agent typed or imported, or the way to add them. */
+function BondDetails({ bond, policyNo }: { bond: NonNullable<Detail["bond"]> | null; policyNo: string }) {
+  const { t, locale } = useLanguage();
+  const [, navigate] = useLocation();
+  const [busy, setBusy] = useState(false);
+
+  async function addDetails() {
+    setBusy(true);
+    try {
+      const b = await startTypedBond(policyNo);
+      navigate(`/agent/lic/check/${b.id}`);
+    } catch (e) {
+      toast({ title: licErrorText(t, e, "lic_add.start_failed"), variant: "destructive" });
+      setBusy(false);
+    }
+  }
+
+  if (!bond) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 bg-white p-5">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">{t("lic_photo.add_details_title")}</h2>
+          <p className="mt-1 text-sm text-slate-600">{t("lic_add.add_details_sub")}</p>
+        </div>
+        <button type="button" onClick={addDetails} disabled={busy}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#0F766E] px-4 text-sm font-bold text-[#0F766E] hover:bg-teal-50 disabled:opacity-50">
+          <Plus className="h-4 w-4" />{t("lic_add.add_details_button")}
+        </button>
+      </section>
+    );
+  }
+  const money = (n: number | null) => (n != null ? inr(n, locale) : null);
+  const day = (d: string | null) => (d ? dayText(d, locale) : null);
+  const date = bond.confirmedAt ? dayText(bond.confirmedAt, locale) : "";
+  return (
+    <section aria-labelledby="lic-bond" className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-4">
+        <h2 id="lic-bond" className="text-lg font-bold text-slate-900">{t("lic_add.bond_title")}</h2>
+        <Link href={`/agent/lic/check/${bond.id}`} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-sm font-bold text-[#0F766E] hover:bg-teal-50">
+          <Pencil className="h-4 w-4" />{t("lic_photo.edit")}
+        </Link>
+      </div>
+      <p className="mt-4 text-sm text-slate-600">
+        {bond.source === "excel" ? t("lic_add.bond_source_excel", { date })
+          : bond.source === "photo" ? t("lic_photo.bond_source_photo", { date })
+          : t("lic_photo.bond_source_typed", { date })}
+      </p>
+      <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+        <Field label={t("lic_photo.f_sumAssured")} value={money(bond.sumAssured)} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_maturity")} value={day(bond.maturity)} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_commencement")} value={day(bond.commencement)} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_premium")} value={money(bond.premium)} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_mode")} value={bond.mode ? t(`lic.mode_${bond.mode}`) : null} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_term")} value={bond.term != null ? t("lic.term_years", { count: bond.term }) : null} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_payingTerm")} value={bond.payingTerm != null ? t("lic.term_years", { count: bond.payingTerm }) : null} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_dob")} value={day(bond.dob)} empty={t("lic_photo.not_given")} />
+        <Field label={t("lic_photo.f_nomineeName")} value={bond.nomineeName ? [bond.nomineeName, bond.nomineeRelation].filter(Boolean).join(", ") : null} empty={t("lic_photo.not_given")} />
+      </dl>
+    </section>
   );
 }
 

@@ -9,8 +9,8 @@ import { deletePolicyRecord } from "@/lib/policyDelete"
 import { getApiBase } from "@/lib/queryClient"
 import { useAgent } from "@/context/AgentContext"
 import { InlineErrorState } from "@/components/agent/InlineErrorState"
-import { LicTableRow, LicMobileCards } from "@/components/agent/LicPolicyRows"
-import { fetchLicOverview, licDays, licIsDueSoon, licYearlyPremium, planLabel, todayLocalIso, type LicRow } from "@/lib/lic"
+import { LicTableRow, LicMobileCards, LicSavedTableRow, LicSavedMobileCards } from "@/components/agent/LicPolicyRows"
+import { fetchLicOverview, fetchSavedDetails, fetchSavedPolicies, licDays, licIsDueSoon, licSavedItems, licYearlyPremium, planLabel, todayLocalIso, type LicRow, type LicSavedItem } from "@/lib/lic"
 import { canOpenShare } from "@shared/dataEntryShare"
 import { ShareLinkPopover } from "@/components/agent/ShareLinkPopover"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -352,10 +352,16 @@ export default function PoliciesNew() {
      the error with a retry). */
   const [licRows, setLicRows] = useState<LicRow[]>([]);
   const [licToday, setLicToday] = useState<string>(todayLocalIso());
+  // Saved LIC policies (typed or imported) that are not on this month's due list: a third kind of
+  // row, with no due date and no status (decision D2, critic finding 9).
+  const [licSaved, setLicSaved] = useState<LicSavedItem[]>([]);
   useEffect(() => {
     let live = true;
     fetchLicOverview()
       .then(d => { if (live) { setLicRows(d.rows ?? []); if (d.today) setLicToday(d.today); } })
+      .catch(() => {});
+    fetchSavedPolicies()
+      .then(d => { if (live) setLicSaved(licSavedItems(d.policies, d.today)); })
       .catch(() => {});
     return () => { live = false; };
   }, []);
@@ -445,6 +451,10 @@ export default function PoliciesNew() {
     () => (typeFilter === "all" || typeFilter === "lic" ? licRows : []),
     [licRows, typeFilter]
   );
+  const licSavedTyped = useMemo(
+    () => (typeFilter === "all" || typeFilter === "lic" ? licSaved : []),
+    [licSaved, typeFilter]
+  );
 
   const stats = useMemo(() => {
     const expiringSoon = typed.filter(r => within(nextDays(r), PREMIUM_DUE_DAYS)).length;
@@ -457,8 +467,8 @@ export default function PoliciesNew() {
     // LIC rows count in All and in Expiring Soon (premium not paid and due within the window,
     // overdue included); they carry no health verdict, so never in Switch or Healthy.
     const licExpiring = licTyped.filter(r => licIsDueSoon(r, licToday)).length;
-    return { total: typed.length + licTyped.length, expiringSoon: expiringSoon + licExpiring, shouldSwitch, healthy };
-  }, [typed, nextDays, licTyped, licToday]);
+    return { total: typed.length + licTyped.length + licSavedTyped.length, expiringSoon: expiringSoon + licExpiring, shouldSwitch, healthy };
+  }, [typed, nextDays, licTyped, licSavedTyped, licToday]);
 
   /* A tab or sort picked in one view may not exist in the next (Should Switch
      has no meaning on Motor). Fall back instead of showing an empty list. */
@@ -549,10 +559,28 @@ export default function PoliciesNew() {
     return list;
   }, [licTyped, search, activeTab, hasType, licToday, brokerFilter]);
 
+  /* Saved LIC policies: the same search and filters; never "expiring" (no due date, D2). */
+  const licSavedFiltered = useMemo(() => {
+    const q = search.toLowerCase().trim();
+    const qs = q.replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+    let list = !q ? licSavedTyped : licSavedTyped.filter(r =>
+      [r.holderName, planLabel(r.planNo), "lic"].some(v => v.toLowerCase().includes(q)) ||
+      r.policyNo.includes(qs.length >= 3 ? qs : q)
+    );
+    if (activeTab === "expiring" || activeTab === "switch" || activeTab === "healthy") list = [];
+    if (hasType.type) list = list.filter(() => matchesHasType({ life: 1 }, hasType));
+    if (brokerFilter) list = [];
+    return list;
+  }, [licSavedTyped, search, activeTab, hasType, brokerFilter]);
+
   /* One list, one sort: checked policies and LIC policies interleave by the chosen key. */
-  type Item = { k: "c"; c: ClientRow } | { k: "l"; l: LicRow };
+  type Item = { k: "c"; c: ClientRow } | { k: "l"; l: LicRow } | { k: "s"; s: LicSavedItem };
   const items = useMemo<Item[]>(() => {
-    const all: Item[] = [...filtered.map(c => ({ k: "c" as const, c })), ...licFiltered.map(l => ({ k: "l" as const, l }))];
+    const all: Item[] = [
+      ...filtered.map(c => ({ k: "c" as const, c })),
+      ...licFiltered.map(l => ({ k: "l" as const, l })),
+      ...licSavedFiltered.map(s => ({ k: "s" as const, s })),
+    ];
     const key = (it: Item): number | string | null => {
       if (it.k === "c") {
         const r = it.c;
@@ -562,6 +590,15 @@ export default function PoliciesNew() {
         if (activeSort === "cover") return money.perPolicy.get(r.id)?.cover ?? null;
         if (activeSort === "count") return Object.values(money.holdingOf(r)).reduce((s, n) => s + n, 0);
         return (r.policyholder_name || r.name || "").toLowerCase();
+      }
+      if (it.k === "s") {
+        const r = it.s;
+        if (activeSort === "expiry") return 99999;
+        if (activeSort === "score") return 999;
+        if (activeSort === "value") return r.yearly;
+        if (activeSort === "cover") return r.cover;
+        if (activeSort === "count") return 1;
+        return r.holderName.toLowerCase();
       }
       const r = it.l;
       if (activeSort === "expiry") return licDays(r, licToday);
@@ -582,7 +619,7 @@ export default function PoliciesNew() {
         return (highFirst ? (b.v as number) - (a.v as number) : (a.v as number) - (b.v as number)) || a.i - b.i;
       })
       .map(x => x.it);
-  }, [filtered, licFiltered, activeSort, nextDays, money, licToday]);
+  }, [filtered, licFiltered, licSavedFiltered, activeSort, nextDays, money, licToday]);
 
   const tabs: { key: FilterTab; label: string; count: number }[] = [
     { key: "all", label: t("policies.tab_all"), count: stats.total },
@@ -613,13 +650,16 @@ export default function PoliciesNew() {
               try {
                 // LIC rows go in too, filtered and sorted exactly as the list shows them.
                 const licInOrder = items.filter(i => i.k === "l").map(i => (i as { k: "l"; l: LicRow }).l)
+                const savedInOrder = items.filter(i => i.k === "s").map(i => (i as { k: "s"; s: LicSavedItem }).s)
+                // Full saved details (sum assured, nominee...) only when there are LIC rows to fill.
+                const details = licInOrder.length || savedInOrder.length ? await fetchSavedDetails().catch(() => []) : []
                 await exportPoliciesToExcel(filtered.map(r => ({
                   ...r, sum_insured: parseAmount(r.sum_insured),
                   ...(brokersOn && brokerTags ? {
                     sold_through: brokerName(brokerTags.get(r.id), brokerList, t) ?? t("broker.not_set"),
                     broker_ref: brokerTags.get(r.id)?.broker_ref ?? "",
                   } : {}),
-                })), typeFilter, licInOrder)
+                })), typeFilter, licInOrder, savedInOrder, details)
               } catch {
                 toast({ title: t("policies.export_failed"), description: t("policies.export_failed_desc"), variant: "destructive" })
               } finally {
@@ -780,7 +820,7 @@ export default function PoliciesNew() {
           {/* TABLE (md and up) / LIST (phones) */}
           {isMobile ? (
             <div className="p-3">
-              {(loading || filtered.length > 0 || licFiltered.length === 0) && <PoliciesMobileList
+              {(loading || filtered.length > 0 || (licFiltered.length === 0 && licSavedFiltered.length === 0)) && <PoliciesMobileList
                 rows={filtered}
                 loading={loading}
                 emptyText={search ? t("common.no_results_for", { query: search }) : (hasType.type || brokerFilter) ? t("policies.no_match_filter") : t("policies.empty_category")}
@@ -790,6 +830,10 @@ export default function PoliciesNew() {
               <LicMobileCards
                 rows={items.filter(i => i.k === "l").map(i => (i as { k: "l"; l: LicRow }).l)}
                 advisor={agent?.name ?? null}
+                onOpen={(no) => setLocation(`/agent/lic/policy/${no}`)}
+              />
+              <LicSavedMobileCards
+                rows={items.filter(i => i.k === "s").map(i => (i as { k: "s"; s: LicSavedItem }).s)}
                 onOpen={(no) => setLocation(`/agent/lic/policy/${no}`)}
               />
             </div>
@@ -828,6 +872,17 @@ export default function PoliciesNew() {
                   </tr>
                 )}
                 {!loading && items.map(it => {
+                  if (it.k === "s") {
+                    return (
+                      <LicSavedTableRow
+                        key={`lic-saved-${it.s.policyNo}`}
+                        r={it.s}
+                        showScore={showScore}
+                        showRecommendation={showRecommendation}
+                        onOpen={() => setLocation(`/agent/lic/policy/${it.s.policyNo}`)}
+                      />
+                    );
+                  }
                   if (it.k === "l") {
                     return (
                       <LicTableRow

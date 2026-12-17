@@ -17,7 +17,7 @@ import { differenceInCalendarDays, format } from "date-fns";
 
 import { BRAND_FOOTER, BrandMasthead, C, getPdfLogoSrc, type PdfBrand } from "@/components/PolicyPDFDocument";
 import { formatAmount } from "@/lib/customers";
-import { licYearlyPremium, payerName, planLabel } from "@/lib/lic";
+import { licSavedMatured, licSavedYearlyPremium, licYearlyPremium, payerName, planLabel } from "@/lib/lic";
 import { isPdfFontSafe, nameAsImage } from "@/lib/pdfBrand";
 import type { FamilyReportData } from "@/lib/familyReportData";
 import { buildTodo, joinNames, renewingOn, type PolicyCard, type SharedProblemKey, type TodoItem } from "@shared/familyReport";
@@ -251,14 +251,15 @@ export function FamilyReportPDF({ data, brand }: { data: FamilyReportData; brand
           <View wrap={false}>
             <Text style={s.h2}>LIC policies</Text>
             {lic.map((p) => {
-              const yearly = p.current ? licYearlyPremium(p.current) : null;
+              const yearly = p.current ? licYearlyPremium(p.current) : p.saved ? licSavedYearlyPremium(p.saved, licToday) : null;
+              const sum = p.saved?.sumAssured && !licSavedMatured(p.saved, licToday) ? p.saved.sumAssured : null;
               const due = p.current?.dueDate
                 ? (p.current.status !== "paid" && p.current.dueDate < licToday ? `overdue since ${day(p.current.dueDate)}` : p.current.status === "paid" ? `paid for ${day(p.current.dueDate)}` : `next due ${day(p.current.dueDate)}`)
                 : null;
               return (
                 <View key={p.policyNo} style={[s.card, { paddingVertical: 8 }]}>
                   <Safe text={payerName(p.holderName)} style={s.holder} pt={13} weight={700} maxW={330} />
-                  <Text style={s.meta}>{[planLabel(p.planNo), p.policyNo, yearly != null ? `${formatAmount(yearly)} a year` : null, due].filter(Boolean).join(" · ")}</Text>
+                  <Text style={s.meta}>{[planLabel(p.planNo), p.policyNo, sum != null ? `sum assured ${formatAmount(sum)}` : null, yearly != null ? `${formatAmount(yearly)} a year` : null, due].filter(Boolean).join(" · ")}</Text>
                 </View>
               );
             })}

@@ -20,7 +20,7 @@ import { toast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { dateLocale, tOr } from "@/i18n";
 import { formatAmount } from "@/lib/customers";
-import { inr, licYearlyPremium, payerName, planLabel } from "@/lib/lic";
+import { inr, licSavedMatured, licSavedYearlyPremium, licYearlyPremium, payerName, planLabel } from "@/lib/lic";
 import { buildPdfBrand, fileStem, myAdvisorIdentity } from "@/lib/pdfBrand";
 import { loadFamilyReport, type FamilyReportData } from "@/lib/familyReportData";
 import { buildTodo, joinNames, renewingOn, type PolicyCard, type SharedProblem, type TodoItem } from "@shared/familyReport";
@@ -231,7 +231,8 @@ export default function CustomerReport() {
                 <h2 className="mb-2 text-2xl font-extrabold text-slate-900">{fr("lic_title")}</h2>
                 <ul className="divide-y divide-slate-200 border-t border-slate-200">
                   {lic.map((p) => {
-                    const yearly = p.current ? licYearlyPremium(p.current) : null;
+                    const yearly = p.current ? licYearlyPremium(p.current) : p.saved ? licSavedYearlyPremium(p.saved, licToday) : null;
+                    const sum = p.saved?.sumAssured && !licSavedMatured(p.saved, licToday) ? p.saved.sumAssured : null;
                     const overdue = !!p.current && p.current.status !== "paid" && p.current.dueDate < licToday;
                     return (
                       <li key={p.policyNo} className="flex flex-wrap items-center justify-between gap-2 py-4">
@@ -240,6 +241,7 @@ export default function CustomerReport() {
                           <p className="text-base text-slate-600">{planLabel(p.planNo)} · {p.policyNo}</p>
                         </div>
                         <div className="text-right text-base text-slate-700">
+                          {sum != null && <p>{fr("lic_sum", { amount: inr(sum, locale) })}</p>}
                           {yearly != null && <p>{fr("lic_yearly", { amount: inr(yearly, locale) })}</p>}
                           {p.current?.dueDate && (
                             overdue

@@ -15,7 +15,7 @@ import { sameName } from "@shared/personNames";
 import { FreePlanBanner } from "@/components/agent/PaidOnly";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { LicDueCard } from "@/components/agent/LicDueCard";
-import { fetchLicOverview, type LicOverview } from "@/lib/lic";
+import { fetchLicOverview, fetchSavedPolicies, licSavedItems, type LicOverview, type LicSavedItem } from "@/lib/lic";
 import { typeLabel } from "@/lib/insuranceTypes";
 import { fullInr, renewalBuckets, shortInr as shortInrFor } from "@/lib/business";
 import {
@@ -76,6 +76,8 @@ export default function DashboardNew() {
   const [failed, setFailed] = useState<Failed[]>([]);
   // LIC sheets (null = none uploaded, or the read failed: the tiles then count checked policies only).
   const [lic, setLic] = useState<LicOverview | null>(null);
+  // LIC policies typed or imported that are not on this month's due list (counted even with no due list).
+  const [licSaved, setLicSaved] = useState<LicSavedItem[]>([]);
   // null until loaded, and stays null if the table is not there yet (migration 039).
   const [replaced, setReplaced] = useState<Set<string>>(new Set());
   const [statuses, setStatuses] = useState<Map<string, RenewalStatus> | null>(null);
@@ -112,7 +114,7 @@ export default function DashboardNew() {
 
       // Side blocks. Each one failing only empties its own block.
       const t0 = startOfDay(new Date());
-      const [cust, leads, prospects, q, f, st, rep, held, licRes] = await Promise.allSettled([
+      const [cust, leads, prospects, q, f, st, rep, held, licRes, savedRes] = await Promise.allSettled([
         fetchAllRows<Person>((from, to) =>
           supabase.from("customers").select("id, name, phone, dob").eq("agent_id", agentId).order("id").range(from, to)),
         fetchLeads(agentId),
@@ -132,8 +134,10 @@ export default function DashboardNew() {
           supabase.from("clients").select("id, customer_id, client_phone, holder_details")
             .eq("agent_id", agentId).eq("status", "done").not("holder_details", "is", null).order("id").range(from, to)),
         fetchLicOverview(),
+        fetchSavedPolicies(),
       ]);
       setLic(licRes.status === "fulfilled" && licRes.value.dueList ? licRes.value : null);
+      setLicSaved(savedRes.status === "fulfilled" ? licSavedItems(savedRes.value.policies, savedRes.value.today) : []);
       setReplaced(rep.status === "fulfilled" ? rep.value : new Set());
       setStatuses(st.status === "fulfilled" ? st.value : null);
       setPeople(cust.status === "fulfilled" ? new Map(cust.value.map((p) => [p.id, p])) : new Map());
@@ -201,7 +205,7 @@ export default function DashboardNew() {
 
   const today = useMemo(() => startOfDay(new Date()), [rows]);
   // LIC policies count in the tiles and the by-type list; s.money (renewal chart) stays checked-only.
-  const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? []), [rows, today, lic]);
+  const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? [], licSaved), [rows, today, lic, licSaved]);
   const due = useMemo(() => dueList(rows, today, { replaced }), [rows, today, replaced]);
   const { late, week, month } = useMemo(() => splitDue(due), [due]);
   const byType = (list: Due[]) => (typeFilter === "all" ? list : list.filter((d) => d.type === typeFilter));

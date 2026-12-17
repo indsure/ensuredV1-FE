@@ -46,6 +46,7 @@ import { isPersonalEmail } from "./lib/personalEmail";
 import { sendMail } from "./lib/mailer";
 import { registerTeamRoutes } from "./teamRoutes";
 import { registerLicRoutes } from "./licRoutes";
+import { registerLicBondRoutes } from "./licBondRoutes";
 import { mountWhatsapp, whatsappBotAuth } from "./whatsapp"; // WHATSAPP-PLUGIN
 import { registerAccountDeletionRoutes } from "./services/accountDeletion";
 import { registerPlanRecommendRoutes } from "./services/planRecommend";
@@ -8121,6 +8122,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
      header of teamRoutes.ts before adding any route that reads member data. */
   registerTeamRoutes(app, verifyJwt, isAdmin);
   registerLicRoutes(app, verifyJwt); // LIC Premium Due + Commission sheets (migration 043)
+  registerLicBondRoutes(app, verifyJwt); // LIC policies typed by hand or imported from Excel (migrations 047 + 052)
   mountWhatsapp(app, verifyJwt); // WHATSAPP-PLUGIN: WhatsApp channel (beta), a no-op unless WA_BOT_KEY is set
 
   /* ── Account deletion ────────────────────────────────────────────────────

@@ -29,7 +29,7 @@ import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
 import { readFrequency } from "@/lib/policyValue";
 import { LATE_WINDOW_DAYS, nextLifePremium } from "@/lib/lifePremium";
 import { ONE_TIME_TYPES, inForce, parseAmount, toMoney, type BusinessRow, type PolicyMoney } from "@/lib/business";
-import { licYearlyPremium, type LicRow } from "@/lib/lic";
+import { licYearlyPremium, type LicRow, type LicSavedItem } from "@/lib/lic";
 
 const DAY = 86_400_000;
 const LIFE_TYPES = new Set(["life", "term"]);
@@ -328,10 +328,18 @@ export function summarise(rows: HomeRow[], today: Date) {
  *  - NOT Base cover: LIC sheets carry no sum assured.
  *  - NOT top insurers or top families: those stay about checked policies.
  * `s.money` is left as it was, because the renewal chart reads it.
+ * Saved policies (typed or imported, 2026-12-17) that are not on this month's due list count the
+ * same way, from their saved premium and frequency; a matured one is not in force and is left out.
  */
-export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[]) {
-  const seen = new Map<string, LicRow>();
-  for (const r of licRows) if (!seen.has(r.policyNo)) seen.set(r.policyNo, r);
+export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[], saved: LicSavedItem[] = []) {
+  const seen = new Map<string, { customerId: string | null; book: number | null }>();
+  for (const r of licRows) {
+    if (!seen.has(r.policyNo)) seen.set(r.policyNo, { customerId: r.customerId ?? null, book: licYearlyPremium(r) ?? (r.instPrem > 0 ? r.instPrem : null) });
+  }
+  for (const p of saved) {
+    if (p.matured || seen.has(p.policyNo)) continue;
+    seen.set(p.policyNo, { customerId: p.customerId, book: p.yearly ?? (p.mode === "S" && p.premium ? p.premium : null) });
+  }
   const lic = Array.from(seen.values());
   if (lic.length === 0) return { ...s, licCount: 0, checkedInForce: s.inForce };
 
@@ -349,7 +357,7 @@ export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[]) {
   let missingPremium = s.missingPremium;
   let licPremium = 0;
   for (const r of lic) {
-    const book = licYearlyPremium(r) ?? (r.instPrem > 0 ? r.instPrem : null);
+    const book = r.book;
     if (r.customerId) familyIds.add(r.customerId);
     if (book == null) { missingPremium++; continue; }
     totalPremium += book;

@@ -129,6 +129,14 @@ async function cleanupDpdpRetention() {
       // column/table shape mismatch on older DBs — non-fatal.
       console.warn("[dpdp] calculator_reports cleanup skipped:", (e as any)?.message ?? e);
     }
+
+    // LIC policy details the agent started typing and never saved (migration 047): 7 days, then
+    // gone. They can hold a name and date of birth, and have no purpose once abandoned.
+    try {
+      await pool.query(`DELETE FROM lic_policy_bonds WHERE status <> 'saved' AND updated_at < NOW() - interval '7 days'`);
+    } catch (e) {
+      if ((e as any)?.code !== "42P01") console.warn("[dpdp] lic_policy_bonds cleanup skipped:", (e as any)?.message ?? e);
+    }
   } catch (err) {
     console.error("Failed to cleanup DPDP retention tables:", err);
   }
