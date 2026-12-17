@@ -371,6 +371,37 @@ export async function archivePartner(runTx: RunTx, agentId: string, id: string, 
   });
 }
 
+/** Delete a partner who is on no policy (founder, 2026-12-17: "archive and delete both"). A partner
+ *  on any policy, as a share or as the one holding the broker's money, is refused: their money
+ *  history must stay right, so they can only be archived. The database refuses it too (051). */
+export async function deletePartner(runTx: RunTx, agentId: string, id: string): Promise<SaveResult> {
+  if (!isId(id)) return notFound("Partner");
+  return runTx(async (tx) => {
+    // Locking the row makes a share being added at the same moment wait for this to finish.
+    const p = await tx.query("SELECT name, kind FROM commission_partners WHERE id = $1 AND agent_id = $2 FOR UPDATE", [id, agentId]);
+    if (!p.rows[0]) return notFound("Partner");
+    const used = await tx.query(
+      `SELECT count(*)::int AS n FROM (
+         SELECT client_id FROM commission_shares WHERE partner_id = $1
+         UNION
+         SELECT client_id FROM policy_commissions WHERE holder_partner_id = $1) u`, [id]);
+    const n = used.rows[0]?.n ?? 0;
+    if (n > 0) {
+      return {
+        status: 409,
+        body: {
+          error: "PARTNER_IN_USE", policies: n,
+          message: `${p.rows[0].name} is on ${n} ${n === 1 ? "policy" : "policies"}, so they cannot be deleted. Archive them instead.`,
+        },
+      };
+    }
+    await tx.query("DELETE FROM commission_partners WHERE id = $1 AND agent_id = $2", [id, agentId]);
+    // Name and kind only, as when they were added: the phone, email and code go with the row.
+    await logRow(tx, agentId, null, null, "partner", "remove", { id, name: p.rows[0].name, kind: p.rows[0].kind }, null);
+    return { status: 200, body: { ok: true } };
+  });
+}
+
 /* ── One policy's commission ────────────────────────────────────────────── */
 
 export async function savePolicyCommission(runTx: RunTx, agentId: string, clientId: string, body: any): Promise<SaveResult> {

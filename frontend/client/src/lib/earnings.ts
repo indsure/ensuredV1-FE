@@ -90,6 +90,8 @@ export const addPartner = (b: PartnerBody) => send<{ ok: true; id: string }>("/a
 export const editPartner = (id: string, b: PartnerBody) => send(`/api/agent/partners/${enc(id)}`, "PATCH", b);
 export const archivePartner = (id: string, archive: boolean) =>
   send(`/api/agent/partners/${enc(id)}/${archive ? "archive" : "restore"}`, "POST", {});
+/** Only for a partner on no policy; the server refuses the rest (409 PARTNER_IN_USE). */
+export const deletePartner = (id: string) => send(`/api/agent/partners/${enc(id)}`, "DELETE");
 
 export interface ShareBody { partner_id: string; part_kind: "percent" | "amount"; pct?: string; amount_paise?: number }
 export interface CommissionBody {

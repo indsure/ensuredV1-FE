@@ -91,6 +91,8 @@ r = await call("PUT", `/api/agent/policies/${target.id}/commission`, {
   basis: "rate", shares: [{ partner_id: partnerId, part_kind: "percent", pct: 40 }],
 });
 ok("commission saved with a partner", r.status === 200, JSON.stringify(r.body));
+r = await call("DELETE", `/api/agent/partners/${partnerId}`);
+ok("a partner on a policy cannot be deleted", r.status === 409 && r.body.error === "PARTNER_IN_USE" && r.body.policies === 1, JSON.stringify(r.body));
 d = await call("GET", "/api/agent/earnings/data");
 const idx = (b: any) => { const parts = new Map(b.partners.map((p: any) => [p.id, p])); return parts; };
 let pc = policyCommission(d.body.policies.find((p: any) => p.id === target.id), d.body,
@@ -212,8 +214,13 @@ r = await call("DELETE", `/api/agent/policies/${target.id}/commission`);
 ok("back to following the rates", r.status === 200, JSON.stringify(r.body));
 r = await call("POST", `/api/agent/partners/${partnerId}/archive`);
 ok("archive partner", r.status === 200);
+r = await call("DELETE", `/api/agent/partners/${partnerId}`);
+ok("a partner on no policy is deleted", r.status === 200, JSON.stringify(r.body));
+r = await call("DELETE", `/api/agent/partners/${partnerId}`);
+ok("deleting again finds nothing", r.status === 404);
 d = await call("GET", "/api/agent/earnings/data");
 ok("no empty records left behind", d.body.records.length === 0, `${d.body.records.length} records`);
+ok("deleted partner is gone from Earnings", !d.body.partners.some((p: any) => p.id === partnerId));
 
 for (const [n, c, i] of results) console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  -> " + i}`);
 const passed = results.filter((x) => x[1]).length;
