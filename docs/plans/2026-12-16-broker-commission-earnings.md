@@ -820,3 +820,15 @@ Built in `E:/Indsurefi/worktrees/_wtbroker`, uncommitted. 18.11 followed through
   answered 500, and a broker picked while adding a policy by hand was not saved. No such errors in
   the logs. This splice put pr-6's `bookRoutes.ts` on EC2 (the commission routes need `runTx` too).
 - **Not verified on EC2**: no signed-in call was made there; the beta check is by hand.
+- **Delete partner (2026-12-17, founder: "archive and delete both")**: Delete sits next to Archive on
+  a partner's page. `DELETE /api/agent/partners/:pid` locks the partner row, counts the policies they
+  are on (a share, or holding the broker's money) and refuses with 409 `PARTNER_IN_USE` if any, so a
+  partner on a policy can still only be archived (the box says why and offers "Archive instead"). A
+  partner on no policy is deleted after a confirm box; one history line keeps name and kind only.
+  Demo does the same. Privacy line widened. Checks: 3 new store tests, check-earnings 42/42 (409 on a
+  policy, 200 when free, 404 again), full suite 1121 pass 0 fail, guard and build pass, browser:
+  delete a local made-up partner, demo in-use box in English and Hindi, Archive instead.
+  Founder approved the privacy sentence and shipping ("Yes, ship it"). EC2 03:07 UTC 2026-12-17:
+  `commissionStore.ts` and `commissionRoutes.ts` replaced after a hash check against the 12-16 copies;
+  health 200, restart +1, DELETE partner answers 401 without a token, no new error lines. Rollback
+  tag `20261217-030727-delpartner`.
