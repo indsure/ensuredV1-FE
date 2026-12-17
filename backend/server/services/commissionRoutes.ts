@@ -14,7 +14,7 @@ import { earningsAccess } from "../lib/brokerFeature";
 import { runTx } from "./bookRoutes";
 import { isId } from "./bookStore";
 import {
-  addPartner, addPayment, archivePartner, earningsData, editPartner, policyCommissionData, receiveBulk,
+  addPartner, addPayment, archivePartner, deletePartner, earningsData, editPartner, policyCommissionData, receiveBulk,
   removePayment, removePolicyCommission, saveRates, savePolicyCommission, undoReceiveBulk, writeOff,
 } from "./commissionStore";
 
@@ -60,6 +60,7 @@ export function registerCommissionRoutes(app: Express, d: Deps) {
   app.patch("/api/agent/partners/:pid", route("partner_edit", (req, a) => editPartner(runTx, a, id(req, "pid"), req.body)));
   app.post("/api/agent/partners/:pid/archive", route("partner_archive", (req, a) => archivePartner(runTx, a, id(req, "pid"), true)));
   app.post("/api/agent/partners/:pid/restore", route("partner_restore", (req, a) => archivePartner(runTx, a, id(req, "pid"), false)));
+  app.delete("/api/agent/partners/:pid", route("partner_delete", (req, a) => deletePartner(runTx, a, id(req, "pid"))));
 
   app.get("/api/agent/policies/:id/commission", route("", (req, a) => policyCommissionData(pool as any, a, id(req))));
   app.put("/api/agent/policies/:id/commission", route("commission_save", (req, a) => savePolicyCommission(runTx, a, id(req), req.body)));

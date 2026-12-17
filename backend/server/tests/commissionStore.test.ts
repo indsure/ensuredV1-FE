@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addPartner, addPayment, readPct, receiveBulk, saveRates, savePolicyCommission,
+  addPartner, addPayment, deletePartner, readPct, receiveBulk, saveRates, savePolicyCommission,
 } from "../services/commissionStore";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -94,6 +94,47 @@ test("partners: a name and a kind are needed; phone and email are checked", asyn
     const r = await addPartner(noTx as any, A, body);
     assert.equal(r.status, 400, JSON.stringify(body));
   }
+});
+
+test("partner delete: refused while on any policy, and nothing is deleted", async () => {
+  const d = db([
+    [/^SELECT name, kind FROM commission_partners WHERE id = \$1 AND agent_id = \$2 FOR UPDATE/, () => [{ name: "Kiran Joshi", kind: "posp" }]],
+    [/^SELECT count\(\*\)::int AS n FROM/, () => [{ n: 3 }]],
+  ]);
+  const r = await deletePartner(tx(d) as any, A, P);
+  assert.equal(r.status, 409);
+  assert.equal((r.body as any).error, "PARTNER_IN_USE");
+  assert.equal((r.body as any).policies, 3);
+  assert.equal(at(d, /^DELETE FROM commission_partners/), -1);
+  assert.ok(at(d, /FOR UPDATE$/) < at(d, /^SELECT count/), "lock first, then count");
+  const sql = d.calls[at(d, /^SELECT count/)].sql;
+  assert.match(sql, /commission_shares WHERE partner_id = \$1/);
+  assert.match(sql, /policy_commissions WHERE holder_partner_id = \$1/);
+});
+
+test("partner delete: on no policy it is deleted and logged by name only", async () => {
+  const d = db([
+    [/^SELECT name, kind FROM commission_partners WHERE id = \$1 AND agent_id = \$2 FOR UPDATE/, () => [{ name: "Kiran Joshi", kind: "posp" }]],
+    [/^SELECT count\(\*\)::int AS n FROM/, () => [{ n: 0 }]],
+    [/^DELETE FROM commission_partners WHERE id = \$1 AND agent_id = \$2/, () => []],
+    [/^INSERT INTO policy_change_log/, () => []],
+  ]);
+  const r = await deletePartner(tx(d) as any, A, P);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const del = d.calls[at(d, /^DELETE FROM commission_partners/)];
+  assert.deepEqual(del.params, [P, A], "only this advisor's partner");
+  const log = d.calls[at(d, /^INSERT INTO policy_change_log/)];
+  assert.equal(log.params[3], "partner");
+  assert.equal(log.params[4], "remove");
+  assert.deepEqual(JSON.parse(log.params[5]), { id: P, name: "Kiran Joshi", kind: "posp" });
+});
+
+test("partner delete: a bad id or someone else's partner is not found", async () => {
+  assert.equal((await deletePartner(noTx as any, A, "not-an-id")).status, 404);
+  const d = db([[/^SELECT name, kind FROM commission_partners/, () => []]]);
+  const r = await deletePartner(tx(d) as any, A, P);
+  assert.equal(r.status, 404);
+  assert.equal(d.calls.length, 1);
 });
 
 test("payments: date, mode and line are checked first; no future dates", async () => {

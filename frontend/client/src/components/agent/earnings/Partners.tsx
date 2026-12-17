@@ -10,12 +10,14 @@ import { Loader2, MessageCircle, Phone } from "lucide-react";
 
 import { BackLink } from "@/components/agent/BackLink";
 import { Button } from "@/components/ui/button";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { intlLocale } from "@/i18n";
 import { useLanguage } from "@/i18n/LanguageContext";
 import {
-  addPartner, archivePartner, brokerLabel, day, editPartner, rupees, statusText, STATUS_TONE, telHref, waHref,
+  addPartner, archivePartner, brokerLabel, day, deletePartner, editPartner, rupees, statusText, STATUS_TONE, telHref, waHref,
   type EarnCtx, type PartnerBody, type PartnerDetail,
 } from "@/lib/earnings";
 import { typeLabel } from "@/lib/insuranceTypes";
@@ -215,6 +217,11 @@ function PartnerPage({ ctx, p }: { ctx: EarnCtx; p: PartnerDetail }) {
     pc.lines.filter((l) => l.from.kind === "partner" && l.from.partner_id === p.id).map((l) => ({ pc, l }))), [ctx.all, p.id]);
   const shareIds = new Set(ctx.book.shares.filter((s) => s.partner_id === p.id).map((s) => s.id));
   const holderOf = new Set(ctx.book.records.filter((r) => r.holder_partner_id === p.id).map((r) => r.client_id));
+  // Policies this partner is on, as a share or as the one holding the broker's money: the server's
+  // own rule for whether they can be deleted (it checks again).
+  const onPolicies = new Set([...ctx.book.shares.filter((s) => s.partner_id === p.id).map((s) => s.client_id), ...holderOf]).size;
+  const [askDelete, setAskDelete] = useState(false);
+  const [inUse, setInUse] = useState(false);
   const policyById = new Map(ctx.book.policies.map((x) => [x.id, x]));
   const payments = ctx.book.payments
     .filter((x) => (x.share_id && shareIds.has(x.share_id)) || (!x.share_id && holderOf.has(x.client_id)))
@@ -228,6 +235,21 @@ function PartnerPage({ ctx, p }: { ctx: EarnCtx; p: PartnerDetail }) {
       await ctx.reload();
     } catch (e) {
       toast({ variant: "destructive", title: e instanceof Error ? e.message : t("earn.save_failed") });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await deletePartner(p.id);
+      toast({ variant: "success", title: t("earn.pt_deleted") });
+      go("/agent/earnings/partners");
+      await ctx.reload();
+    } catch (e) {
+      toast({ variant: "destructive", title: e instanceof Error ? e.message : t("earn.save_failed") });
+      await ctx.reload();
     } finally {
       setBusy(false);
     }
@@ -250,9 +272,33 @@ function PartnerPage({ ctx, p }: { ctx: EarnCtx; p: PartnerDetail }) {
           <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" disabled={busy} onClick={() => void archive(!p.archived)}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t(p.archived ? "earn.pt_restore" : "earn.pt_archive")}
           </Button>
+          <Button variant="outline" className="min-h-11 border-rose-300 bg-white text-base text-rose-700 hover:bg-rose-50 hover:text-rose-800" disabled={busy}
+            onClick={() => (onPolicies > 0 ? setInUse(true) : setAskDelete(true))}>
+            {t("earn.pt_delete")}
+          </Button>
         </div>
       </div>
       {!p.archived && <p className="text-sm text-slate-600" data-no-print>{t("earn.pt_archive_hint")}</p>}
+
+      <ConfirmationDialog open={askDelete} onOpenChange={setAskDelete} onConfirm={() => void remove()}
+        title={t("earn.pt_delete_title", { name: p.name })} description={t("earn.pt_delete_text", { name: p.name })}
+        confirmText={t("earn.pt_delete")} cancelText={t("common.cancel")} variant="destructive" />
+      <Dialog open={inUse} onOpenChange={setInUse}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>{t("earn.pt_in_use_title", { name: p.name })}</DialogTitle>
+            <DialogDescription className="text-base text-slate-700">{t("earn.pt_in_use_text", { name: p.name, n: onPolicies })}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            {!p.archived && (
+              <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" onClick={() => { setInUse(false); void archive(true); }}>
+                {t("earn.pt_archive_instead")}
+              </Button>
+            )}
+            <Button className="min-h-11 bg-[#0F766E] px-5 text-base hover:bg-[#115E59]" onClick={() => setInUse(false)}>{t("earn.pt_ok")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {editing && <PartnerForm start={p} onCancel={() => setEditing(false)} onDone={async () => { setEditing(false); toast({ variant: "success", title: t("earn.saved") }); await ctx.reload(); }} />}
 

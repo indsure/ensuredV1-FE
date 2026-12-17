@@ -247,6 +247,19 @@ export function playgroundEarningsApi(url: string, init: any, store: () => any):
 
   const pid = at(/\/api\/agent\/partners\/([^/?]+)/);
   if (url.includes("/api/agent/partners")) {
+    if (pid && method === "DELETE") {
+      const p = s.partners.find((x) => x.id === pid);
+      if (!p) return missing;
+      // Same rule as the server: a partner on any policy can only be archived.
+      const on = new Set([...s.shares.filter((x) => x.partner_id === pid).map((x) => x.client_id),
+        ...[...s.records.values()].filter((r) => r.holder_partner_id === pid).map((r) => r.client_id)]).size;
+      if (on > 0) {
+        return json({ error: "PARTNER_IN_USE", policies: on,
+          message: `${p.name} is on ${on} ${on === 1 ? "policy" : "policies"}, so they cannot be deleted. Archive them instead.` }, 409);
+      }
+      s.partners = s.partners.filter((x) => x.id !== pid);
+      return json({ ok: true });
+    }
     if (pid && /\/(archive|restore)$/.test(url.split("?")[0])) {
       const p = s.partners.find((x) => x.id === pid);
       if (!p) return missing;
