@@ -832,3 +832,360 @@ Built in `E:/Indsurefi/worktrees/_wtbroker`, uncommitted. 18.11 followed through
   `commissionStore.ts` and `commissionRoutes.ts` replaced after a hash check against the 12-16 copies;
   health 200, restart +1, DELETE partner answers 401 without a token, no new error lines. Rollback
   tag `20261217-030727-delpartner`.
+
+---
+
+## 20. Aniket's redesign spec, 2026-12-18: review against the live code (2026-12-21, nothing built)
+
+Source: "Earnings redesign: brokers and partners (developer spec)", Aniket Bang, 2026-12-18, 11 pages.
+Read from the PDF only: its mockup (claude.ai/artifact/NzXXshpGqxunaS6H5noRiP) is not shared with the
+founder's account ("Page not found"). The founder said there are no mockups, so we drew our own:
+see section 21.
+
+**What it asks**: one policy list plus one "Brokers and partners" setup page instead of Overview,
+Partners and My rates; commission typed per policy (% or rupees); one partner per policy with a %
+share; two yes/no money states (received from broker, paid to partner), "Late" worked out.
+
+**Reverses founder answers**: D1 (rates grid), D16 (advisors cannot add brokers; several partners on
+one policy) and the 45 days of D3 (the spec says today's default is 60; code and database say 45).
+
+**Two parts that set the size of the build**
+1. Rates grid. A policy that follows the grid has no stored % or amount (often no
+   `policy_commissions` row at all): `policyTotal` works it out from the grid and the printed premium
+   each time. Spec step 2 ("store the amount it has today") therefore cannot be plain SQL. Proposed:
+   keep `basis = 'rate'` working for policies already on it, and write % or rupees on new saves.
+2. Brokers. The spec wants a private list per advisor (name, contact). Live is one shared IRDAI list
+   of 874, stars, and "Other" with a typed name, used by AddPolicy, AgentUploads, PoliciesNew,
+   LifePolicies, SetBrokers and the policy page. Proposed: keep the shared list, add a private list
+   only for typed names and contacts. Contact person and phone need a privacy line and an export entry.
+
+**Dropped by the spec without saying so**: bulk "Mark as received" + Undo; type filter; per-policy
+expected and counted-in dates; a partner's part as a fixed rupee amount; the default payer setting.
+
+**Contradictions to settle with Aniket**
+- "Still to get": sum of commission where Received = No, or commission minus received? (part payments)
+- A part payment past the due date is both "Part received" and "Late".
+- All totals follow the period, default "This year" by start date: money still due from last year's
+  policies would be hidden. Today "money to come" is as of today, across all periods.
+- "This year": April to March (as today) or January to December?
+- "Written off" becomes a payment with no amount, but a payment must be above 0. Keep the current flag.
+- Migration stores every commission as %, including ones typed in rupees: rounding would change them.
+- Can the partner be marked paid before the broker pays? The diagram says no, the card does not say.
+- Rupee limit "0 to premium" when the policy has no premium.
+
+**New rules the server refuses today**: a payment above the agreed amount (`ABOVE_BALANCE`); a share cut
+below what is already paid (`BELOW_PAID`); a 0% share (database check is 1 to 10000 bp).
+
+**New work**: usual share % per partner, edit a payment (today: remove and add again), renewal copies
+broker, commission and partner by itself (today `renewed_from` is set only from the upload page and the
+broker is offered as "same as last year"), broker delete and archive, new Excel columns, Hindi, demo data.
+
+**Notes**: next migration number is 053 (052 is LIC). Beta and indsure.in share one database, so "beta
+first, then live" is one run: add-only changes. This branch is one commit behind pr-6.
+
+**Real use, counted by the founder on the shared database, 2026-12-21**: agents who saved rates 0,
+partners 2, policies with a commission entry 0 (so none typed in rupees, held by a partner, written off
+or shared), payments 0. The four broker rows (10 to 13) were cut off in the screenshot: not known.
+So: spec migration steps 2 and 4 to 8 have nothing to move. No policy needs `basis = 'rate'` kept for
+its sake, and proposal 1 above becomes a choice, not a need. The 2 partners need a usual share %.
+Low use says little about whether agents like the grid: Earnings is on beta only, since 2026-12-16.
+
+---
+
+## 21. Earnings redesign: build plan (2026-12-21, tier T2, nothing built)
+
+Replaces the three Earnings tabs and the two policy-page cards. Where it disagrees with sections 0a, 5
+or 18, this section wins. Source: Aniket's spec of 2026-12-18 (reviewed in section 20). Revised the same
+day after the independent critic (20 findings, answered in 21.11). Mockups, made-up data:
+https://claude.ai/artifact/YE4m6t8487gBcRu4kogNrv (source in
+`E:\Indsurefi\design\earnings-redesign-mockups-2026-12-21`).
+
+### 21.1 Goal
+An advisor sees, in one list, which broker and which partner each policy belongs to, the split, and
+whether the money was received and paid, and records all of it on one card on the policy.
+
+### 21.2 Decisions
+**Founder, 2026-12-21**
+- R1. No rates grid. The commission % starts as the last % the advisor typed for the same broker and
+  insurance type; they can change it before saving. It counts only once saved.
+- R2. "Partner sold it, I get a share" stays, as the third choice in step 3.
+- R3. "Late" after 60 days by default, one number per advisor, changeable.
+- R4. Adding a broker searches the shared IRDAI list first; with no match, the advisor adds the name to
+  their own list.
+
+**Proposed here, to confirm (Aniket's open points)**
+- P1. "This year" = 1 April to 31 March, as today.
+- P2. Totals match the listed policies for every filter (spec). So that older dues are not hidden, one
+  line under the totals says "₹X more is still to get from policies that started before 1 Apr 2026.
+  Show them", and the same for money still owed to partners. It shows only when there is some, and one
+  tap sets the filters.
+- P3. Part paid and past the due date = Late, with both facts: "₹2,000 of ₹4,500 received, 40 days late".
+- P4. A partner can be paid before the broker pays (advisors do pay early). The pill says "Waiting for
+  broker first"; Mark paid on the partner page shows only when the broker has paid; the policy card
+  always allows it.
+- P5. A commission typed in rupees stays in rupees.
+- P6. "Still to get" and "I still owe" use what is left (commission minus received), so part payments
+  are right.
+- P7. Keep "mark many as received" with Undo.
+- P8. A partner's share is above 0 and below 100 in the third choice, above 0 and up to 100 in the
+  second. 0% = "No, only me". (Spec: 0 to 100.)
+- P9. "Track money from" goes. It existed because the grid gave every old policy a commission at once.
+  Now a policy has one only when the advisor types it. (Spec keeps it.)
+- P10. When a broker pays less and it is final, the advisor changes the commission to the amount paid,
+  or to 0 if nothing will come. Write-off leaves the screens; its columns and server routes stay.
+- P11. A renewal is NOT given last year's commission by itself. The card opens filled with last year's
+  %, partner and share, and it counts only after Save (spec: copied automatically). Reason: the new
+  policy may have another broker or a new %, and R1 says nothing counts until saved. Life and term are
+  never filled this way: only the first year is counted for them.
+
+**Small things in today's screens**
+- Kept: Excel; "LIC commission is not counted here yet"; the broker's reference number; still to get per
+  broker and I owe per partner (setup page, all years).
+- Dropped: Print (Excel covers it), the insurance type filter (spec has four filters), the note on a
+  commission (existing notes stay in the database).
+- Money is shown in whole rupees and kept in paise. On one policy the two parts shown always add up to the
+  commission shown (my share shown = commission shown minus the partner's part shown). A total rounds the
+  exact sum, not the rounded rows.
+- A commission above the premium asks "This is more than the premium. Is it right?" before saving.
+
+### 21.3 Screens
+1. **/agent/earnings**: title, Brokers and partners button, Excel button. Three totals: My share, Still
+   to get, I still owe partners (count under the last two; when part of Still to get is held by a
+   partner, a line says how much, so nobody chases the broker for it). Filters Broker, Partner, Money,
+   Period, kept in the address as today. "N policies have no broker" links to the existing "Set the
+   broker on old policies" page; "N have no commission yet" sets a filter. List of finished policies,
+   newest start first, 25 at a time. Below 1024 px cards; from 1024 px a table that scrolls inside its
+   own box. A policy with no commission reads "Add commission", never ₹0. A policy with no start date
+   shows only under All time, and a line says how many.
+2. **Commission card on the policy** (replaces SoldThroughCard + CommissionCard when Earnings is on;
+   SoldThroughCard stays for broker-only access). Steps 1 to 4 and one Save. Step 1 is BrokerPicker plus
+   the broker's reference number, and "Same broker as last year?" on a renewal. Step 2: % or rupees, the
+   other shown beside it; the filled % shows only in an empty box on a policy with no saved commission,
+   and says where it came from. Step 3: No, only me / Yes, I give a partner a share / Partner sold it, I
+   get a share. The third asks "My share %", stored as the partner's part = 100 minus it, and is filled
+   with 100 minus the partner's usual share. Step 4: Received and Paid, each asking date, amount, mode;
+   recorded payments listed with Edit and Remove. For "Partner sold it" there is one money row,
+   "Received from <partner>". No start date on the policy: the card asks "When did it start?" (saved as
+   `earned_on`). History below (broker and money in one). Leaving with unsaved changes asks first.
+   Changing the broker after money was received asks first and names the old broker. When the total was
+   fixed by the first payment and the premium changed later, the card says so.
+3. **/agent/earnings/partners/:id**: totals and list for "I give" (I owe, Agreed, Paid), and separately
+   "<name> still has to give me ₹X" with Mark received for "Partner sold it". The two are never added
+   together. Edit, Archive, Delete unchanged.
+4. **/agent/earnings/setup** (`?tab=partners`): Brokers and Partners with counts, add forms, and "Money
+   is late after __ days". A broker row opens to Call, WhatsApp, Edit contact, Archive. Its "Still to
+   get" leaves out money a partner holds. Old addresses `/partners` and `/rates` go to the setup page.
+5. **Mark many as received**: button above the list, pick who paid, tick, date and mode once, Undo
+   after. Uses today's `receive-bulk` routes unchanged.
+
+### 21.4 Data: migration 053 (one database serves beta and indsure.in)
+It adds columns, and it also changes four existing things: a new trigger on `clients`, a new version of
+`clients_broker_log`, a wider `source` check, and one default. No data is changed or removed. The two
+`clients` triggers also run when indsure.in saves a policy, so step A tests exactly that.
+- `brokers.agent_id uuid NULL`: null = shared list, set = that advisor's own. NO foreign key to agents,
+  exactly like `clients.agent_id`: a cascade would hit `clients.broker_id ON DELETE RESTRICT` and block
+  Ops from deleting an advisor. `source` check gains 'advisor', and
+  CHECK ((source = 'advisor') = (agent_id IS NOT NULL)), so a private name can never be saved as shared.
+  Unique (agent_id, name without case or spaces) where agent_id is set.
+- Trigger on clients, only WHEN (NEW.broker_id IS NOT NULL): the broker must be shared or the policy owner's own
+  (browsers can write clients rows directly).
+- `clients_broker_log` also stores the broker's name in the history row, so history still reads after an
+  own broker is deleted.
+- `agent_broker_pins` becomes "my brokers": add `starred boolean NOT NULL DEFAULT true`, `contact_name`
+  (80), `contact_phone` (20), `archived_at`. Taking the star off sets the flag; it never deletes a row
+  that holds a contact.
+- `commission_partners.usual_bp integer` (1 to 10000, null allowed: 2 partners exist without one).
+- `policy_commissions`: `pct_typed_at`, `pct_typed_for` (broker the % was typed for), `last_save_key`.
+- `commission_settings.expected_days` database default 60 (the code default changes too).
+- No change to commission_shares or commission_payments. `basis = 'rate'` now means "nothing typed yet".
+  `commission_rates` stays, still returned to old pages, and is dropped after 3 months.
+- Typed "Other" names (count not known yet) keep showing as typed. The picker no longer makes new ones.
+- The down script first turns private brokers on policies into typed "Other" names (cut to 120), deletes
+  the private rows, then drops the columns. Never the other way round: without `agent_id` every private
+  name would look shared.
+
+### 21.5 Server
+- `brokerStore`: every read of `brokers` gets `AND (agent_id IS NULL OR agent_id = $me)`. `brokerUsable`
+  takes the agent id as an optional LAST argument; missing = shared brokers only. Both outside callers
+  pass it: `routes.ts` (upload) and `bookRoutes.ts` (Add policy).
+- Add, edit, archive, delete own broker. Delete only when on no policy of ANY status (failed uploads
+  too). Adding a name that matches (own or shared, ignoring case and spaces) returns the existing one;
+  an archived match comes back; a match Ops made inactive becomes an own broker instead.
+- `commissionStore.saveCard`, new route: broker, reference, commission, share and any new payments in ONE
+  transaction. Checked in this order after the lock: same `save_key` as the last save = answer success
+  again; version (0 = "I saw no record") and the broker the card loaded, else "Someone changed this".
+  A field that is not sent stays as it is. One partner per policy, % only. If the policy holds
+  something the card cannot show (two partners, a rupee part, a write-off), it refuses and deletes
+  nothing.
+- `pct_typed_at` / `pct_typed_for` change only when the % itself was typed or confirmed on the card.
+- `editPayment` (date, amount, mode, note), logged with old and new.
+- Paying above the agreed amount, or cutting an amount below what is paid: refused unless the page sends
+  `allow_over: true` after the advisor confirms "This is more than the agreed amount".
+- The policy's commission data also returns the last typed % per broker for this insurance type and, on
+  a renewal, last year's %, partner and share (P11). `linkRenewal` is not changed.
+- `shared/commission.ts`: previews, month and lateness sums removed; statuses and totals per 21.2; a
+  total of 0 allows a part of 0; a policy with no start date has money rows that are never late;
+  `track_from` ignored; default days 60. Rate lookups stay until the old page is gone.
+- Old page support for 3 months: `rates` and every settings field are still returned. The old "save
+  rates" route answers "This page has changed. Reload it." and saves nothing. A small new route saves
+  only the number of days. The old commission save and write-off routes refuse what the new card cannot
+  show (two partners, a rupee part, a new write-off) with the same message, so an old open page cannot
+  make an entry nobody can fix. Undoing a write-off still works.
+- Account export and delete: own brokers, after clients. Partner and broker contacts included.
+
+### 21.6 Claims ledger
+| Shown | Source |
+|---|---|
+| My share, Still to get, I still owe | `shared/commission.ts` over the advisor's own saved entries |
+| "15% is what you typed last time for <broker>, <type>" | newest `pct_typed_at` for that `pct_typed_for` and type, same advisor |
+| "Not received, N days late" | start date + the advisor's own number of days |
+| "Filled in from last year's policy" | `clients.renewed_from` and that policy's saved entry |
+| Shared broker names | IRDAI register and Ops; an own name is shown as "Added by you" |
+
+### 21.7 Blast radius
+Server: `routes.ts`, `bookRoutes.ts`, `brokerStore.ts`, `brokerRoutes.ts`, `commissionStore.ts`,
+`commissionRoutes.ts`, `accountData.ts`, shared module. Portal: AddPolicy, AgentUploads, SetBrokers,
+PoliciesNew, LifePolicies, exportPolicies (broker names), AgentLayout (menu), lazyRoutes, mockClient +
+earningsSeed + brokerSeed (demo must show every status, a part payment and a late row), check-earnings
+script, en/hi (346 earn keys today: remove the dead ones), PrivacyPolicy (broker contact person and
+phone: new sentence, founder approves the wording). Admin app: the Brokers page and its edit route must
+read and write only rows with `agent_id IS NULL`. It deploys on its own: ship it BEFORE any advisor can
+add a private broker.
+
+### 21.8 Unhappy paths to walk
+Double tap on Save; Save again after a lost reply; two tabs on a policy with no record; broker changed on
+the bulk page while a card is open; refresh and Back with a half-filled card; failed save keeps what was
+typed; policy with no premium, no start date, no broker; commission set to 0 with a partner on it;
+archived broker or partner still on a policy; another advisor's private broker id sent to the server and
+written straight to the database (both refused); own broker on a failed upload; Ops deleting an advisor
+who has own brokers; an open old Earnings page after the server deploy, also
+trying to save two partners or a write-off; 375 px; Hindi; demo.
+
+### 21.9 Roll out and back
+0. Recount on the day: rates, settings rows, policies with 2 or more partners, rupee parts, holders,
+   write-offs, counted-in and expected dates. Any found: stop and ask.
+1. Founder runs 053 + check. 2. Admin app. 3. EC2 splice, hash-checking `routes.ts`, `bookRoutes.ts` and
+`bookStore.ts` as well (the old page keeps working). 4. pr-6. 5. Ask before main.
+Rollback of EC2 must NOT put back the old `brokerStore.ts`: it lists every broker without looking at
+`agent_id`, so one advisor's private names would show to others. The new file works with the old callers,
+is deployed first, and is left out of the rollback set. A note at the top of the file says this for other
+sessions, and older rollback sets on the server are marked as not to be used.
+
+### 21.10 Order of work
+A. Migration 053 + check + down, tried on an in-memory database: Ops deleting an advisor; a policy
+insert and update like indsure.in's, with no broker columns, passing both triggers; another advisor's
+private broker refused.
+B. Shared module and its tests. C. Server and store tests, two-advisor test. D. Setup page and partner
+page. E. Earnings list. F. Commission card. G. Demo, Excel, Hindi, admin page, privacy line. H. Unhappy
+paths in the browser, full test suite, guard, build. Starts only when the founder has seen the mockups
+and answered P1 to P11.
+
+### 21.11 Critic log (independent critic, 2026-12-21; read the code, ran nothing)
+"Fixed" means fixed in this plan. Nothing is built.
+Findings 1, 4, 12, 15 and 16 were checked again in the code by the author and are true.
+
+| # | Finding | Answer |
+|---|---|---|
+| 1 | Blocker: private brokers would block "delete advisor" and could block an account deletion | Fixed: no foreign key on `brokers.agent_id`; trigger refuses another advisor's private broker |
+| 2 | Blocker: the renewal copy counts money nobody saved, can use the wrong broker's %, and life year 2 | Fixed, differs from the spec, so founder to confirm: P11 |
+| 3 | Old open pages crash if rates are no longer sent, or save into nothing | Fixed: fields still sent, old save refuses plainly |
+| 4 | Two callers of the broker check were not listed | Fixed: optional last argument, files listed. Left: another session could still put an old file back; note in the file |
+| 5 | Broker's reference number lost | Fixed: in step 1; not sent = unchanged |
+| 6 | "Typed last time" would often be false | Fixed: own time and broker for the typed %; fills only an empty box |
+| 7 | First save and broker changes not protected between two tabs | Fixed: version 0 and the loaded broker are checked |
+| 8 | A lost reply looks like someone else's change | Fixed: save key |
+| 9 | Older money owed to partners hidden | Fixed: P2 covers both |
+| 10 | Card would delete entries it cannot show | Fixed: refuses instead; recount on the day |
+| 11 | Partner page wrong for "Partner sold it" | Fixed: separate total and list, drawn as screen 3b |
+| 12 | Taking the star off deletes the contact | Fixed: flag |
+| 13 | No start date = no payment possible | Fixed: money rows without lateness; card asks for the date |
+| 14 | No way out when the broker pays nothing | Fixed: 0 allowed with a partner on it |
+| 15 | 60 days would not take effect | Fixed: code default, small route, track_from ignored |
+| 16 | Private brokers in the staff list; undoing 053 publishes them | Fixed: admin filter first, check constraint, safe down script |
+| 17 | Untrue text after changing broker or premium | Fixed: asks first; "fixed by the first payment" note |
+| 18 | Broker phone cannot be called | Fixed: name and phone apart, Call and WhatsApp |
+| 19 | Things dropped without saying so | Fixed: listed in 21.2 |
+| 20 | Dead ends when adding or deleting an own broker | Fixed: 21.5, name kept in history |
+
+## 22. Build log, redesign (2026-12-21)
+
+The founder said "Start building". Everything below is on the local branch only: 053 not run, nothing live (evening of 2026-12-21).
+
+Written: migration 053 with its check and down scripts, the money sums, the card rules, the server, the staff app filter, all new screens, English and Hindi, the demo data.
+
+Checked:
+
+- Full test suite: 1187 run, 1186 passed, 0 failed, 1 skipped. Guard, production build, and the types of the backend, portal and staff app: clean.
+- `scripts/dev-db/check-earnings-store.mts`: the server's functions on an in-memory Postgres, 110 of 110.
+- `scripts/dev-db/check-earnings.mts`, rewritten: the real routes over HTTP on the same in-memory Postgres, 49 of 49. Covers a server
+  that is ahead of 053 (the screens hide, nothing errors, and they come on by themselves within a minute of 053), the pilot switch, the
+  Free plan, another advisor, two taps at the same moment, and a page still open from before the redesign.
+- Migration 053 with its check and its undo, on an in-memory Postgres: run twice, undone, run again. All passed.
+- Every screen walked in the demo, in a browser: list, filters, Mark many with Undo, the commission card (all three choices, part
+  payments, every question it asks, locks, history, Remove, no premium, no start date), Brokers and partners, both kinds of partner page,
+  Excel (3 sheets), Set brokers, Add policy, Upload. Desktop 1440 px, phone 375 px, Hindi.
+- A save that fails (no internet, server down, changed on another screen) keeps what was typed and says so in plain words.
+
+NOT checked: the staff app was type-checked, not built or opened. A real signed-in advisor on a real server and database. The local stack needs Docker, which was off, and the PC had 1.6 GB
+of memory free. Do this on beta, right after the roll out.
+
+Fixed during the walk:
+
+- The commission card is first in the wide column of the policy page, and links from Earnings jump to it (it was 7,000 px down, in a narrow column).
+- Rupees shown for "Partner sold it" now match the payment (the part really paid over is the rounded one).
+- A repeated Mark many answered without a total, which showed "₹NaN".
+- Back went in a circle after an old /partners link; changing a tab or filter no longer adds a step to Back.
+- Policies placed direct say "insurer" where they said "broker".
+- "Failed to fetch" and "Request failed (502)" are never shown on these screens; a refusal from the server keeps its own words.
+- Set brokers: an old error stayed on the page after the next save worked.
+- Demo: a policy added by hand started with made-up commission; amounts and dates made more real.
+
+The founder approved the privacy line and the start of the roll out on 2026-12-21. Still to do: recount and 053, server, beta. Nothing on main.
+
+Privacy page, a new row under "Partners and commission (advisors)", as approved and now in the page:
+
+> Brokers and their contacts (advisors). Until the advisor's account is deleted. Notes: The brokers an advisor adds to their own list, and
+> the contact person's name and mobile number they type in for a broker. In IndSure, only that advisor is shown them. The advisor can
+> change or clear a contact at any time. A broker they added can be deleted when it is on no policy; its name stays only in the change
+> history. All of it is deleted with the advisor's account.
+
+Different from section 21:
+
+- `commission_rates` is ignored completely (it has 0 rows live).
+- A gap under one rupee counts as settled.
+- The old "save commission" and "save rates" addresses always answer "This page has changed. Reload it."
+- `earned_on` is used only when the policy has no start date.
+- No star buttons in the broker picker: "My brokers" fills itself.
+- Earnings is one menu item, as in the mockups.
+- Browser Back cannot be stopped, so typed values are kept in the tab with a "Commission not saved" message.
+- Once money is recorded the partner choice is locked, with a message.
+- On a renewal, last year's broker is filled in with the rest and saved only on Save.
+- The demo's sample policies are spread up to about a month ago, so some commission is not late yet.
+
+### Roll out, 2026-12-21
+
+The recount (21.9 step 0), run before 053. Any STOP: do not run 053.
+
+```sql
+-- Before 053. Reads only, changes nothing.
+SELECT n, what, found, CASE WHEN needed IS NULL THEN 'just to know' WHEN found = needed THEN 'ok' ELSE 'STOP' END AS result
+FROM (
+  SELECT 1 AS n, 'saved rates' AS what, count(*) AS found, 0 AS needed FROM public.commission_rates
+  UNION ALL SELECT 2, 'commissions that follow a rate', count(*), 0 FROM public.policy_commissions WHERE basis = 'rate'
+  UNION ALL SELECT 3, 'policies with 2 or more partners', count(*), 0
+              FROM (SELECT client_id FROM public.commission_shares GROUP BY client_id HAVING count(*) > 1) s
+  UNION ALL SELECT 4, 'partner parts typed in rupees', count(*), 0 FROM public.commission_shares WHERE part_kind = 'amount'
+  UNION ALL SELECT 5, 'written off', (SELECT count(*) FROM public.policy_commissions WHERE written_off_at IS NOT NULL)
+                                   + (SELECT count(*) FROM public.commission_shares WHERE written_off_at IS NOT NULL), 0
+  UNION ALL SELECT 6, 'own "counted in" or "expected" date', count(*), 0 FROM public.policy_commissions WHERE earned_on IS NOT NULL OR expected_on IS NOT NULL
+  UNION ALL SELECT 7, 'a partner is paid first', count(*), 0 FROM public.policy_commissions WHERE holder_partner_id IS NOT NULL
+  UNION ALL SELECT 8, '053 already run', count(*), 0 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'brokers' AND column_name = 'agent_id'
+  UNION ALL SELECT 9, 'brokers with a source we do not know', count(*), 0 FROM public.brokers WHERE source NOT IN ('irdai', 'ops')
+  UNION ALL SELECT 10, 'commissions saved', count(*), NULL FROM public.policy_commissions
+  UNION ALL SELECT 11, 'payments saved', count(*), NULL FROM public.commission_payments
+  UNION ALL SELECT 12, 'partners added', count(*), NULL FROM public.commission_partners
+  UNION ALL SELECT 13, 'advisors with saved settings', count(*), NULL FROM public.commission_settings
+) x
+ORDER BY n;
+```
