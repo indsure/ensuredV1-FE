@@ -1199,3 +1199,15 @@ as SQL in chat. Until it is run, "Sold through" on beta finds no broker by name.
 - The check now makes its own shared broker, and its first row says how many IRDAI brokers are loaded.
 - The list can be loaded after 053: tested in memory, 874 rows, also when run twice, then 12 of 12 true.
 - Do not push the redesign before that first row is `true`.
+
+**Done on 2026-12-21**
+
+- Broker list loaded: 874. Old commissions 0, old rates 0, so nothing to carry over. The other 11 rows
+  of the 053 check are true.
+- EC2 updated at 09:59 UTC: nine server files, built from the live copies (`routes.ts` and
+  `accountData.ts` keep the box's own lines). The live code with the update passed the store checks
+  (110) and the route checks (49) before it went on. Health 200, one restart, the new routes answer 401
+  without a sign-in, no code errors.
+- Undo on EC2: the `-20261221-095936-redesign` set, without `brokerStore.ts`. Older sets are out of date.
+- The staff app runs only on the founder's laptop, so step 2 of 21.9 is just a pull after the push.
+- Not checked yet: a signed-in advisor on the new server.
