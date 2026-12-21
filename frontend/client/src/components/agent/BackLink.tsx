@@ -23,6 +23,7 @@ export function BackLink({ to, label }: { to: string; label: string }) {
   return (
     <Button
       variant="ghost"
+      data-leaves=""
       className="min-h-[44px] gap-2 text-slate-600"
       onClick={() => setLocation(prev ?? to)}
     >

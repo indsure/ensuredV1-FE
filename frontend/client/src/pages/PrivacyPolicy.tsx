@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 
-const LAST_UPDATED = "16 December 2026";
+const LAST_UPDATED = "21 December 2026";
 const EFFECTIVE_DATE = "27 October 2026";
 
 const sections = [
@@ -157,6 +157,7 @@ You can cancel the request at any time from your account. If the advisor has not
       { type: "Encrypted backups", period: "90 days", notes: "Anything you delete is gone from our backups within 90 days of deletion." },
       { type: "Policy change history (advisors)", period: "Until the advisor's account is deleted", notes: "When an advisor records or changes which broker sold a policy, its commission, or money received or paid for it, we keep what changed, when and who changed it, with the policyholder's name and policy number, so the history still reads if the policy is later deleted. In IndSure, only that advisor is shown it. Deleted with the advisor's account." },
       { type: "Partners and commission (advisors)", period: "Until the advisor's account is deleted", notes: "The names, mobile numbers, emails and codes an advisor types in for the POSPs and partner agents they share commission with, and the commission and payments they record. In IndSure, only that advisor is shown them. A partner can be archived but stays on the policies they were part of. A partner who is on no policy can be deleted: their mobile number, email, code and note are removed, and their name stays only in the change history. A policy's commission and payments are deleted with the policy. All of it is deleted with the advisor's account." },
+      { type: "Brokers and their contacts (advisors)", period: "Until the advisor's account is deleted", notes: "The brokers an advisor adds to their own list, and the contact person's name and mobile number they type in for a broker. In IndSure, only that advisor is shown them. The advisor can change or clear a contact at any time. A broker they added can be deleted when it is on no policy; its name stays only in the change history. All of it is deleted with the advisor's account." },
       { type: "Agent account data", period: "For the duration of your account + 2 years after closure", notes: "Required for regulatory compliance" },
       { type: "Chat messages (Sach AI)", period: "Not stored", notes: "We keep a usage record (which feature was used and how much processing it took), never the text of your messages." },
       { type: "API server logs", period: "30 days", notes: "Anonymised; used for performance monitoring only" },

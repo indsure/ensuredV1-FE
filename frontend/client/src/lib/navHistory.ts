@@ -6,6 +6,8 @@
  * -> customer would point the customer page's Back at the policy again, and the two
  * pages would bounce between each other forever. Arriving at the entry just below
  * the top (our Back link, or the phone's own Back button) pops instead of pushing.
+ * The same page with other filters or another tab replaces the top: Back leaves the
+ * page as it was last seen, it does not walk through every tab that was tapped.
  *
  * Module state, so it is empty after a refresh or when a page is opened from a
  * shared link. Back links then fall back to their list, which is the right answer.
@@ -19,6 +21,7 @@ export function recordLocation(loc: string) {
     stack.pop();
     return;
   }
+  if (stack[stack.length - 1]?.split("?")[0] === loc.split("?")[0]) stack.pop();
   stack.push(loc);
   if (stack.length > MAX) stack.shift();
 }

@@ -10,6 +10,7 @@ import HealthFactsForm from "@/components/agent/HealthFactsForm";
 import PolicyBookActions from "@/components/agent/PolicyBookActions";
 import SoldThroughCard from "@/components/agent/SoldThroughCard";
 import CommissionCard from "@/components/agent/CommissionCard";
+import { useEarningsFeature } from "@/lib/earnings";
 import { getNextPremiumDate } from "@/lib/insuranceTypes";
 import { setShare } from "@/lib/bookApi";
 import ExtractedDataForm from "@/components/agent/ExtractedDataForm";
@@ -164,6 +165,7 @@ export default function PolicyDetail() {
   const [, setLocation] = useLocation();
   const { agent } = useAgent();
   const { t, locale } = useLanguage();
+  const earningsOn = useEarningsFeature();
   const [policy, setPolicy] = useState<PolicyRow | null>(null);
   const [reportData, setReportData] = useState<ForensicAuditReport | null>(null);
   const [insuranceType, setInsuranceType] = useState<string>("health");
@@ -779,6 +781,10 @@ export default function PolicyDetail() {
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-6">
+              {/* Broker, commission, partner and money in one card (migrations 051, 053), in the wide
+                  column: it is a form. With Earnings off, the broker alone (050), at the side. Each
+                  shows nothing unless switched on. */}
+              {earningsOn === true && <CommissionCard key={policy.id} clientId={policy.id} />}
               <Card ref={clientCardRef} className="border-slate-100 shadow-sm">
                 <CardHeader><CardTitle>{t("policy_detail.client_details")}</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
@@ -817,10 +823,7 @@ export default function PolicyDetail() {
             </div>
 
             <div className="space-y-6">
-              {/* Which broker it was sold through (migration 050). Renders nothing unless switched on. */}
-              <SoldThroughCard clientId={policy.id} />
-              {/* Commission and money on this policy (migration 051). Renders nothing unless switched on. */}
-              <CommissionCard clientId={policy.id} />
+              {earningsOn === false && <SoldThroughCard clientId={policy.id} />}
               {/* Linking to a customer writes Customers, which is paid (limited Free plan). */}
               {!agent?.limitedFree && (
               <CustomerTagCard

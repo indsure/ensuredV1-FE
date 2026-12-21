@@ -292,10 +292,13 @@ function App() {
                       <Route path="/agent/policies/brokers">
                         {() => <AgentProtectedRoute><SetBrokers /></AgentProtectedRoute>}
                       </Route>
-                      {/* Earnings (migration 051): one screen, three tabs; it checks the server switch itself. */}
+                      {/* Earnings (migrations 051, 053): the list, setup, mark many and a partner; it checks the server switch itself. */}
                       <Route path="/agent/earnings">
                         {() => <AgentProtectedRoute><Earnings /></AgentProtectedRoute>}
                       </Route>
+                      {/* Addresses from before the redesign. Outside the portal layout, so Back does not remember them. */}
+                      <Route path="/agent/earnings/partners"><Redirect to="/agent/earnings/setup?tab=partners" replace /></Route>
+                      <Route path="/agent/earnings/rates"><Redirect to="/agent/earnings/setup" replace /></Route>
                       {/* Explicit shapes: ":rest*" matches one segment only, so a partner's page 404'd. */}
                       <Route path="/agent/earnings/:tab">
                         {() => <AgentProtectedRoute><Earnings /></AgentProtectedRoute>}

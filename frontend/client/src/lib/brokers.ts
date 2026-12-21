@@ -1,5 +1,6 @@
 /**
- * "Sold through": which broker each policy was sold through (migration 050, services/brokerRoutes.ts).
+ * "Sold through": which broker each policy was sold through, and the advisor's own list of brokers
+ * (migrations 050 and 053, services/brokerRoutes.ts).
  * All manual: the advisor picks or types every value. Nothing is read off a document or suggested.
  *
  * Shown only when the server says so (GET /api/agent/features): pilot list, paid plan, migration
@@ -28,11 +29,23 @@ export interface Broker {
   category: string | null;
   aliases: string[];
   active: boolean;
+  /** Added by this advisor, seen by nobody else. */
+  own?: boolean;
+}
+
+/** What the advisor keeps about a broker: in my list, who to call, archived. */
+export interface KeptBroker {
+  broker_id: string;
+  starred: boolean;
+  contact_name: string | null;
+  contact_phone: string | null;
+  archived: boolean;
 }
 
 export interface BrokerList {
   brokers: Broker[];
   pins: string[];
+  kept?: KeptBroker[];
   /** Policies per broker id, plus "direct", "other" and "not_set". */
   used: Record<string, number>;
 }
@@ -130,7 +143,32 @@ export function useBrokerList(enabled: boolean): { list: BrokerList | null; relo
   return { list, reload: () => setN((x) => x + 1), failed };
 }
 
-export const pinBroker = (id: string, on: boolean) => send(`/api/agent/broker-pins/${enc(id)}`, on ? "POST" : "DELETE");
+/* ── My brokers ── */
+
+export interface MyBroker extends Broker { policies: number; contact: { name: string | null; phone: string | null }; archived: boolean }
+
+/** Brokers the advisor added, uses or keeps a contact for: most used first. Archived ones are
+ *  marked, not left out, so a page can offer to bring them back. */
+export function myBrokers(list: BrokerList | null): MyBroker[] {
+  if (!list) return [];
+  const kept = new Map((list.kept ?? []).map((k) => [k.broker_id, k]));
+  const pins = new Set(list.pins);
+  return list.brokers.flatMap((b) => {
+    const k = kept.get(b.id);
+    const policies = list.used[b.id] ?? 0;
+    if (!b.own && !policies && !pins.has(b.id) && !k?.archived && !k?.contact_name && !k?.contact_phone) return [];
+    return [{ ...b, policies, contact: { name: k?.contact_name ?? null, phone: k?.contact_phone ?? null }, archived: k?.archived === true }];
+  }).sort((a, b) => b.policies - a.policies || a.name.localeCompare(b.name));
+}
+
+export interface BrokerContact { contact_name?: string; contact_phone?: string }
+/** One from the shared list (broker_id), or a typed name. A name already there comes back as it is. */
+export const addBroker = (b: ({ broker_id: string } | { name: string }) & BrokerContact) =>
+  send<{ ok: true; id: string; name: string; own: boolean; added: boolean }>("/api/agent/brokers", "POST", b);
+export const editBroker = (id: string, b: BrokerContact & { name?: string; archived?: boolean }) =>
+  send(`/api/agent/brokers/${enc(id)}`, "PATCH", b);
+/** Only a broker the advisor added, on no policy; the server refuses the rest. */
+export const deleteBroker = (id: string) => send(`/api/agent/brokers/${enc(id)}`, "DELETE");
 
 /* ── Searching ── */
 
@@ -155,6 +193,9 @@ export function brokerMatches(b: Broker, query: string): boolean {
     return joined.length >= 4 && have.some((_, i) => have.slice(i).join("").startsWith(joined));
   });
 }
+
+/** Same name, whatever the capitals and spaces: the server's own rule for "already there". */
+export const sameName = (a: string, b: string) => a.replace(/\s/g, "").toLowerCase() === b.replace(/\s/g, "").toLowerCase();
 
 export function searchBrokers(list: Broker[], query: string, limit = 40): Broker[] {
   const out: Broker[] = [];
@@ -224,7 +265,8 @@ export interface HistoryRow {
   area: string;
   action: "set" | "change" | "remove" | string;
   old: BrokerTag | null;
-  new: BrokerTag | null;
+  /** broker_name: kept in the row, so it still reads after a broker is deleted. */
+  new: (BrokerTag & { broker_name?: string | null }) | null;
   by: "you" | "ops" | "system" | string;
   at: string;
 }

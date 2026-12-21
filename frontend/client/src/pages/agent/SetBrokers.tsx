@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { intlLocale, tOr } from "@/i18n";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { problemText } from "@/lib/api";
 import { typeLabel } from "@/lib/insuranceTypes";
 import {
   brokerName, bulkSetBroker, fetchNotSet, undoBulkBroker, useBrokerFeature, useBrokerList, type NotSetPolicy,
@@ -70,6 +71,7 @@ export default function SetBrokers() {
     if (!picked.ok || picked.tag === "later") { setError(picked.ok ? t("broker.pick_first") : picked.message); return; }
     if (!ticked.size) { setError(t("broker.tick_first")); return; }
     setSaving(true);
+    setError(null);
     try {
       const r = await bulkSetBroker([...ticked], picked.tag);
       setLast({ bulkId: r.bulk_id, n: r.updated, name: brokerName(picked.tag, list, t) ?? "", skipped: r.skipped });
@@ -77,7 +79,7 @@ export default function SetBrokers() {
       reload();
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("broker.save_failed"));
+      setError(problemText(e, t));
     } finally {
       setSaving(false);
     }
@@ -93,7 +95,7 @@ export default function SetBrokers() {
       reload();
       await load();
     } catch (e) {
-      toast({ variant: "destructive", title: e instanceof Error ? e.message : t("broker.save_failed") });
+      toast({ variant: "destructive", title: problemText(e, t) });
     } finally {
       setUndoing(false);
     }
@@ -136,7 +138,7 @@ export default function SetBrokers() {
         <>
           <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
             <span id="set-sold-label" className="block text-base font-semibold text-slate-800">{t("broker.sold_through")}</span>
-            <BrokerPicker labelId="set-sold-label" value={sold} list={list} onPinsChanged={reload} onChange={(v) => { setSold(v); setError(null); }} />
+            <BrokerPicker labelId="set-sold-label" value={sold} list={list} onListChanged={reload} onChange={(v) => { setSold(v); setError(null); }} />
             <div className="flex flex-wrap items-center gap-3">
               <Button className="min-h-12 bg-[#0F766E] px-6 text-base hover:bg-[#115E59]" disabled={saving} onClick={() => void save()}>
                 {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t("broker.set_save", { n: ticked.size })}
