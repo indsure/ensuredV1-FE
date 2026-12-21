@@ -1189,3 +1189,13 @@ FROM (
 ) x
 ORDER BY n;
 ```
+
+**053 on the shared database, 2026-12-21.** The founder ran 053; the check then stopped with
+`clients_sold_via_shape`. 053 itself was fine (the check had already saved an advisor's own broker by
+then). The check picked its shared broker from the live list and found none: the 874-row
+`050_broker_seed.sql` was most likely never run in Phase 1, when it was given as a file link and not
+as SQL in chat. Until it is run, "Sold through" on beta finds no broker by name.
+
+- The check now makes its own shared broker, and its first row says how many IRDAI brokers are loaded.
+- The list can be loaded after 053: tested in memory, 874 rows, also when run twice, then 12 of 12 true.
+- Do not push the redesign before that first row is `true`.
