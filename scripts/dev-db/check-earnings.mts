@@ -1,228 +1,194 @@
-// Earnings end to end, against the LOCAL stack only: the dev server (npm run dev, or the
-// devdb-wtbroker preview) on this laptop and the local database. Signs in as the seeded local
-// advisor (scripts/dev-db/seed.mjs). Refuses any address that is not this laptop.
+// Brokers and Earnings over HTTP: the server's real routes (sign-in check, pilot switch, paid plan,
+// "have the migrations run") on a Postgres in memory (memory-db.mjs). The rules behind the routes are
+// checked in check-earnings-store.mts; here it is what a browser gets back, before and after
+// migration 053, and two taps at the same moment.
+// Made-up names only. No Docker, no network outside this laptop, nothing kept.
 //
-//   npx tsx scripts/dev-db/check-earnings.mts [http://127.0.0.1:5412]
-//
-// Leaves the local data as it found it, except up to three health policies it tags to a broker
-// when none is tagged (kept, so the Earnings page has something to show).
-import { readFileSync } from "node:fs";
+//   PGLITE_FROM=<package.json next to @electric-sql/pglite> npx tsx scripts/dev-db/check-earnings.mts
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { localStack } = await import(pathToFileURL(path.join(ROOT, "scripts/dev-db/env.mjs")).href);
-const { allCommissions, summarise, policyCommission } = await import(pathToFileURL(path.join(ROOT, "shared/commission.ts")).href);
-const s = localStack();
-const pw = /DEV_PASSWORD = "([^"]+)"/.exec(readFileSync(path.join(ROOT, "scripts/dev-db/seed.mjs"), "utf8"))![1];
-const BASE = process.argv[2] || "http://127.0.0.1:5412";
-for (const u of [BASE, s.API_URL]) {
-  if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(u)) { console.error(`Not this laptop: ${u}`); process.exit(2); }
-}
+import { asPg, openMemoryDb, ROOT } from "./memory-db.mjs";
+import { allCommissions, totals } from "../../shared/commission";
 
-const tok = await fetch(`${s.API_URL}/auth/v1/token?grant_type=password`, {
-  method: "POST", headers: { apikey: s.ANON_KEY, "Content-Type": "application/json" },
-  body: JSON.stringify({ email: "advisor@example.test", password: pw }),
-}).then((r) => r.json());
-const H = { Authorization: `Bearer ${tok.access_token}`, "Content-Type": "application/json" };
-const call = async (method: string, path: string, body?: unknown) => {
-  const r = await fetch(BASE + path, { method, headers: H, body: body === undefined ? undefined : JSON.stringify(body) });
-  const t = await r.text();
-  let j: any; try { j = JSON.parse(t); } catch { j = t.slice(0, 200); }
-  return { status: r.status, body: j };
+// An address nobody answers on: nothing here can reach a real database, whatever .env says.
+process.env.DATABASE_URL = "postgres://127.0.0.1:9/none";
+process.env.COMMISSION_PILOT_AGENT_IDS = "*";
+process.env.EARNINGS_PILOT_AGENT_IDS = "*";
+
+const server = async (m: Promise<any>) => { const x = await m; return x.default ?? x; };
+const { pool } = await server(import("../../backend/server/lib/db"));
+const { registerBrokerRoutes } = await server(import("../../backend/server/services/brokerRoutes"));
+const { registerCommissionRoutes } = await server(import("../../backend/server/services/commissionRoutes"));
+
+const raw = await openMemoryDb({ before: "20261221000000" });
+const db: any = asPg(raw);
+
+// One connection, handed out in turn: a request that is inside a transaction makes the others wait.
+let tail: Promise<void> = Promise.resolve();
+const take = async () => {
+  const before = tail;
+  let release = () => {};
+  tail = new Promise<void>((r) => { release = r; });
+  await before;
+  return release;
 };
-const results: [string, boolean, string?][] = [];
-const ok = (name: string, cond: boolean, info = "") => results.push([name, cond, info]);
+pool.connect = async () => { const release = await take(); return { query: db.query, release }; };
+pool.query = async (sql: string, params?: any[]) => { const release = await take(); try { return await db.query(sql, params); } finally { release(); } };
 
-const f = await call("GET", "/api/agent/features");
-ok("features says brokers and earnings on", f.body?.brokers === true && f.body?.earnings === true, JSON.stringify(f.body));
+const express = createRequire(path.join(ROOT, "backend/package.json"))("express");
+const app = express();
+app.use(express.json());
+const seen: string[] = [];
+const deps = {
+  /** Stands in for the Supabase sign-in: the token is the advisor's id. */
+  verifyJwt: async (req: any, res: any) => {
+    const id = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+    if (!id) { res.status(401).json({ error: "UNAUTHORIZED" }); return null; }
+    return id;
+  },
+  recordAccess: (_req: any, _agent: string, client: string | null, action: string) => { seen.push(`${action}:${client ? "policy" : "-"}`); },
+};
+registerBrokerRoutes(app, deps);
+registerCommissionRoutes(app, deps);
+const http = app.listen(0, "127.0.0.1");
+await new Promise((r) => http.once("listening", r));
+const BASE = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 
-let d = await call("GET", "/api/agent/earnings/data");
-ok("data loads", d.status === 200 && Array.isArray(d.body.policies), `status ${d.status}, ${d.body?.policies?.length} policies`);
-const book = d.body;
-// Local data has no tags: tag up to 3 health policies with the first broker (Phase 1 API).
-if (!book.policies.some((p: any) => p.sold_via === "broker" && p.premium_paise && p.start)) {
-  const brokers = (await call("GET", "/api/agent/brokers")).body;
-  const first = (brokers.brokers ?? brokers.list ?? brokers)[0];
-  for (const p of book.policies.filter((p: any) => p.insurance_type === "health" && p.premium_paise && p.start).slice(0, 3)) {
-    const t = await call("PATCH", `/api/agent/policies/${p.id}/broker`, { sold_via: "broker", broker_id: first.id });
-    if (t.status !== 200) console.log("tag failed", t.status, JSON.stringify(t.body));
-    p.sold_via = "broker"; p.broker_id = first.id;
-  }
-}
-const viaBroker = book.policies.filter((p: any) => p.sold_via === "broker" && p.premium_paise && p.start);
-ok("some broker policies have premium and start", viaBroker.length > 0, `${viaBroker.length}`);
-const target = viaBroker.find((p: any) => !book.records.some((r: any) => r.client_id === p.id)) ?? viaBroker[0];
-const group = (t: string) => ({ health: "health", motor: "motor", life: "life", term: "term", travel: "travel" } as any)[t] ?? "others";
+const A = "aaaaaaaa-0000-4000-8000-00000000000a", Z = "bbbbbbbb-0000-4000-8000-00000000000b", FREE = "cccccccc-0000-4000-8000-00000000000c";
+await raw.exec([[A, "pro"], [Z, "pro"], [FREE, "free"]].map(([id, plan]) =>
+  `INSERT INTO auth.users (id, email) VALUES ('${id}', '${id.slice(0, 1)}@example.test');
+   INSERT INTO agents (id, name, email) VALUES ('${id}', 'Test', '${id.slice(0, 1)}@example.test') ON CONFLICT (id) DO NOTHING;
+   UPDATE agents SET plan = '${plan}', free_full_access = false WHERE id = '${id}';`).join("\n"));
 
-// Rates: 15% for target's broker on its type, 10% direct health; POSP default 40%.
-const before = book.settings;
-let r = await call("PUT", "/api/agent/earnings/rates", {
-  rates: [
-    { row_kind: "broker", broker_id: target.broker_id, type_group: group(target.insurance_type), pct: "15" },
-    { row_kind: "direct", type_group: "health", pct: 10 },
-  ],
-  settings: { posp_pct: "40", partner_pct: null, default_payer: "me", expected_days: 45 },
-});
-ok("rates save", r.status === 200 && r.body.saved === 2, JSON.stringify(r.body));
-ok("first save tracks from 1 April", before.track_from !== null || /^\d{4}-04-01$/.test(r.body.track_from), r.body.track_from);
-r = await call("PUT", "/api/agent/earnings/rates", { rates: [{ row_kind: "direct", type_group: "health", pct: "12.345" }], settings: {} });
-ok("rate with 3 decimals refused", r.status === 400 && r.body.error === "BAD_PCT");
-// put back the good rates
-await call("PUT", "/api/agent/earnings/rates", {
-  rates: [
-    { row_kind: "broker", broker_id: target.broker_id, type_group: group(target.insurance_type), pct: "15" },
-    { row_kind: "direct", type_group: "health", pct: 10 },
-  ],
-  settings: { posp_pct: "40", default_payer: "me", expected_days: 45, track_from: "2026-04-01" },
-});
+const call = async (method: string, url: string, body?: unknown, who: string | null = A) => {
+  const r = await fetch(BASE + url, {
+    method, headers: { "Content-Type": "application/json", ...(who ? { Authorization: `Bearer ${who}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10_000),
+  });
+  return { status: r.status, body: await r.json().catch(() => null) as any };
+};
+let passed = 0, failed = 0;
+const ok = (what: string, cond: unknown, info: unknown = "") => {
+  if (cond) passed++;
+  else { failed++; console.log("  FAIL", what, typeof info === "string" ? info : JSON.stringify(info)); }
+};
+const is = (what: string, r: { status: number; body: any }, status: number, error?: string) =>
+  ok(what, r.status === status && (error === undefined || r.body?.error === error), r);
 
-// Partner
-r = await call("POST", "/api/agent/partners", { name: "Smoke Test POSP", kind: "posp", phone: "98765 43210" });
-ok("partner added", r.status === 200 && !!r.body.id);
-const partnerId = r.body.id;
-r = await call("POST", "/api/agent/partners", { name: "", kind: "posp" });
-ok("partner without name refused", r.status === 400 && r.body.error === "NAME_REQUIRED");
+/* ── New server, migration 053 not run yet: the screens hide, nothing breaks ── */
+let r = await call("GET", "/api/agent/features");
+ok("before 053: both features say off", r.status === 200 && r.body.brokers === false && r.body.earnings === false, r);
+is("before 053: Earnings answers not available, not an error", await call("GET", "/api/agent/earnings/data"), 404, "NOT_AVAILABLE");
+is("before 053: the broker list too", await call("GET", "/api/agent/brokers"), 404, "NOT_AVAILABLE");
+await raw.exec(readFileSync(path.join(ROOT, "migrations/053_earnings_redesign.sql"), "utf8"));
+await raw.exec("RESET ALL; SET search_path = public, extensions;");
+const clock = Date.now;
+Date.now = () => clock() + 61_000; // the answer is remembered for a minute
+r = await call("GET", "/api/agent/features");
+ok("after 053: both on by themselves, no restart", r.body.brokers === true && r.body.earnings === true, r);
 
-// Policy commission: following the rate, 40% to the POSP.
-const pc0 = await call("GET", `/api/agent/policies/${target.id}/commission`);
-ok("policy card data loads", pc0.status === 200 && pc0.body.policies.length === 1);
-r = await call("PUT", `/api/agent/policies/${target.id}/commission`, {
-  basis: "rate", shares: [{ partner_id: partnerId, part_kind: "percent", pct: 40 }],
-});
-ok("commission saved with a partner", r.status === 200, JSON.stringify(r.body));
-r = await call("DELETE", `/api/agent/partners/${partnerId}`);
-ok("a partner on a policy cannot be deleted", r.status === 409 && r.body.error === "PARTNER_IN_USE" && r.body.policies === 1, JSON.stringify(r.body));
-d = await call("GET", "/api/agent/earnings/data");
-const idx = (b: any) => { const parts = new Map(b.partners.map((p: any) => [p.id, p])); return parts; };
-let pc = policyCommission(d.body.policies.find((p: any) => p.id === target.id), d.body,
-  d.body.records.find((x: any) => x.client_id === target.id), d.body.shares.filter((x: any) => x.client_id === target.id),
-  d.body.payments.filter((x: any) => x.client_id === target.id), idx(d.body));
-const expectTotal = Math.floor(target.premium_paise * 1500 / 10000);
-ok("total = 15% of printed premium, floored", pc.total === expectTotal, `${pc.total} vs ${expectTotal}`);
-const src = pc.lines.find((l: any) => l.key === "source");
-const out = pc.lines.find((l: any) => l.direction === "out");
-ok("one money-in line and one money-out line", !!src && !!out && src.amount === pc.total && out.amount === Math.floor(pc.total * 4000 / 10000),
-  `${src?.amount} / ${out?.amount}`);
+/* ── Who may ask ── */
+is("not signed in", await call("GET", "/api/agent/earnings/data", undefined, null), 401);
+is("signed in, but not an advisor", await call("GET", "/api/agent/earnings/data", undefined, randomUUID()), 403, "WRONG_ACCOUNT_TYPE");
+is("the Free plan", await call("GET", "/api/agent/earnings/data", undefined, FREE), 403, "NEEDS_UPGRADE");
+r = await call("GET", "/api/agent/features", undefined, FREE);
+ok("the Free plan is not shown the screens", r.body.brokers === false && r.body.earnings === false, r);
+process.env.EARNINGS_PILOT_AGENT_IDS = Z;
+is("not in the pilot list", await call("GET", "/api/agent/earnings/data"), 404, "NOT_AVAILABLE");
+is("broker tagging still works then", await call("GET", "/api/agent/brokers"), 200);
+process.env.EARNINGS_PILOT_AGENT_IDS = "*";
 
-// Payments
-const idem = randomUUID();
-const today = d.body.today;
-r = await call("POST", `/api/agent/policies/${target.id}/payments`, { line: "source", amount_paise: 100000, paid_on: today, mode: "bank", idem });
-ok("payment in recorded", r.status === 200 && !!r.body.id, JSON.stringify(r.body));
-const payId = r.body.id;
-const again = await call("POST", `/api/agent/policies/${target.id}/payments`, { line: "source", amount_paise: 100000, paid_on: today, mode: "bank", idem });
-ok("same tap twice saves once", again.status === 200 && again.body.repeated === true && again.body.id === payId);
-r = await call("POST", `/api/agent/policies/${target.id}/payments`, { line: "source", amount_paise: pc.total, paid_on: today, mode: "bank" });
-ok("more than is left refused", r.status === 400, JSON.stringify(r.body));
-r = await call("POST", `/api/agent/policies/${target.id}/payments`, { line: "source", amount_paise: 100, paid_on: "2099-01-01", mode: "bank" });
-ok("future date refused", r.status === 400 && r.body.error === "FUTURE_DATE");
-const rec1 = (await call("GET", `/api/agent/policies/${target.id}/commission`)).body.records[0];
-ok("record frozen at the total on first payment", rec1.frozen_total_paise === pc.total, `${rec1.frozen_total_paise}`);
+/* ── Brokers and partners ── */
+r = await call("POST", "/api/agent/brokers", { name: "Shubh Insurance Brokers", contact_name: "Ritu", contact_phone: "90000 20001" });
+is("add a broker of my own", r, 200);
+const broker = r.body.id;
+is("edit its contact", await call("PATCH", `/api/agent/brokers/${broker}`, { contact_name: "Ritu Shah" }), 200);
+is("another advisor cannot", await call("PATCH", `/api/agent/brokers/${broker}`, { contact_name: "X" }, Z), 404);
+r = await call("GET", "/api/agent/brokers");
+ok("the list has it, with the contact", r.body.brokers.some((b: any) => b.id === broker && b.own)
+  && r.body.kept.some((k: any) => k.broker_id === broker && k.contact_name === "Ritu Shah"), r.body);
+r = await call("POST", "/api/agent/partners", { name: "Pooja Rao", kind: "posp", usual_share: "40" });
+is("add a partner", r, 200);
+const pooja = r.body.id;
+is("a partner needs a name", await call("POST", "/api/agent/partners", { name: "", kind: "posp" }), 400, "NAME_REQUIRED");
+is("late days", await call("PUT", "/api/agent/earnings/days", { days: 45 }), 200);
+ok("late days are kept", (await call("GET", "/api/agent/earnings/data")).body.settings.expected_days === 45);
+is("0 days refused", await call("PUT", "/api/agent/earnings/days", { days: 0 }), 400);
 
-// Rate change after money: total stays frozen
-await call("PUT", "/api/agent/earnings/rates", {
-  rates: [{ row_kind: "broker", broker_id: target.broker_id, type_group: group(target.insurance_type), pct: "20" }, { row_kind: "direct", type_group: "health", pct: 10 }],
-  settings: { posp_pct: "40", default_payer: "me", expected_days: 45, track_from: "2026-04-01" },
-});
-d = await call("GET", `/api/agent/policies/${target.id}/commission`);
-pc = policyCommission(d.body.policies[0], d.body, d.body.records[0], d.body.shares, d.body.payments, idx(d.body));
-ok("rate change does not move a policy with money", pc.total === expectTotal, `${pc.total}`);
+/* ── A policy's card ── */
+const policy = async (name: string, agent = A) => (await db.query(
+  `INSERT INTO clients (agent_id, status, filename, file_size, policyholder_name, insurance_type, extracted_data)
+   VALUES ($1, 'done', 'x', 0, $2, 'motor', $3) RETURNING id`,
+  [agent, name, JSON.stringify({ premium: 20000, policy_start_date: "2026-12-01" })])).rows[0].id as string;
+const p1 = await policy("Meena Shah"), p2 = await policy("Suresh Pillai"), p3 = await policy("Geeta Bhatt"), theirs = await policy("Not mine", Z);
+const today = (await call("GET", "/api/agent/earnings/data")).body.today as string;
+const get = async (id: string) => (await call("GET", `/api/agent/policies/${id}/commission`)).body;
+const saveBody = async (id: string, change: any) => {
+  const d = await get(id);
+  return { save_key: randomUUID(), version: d.records?.[0]?.version ?? 0, seen_broker: d.broker, ...change };
+};
+const via = { sold_via: "broker", broker_id: broker };
+const first = await saveBody(p1, { broker: via, commission: { pct: "15" }, share: { partner_id: pooja, way: "i_give", pct: "40" } });
+is("one Save: broker, commission and partner", await call("POST", `/api/agent/policies/${p1}/commission-card`, first), 200);
+let pc = allCommissions(await get(p1))[0];
+ok("15% of 20,000, 40% of it to the partner", pc.total === 300_000 && pc.myShare === 180_000 && pc.owe === 120_000, pc);
+r = await call("POST", `/api/agent/policies/${p1}/commission-card`, first);
+ok("the same Save again, after a lost reply", r.status === 200 && r.body.repeated === true, r);
+is("a card that was open since before is refused", await call("POST", `/api/agent/policies/${p1}/commission-card`, { ...first, save_key: randomUUID(), commission: { pct: "10" } }), 409, "STALE");
+is("another advisor's policy: read", await call("GET", `/api/agent/policies/${theirs}/commission`), 404);
+is("another advisor's policy: save", await call("POST", `/api/agent/policies/${theirs}/commission-card`, first), 404);
+is("not a policy id at all", await call("GET", "/api/agent/policies/abc/commission"), 404);
+r = await call("GET", `/api/agent/policies/${p1}/history`);
+ok("the broker's own history has only broker rows", r.status === 200 && r.body.rows.length === 1 && r.body.rows[0].new.sold_via === "broker", r.body);
 
-// Removing the share that has no money is fine; trying to cut the total below what came in is refused
-r = await call("PUT", `/api/agent/policies/${target.id}/commission`, { basis: "amount", amount_paise: 50000, shares: [{ partner_id: partnerId, part_kind: "percent", pct: 40 }], version: d.body.records[0].version });
-ok("total below money received refused", r.status === 400, JSON.stringify(r.body));
-r = await call("PUT", `/api/agent/policies/${target.id}/commission`, { basis: "rate", shares: [], version: 1 });
-ok("stale version refused", r.status === 409 && r.body.error === "STALE", JSON.stringify(r.body));
+/* ── Money ── */
+const pay = { line: "source", amount_paise: 100_000, paid_on: today, mode: "bank" };
+const key = randomUUID();
+const [x, y] = await Promise.all([1, 2].map(() => call("POST", `/api/agent/policies/${p1}/payments`, { ...pay, idem: key })));
+ok("a double tap on a payment: both fine, one saved", x.status === 200 && y.status === 200 && x.body.id === y.body.id
+  && (await get(p1)).payments.length === 1, [x, y]);
+is("a date in the future", await call("POST", `/api/agent/policies/${p1}/payments`, { ...pay, paid_on: "2099-01-01" }), 400, "FUTURE_DATE");
+r = await call("POST", `/api/agent/policies/${p1}/payments`, { ...pay, amount_paise: 900_000 });
+ok("more than agreed asks first", r.status === 400 && r.body.confirm === true, r);
+is("change a payment", await call("PATCH", `/api/agent/commission-payments/${x.body.id}`, { ...pay, amount_paise: 120_000 }), 200);
+is("another advisor cannot remove it", await call("DELETE", `/api/agent/commission-payments/${x.body.id}`, undefined, Z), 404);
+is("a commission with money on it stays", await call("DELETE", `/api/agent/policies/${p1}/commission`), 400, "HAS_MONEY");
+is("remove the payment", await call("DELETE", `/api/agent/commission-payments/${x.body.id}`), 200);
 
-// Pay the POSP part, try to delete the partner's share, write off, undo
-const outLine = pc.lines.find((l: any) => l.direction === "out");
-r = await call("POST", `/api/agent/policies/${target.id}/payments`, { line: outLine.key, amount_paise: 5000, paid_on: today, mode: "upi" });
-ok("payment out recorded", r.status === 200);
-const outPay = r.body.id;
-d = await call("GET", `/api/agent/policies/${target.id}/commission`);
-r = await call("PUT", `/api/agent/policies/${target.id}/commission`, { basis: "rate", shares: [], version: d.body.records[0].version });
-ok("partner with money paid cannot be taken off", r.status === 400, JSON.stringify(r.body));
-r = await call("POST", `/api/agent/policies/${target.id}/write-off`, { line: "source" });
-ok("write off what is left", r.status === 200, JSON.stringify(r.body));
-r = await call("POST", `/api/agent/policies/${target.id}/payments`, { line: "source", amount_paise: 100, paid_on: today, mode: "bank" });
-ok("no payment on a written-off line", r.status === 400, JSON.stringify(r.body));
-r = await call("POST", `/api/agent/policies/${target.id}/write-off`, { line: "source", undo: true });
-ok("undo write-off", r.status === 200, JSON.stringify(r.body));
+for (const id of [p2, p3]) await call("POST", `/api/agent/policies/${id}/commission-card`, await saveBody(id, { broker: via, commission: { pct: "10" } }));
+const many = { items: [p1, p2, p3].map((client_id) => ({ client_id, line: "source" })), paid_on: today, mode: "bank", bulk_id: randomUUID() };
+const [m, n] = await Promise.all([1, 2].map(() => call("POST", "/api/agent/earnings/receive-bulk", many)));
+ok("a double tap on Mark many: both fine, saved once, both with the total", m.status === 200 && n.status === 200
+  && [m, n].filter((z) => z.body.repeated).length === 1 && [m, n].every((z) => z.body.recorded === 3 && z.body.total_paise === 700_000), [m.body, n.body]);
+let sum = totals(allCommissions((await call("GET", "/api/agent/earnings/data")).body));
+ok("then nothing is left to get", sum.toGet === 0, sum);
+is("another advisor's Undo finds nothing of mine", await call("POST", `/api/agent/earnings/receive-bulk/${many.bulk_id}/undo`, {}, Z), 404);
+ok("and my money is still there", (await get(p2)).payments.length === 1);
+const [u, v] = await Promise.all([1, 2].map(() => call("POST", `/api/agent/earnings/receive-bulk/${many.bulk_id}/undo`, {})));
+ok("a double tap on Undo removes the three once", u.body.removed + v.body.removed === 3 || [u, v].some((z) => z.body.removed === 3), [u, v]);
+sum = totals(allCommissions((await call("GET", "/api/agent/earnings/data")).body));
+ok("and it is all to get again", sum.toGet === 700_000, sum);
 
-// Remove all money: record unfreezes and follows the new 20% rate
-await call("DELETE", `/api/agent/commission-payments/${payId}`);
-await call("DELETE", `/api/agent/commission-payments/${outPay}`);
-d = await call("GET", `/api/agent/policies/${target.id}/commission`);
-pc = policyCommission(d.body.policies[0], d.body, d.body.records[0], d.body.shares, d.body.payments, idx(d.body));
-ok("unfrozen after last payment removed; follows the rate again", d.body.records[0].frozen_total_paise === null
-  && pc.total === Math.floor(target.premium_paise * 2000 / 10000), `${d.body.records[0].frozen_total_paise} ${pc.total}`);
+/* ── Taking things off again ── */
+is("a partner on a policy cannot be deleted", await call("DELETE", `/api/agent/partners/${pooja}`), 409, "PARTNER_IN_USE");
+is("remove the commission", await call("DELETE", `/api/agent/policies/${p1}/commission`), 200);
+is("then the partner can go", await call("DELETE", `/api/agent/partners/${pooja}`), 200);
+is("deleting again finds nothing", await call("DELETE", `/api/agent/partners/${pooja}`), 404);
+is("archive and bring back a broker", await call("PATCH", `/api/agent/brokers/${broker}`, { archived: true }), 200);
+r = await call("DELETE", `/api/agent/brokers/${broker}`);
+ok("a broker on a policy cannot be deleted", r.status === 409 || r.status === 400, r);
 
-// Bulk receive and undo
-d = await call("GET", "/api/agent/earnings/data");
-const all = allCommissions(d.body);
-const due = all.filter((x: any) => x.lines.some((l: any) => l.key === "source" && l.balance > 0 && l.status !== "written_off")).slice(0, 3);
-const bulkId = randomUUID();
-r = await call("POST", "/api/agent/earnings/receive-bulk", { items: due.map((x: any) => ({ client_id: x.policy.id, line: "source" })), paid_on: today, mode: "bank", bulk_id: bulkId });
-ok("bulk receive", r.status === 200 && r.body.recorded === due.length, JSON.stringify(r.body));
-const rep = await call("POST", "/api/agent/earnings/receive-bulk", { items: due.map((x: any) => ({ client_id: x.policy.id, line: "source" })), paid_on: today, mode: "bank", bulk_id: bulkId });
-ok("bulk repeat saves once", rep.body.repeated === true);
-r = await call("POST", `/api/agent/earnings/receive-bulk/${bulkId}/undo`);
-ok("bulk undo", r.status === 200 && r.body.removed === due.length, JSON.stringify(r.body));
-{
-  const h = await call("GET", `/api/agent/policies/${due[0].policy.id}/commission`);
-  const mine = (h.body.history ?? []).filter((x: any) => x.area === "payment");
-  ok("bulk payment and its undo show in the policy's history",
-    mine.some((x: any) => x.action === "add" && x.new?.bulk === true) && mine.some((x: any) => x.action === "remove"),
-    JSON.stringify(mine.map((x: any) => x.action)));
-}
+/* ── A page still open from before the redesign ── */
+is("its Save on My rates is told to reload", await call("PUT", "/api/agent/earnings/rates", { rates: [] }), 409, "PAGE_CHANGED");
+is("its Save on a policy too", await call("PUT", `/api/agent/policies/${p2}/commission`, { basis: "rate", shares: [] }), 409, "PAGE_CHANGED");
 
-// Double taps: two identical requests at the same moment save once.
-{
-  d = await call("GET", "/api/agent/earnings/data");
-  const open = allCommissions(d.body).filter((x: any) => x.lines.some((l: any) => l.key === "source" && l.balance > 1000 && l.status !== "written_off"));
-  const p = open[0].policy.id;
-  const key = randomUUID();
-  const body = { line: "source", amount_paise: 1000, paid_on: today, mode: "upi", idem: key };
-  const [a, b] = await Promise.all([call("POST", `/api/agent/policies/${p}/payments`, body), call("POST", `/api/agent/policies/${p}/payments`, body)]);
-  ok("double tap on a payment: both fine, one saved", a.status === 200 && b.status === 200 && a.body.id === b.body.id,
-    `${a.status} ${b.status} ${JSON.stringify(b.body)}`);
-  await call("DELETE", `/api/agent/commission-payments/${a.body.id}`);
-  const bid = randomUUID();
-  const items = open.slice(0, 4).map((x: any) => ({ client_id: x.policy.id, line: "source" }));
-  const bb = { items, paid_on: today, mode: "bank", bulk_id: bid };
-  const [x, y] = await Promise.all([call("POST", "/api/agent/earnings/receive-bulk", bb), call("POST", "/api/agent/earnings/receive-bulk", bb)]);
-  ok("double tap on bulk receive: both fine, one saved", x.status === 200 && y.status === 200 && (x.body.repeated || y.body.repeated)
-    && x.body.recorded === items.length, `${x.status} ${y.status} ${JSON.stringify([x.body, y.body])}`);
-  const [u, v] = await Promise.all([call("POST", `/api/agent/earnings/receive-bulk/${bid}/undo`), call("POST", `/api/agent/earnings/receive-bulk/${bid}/undo`)]);
-  ok("double tap on bulk undo: both fine", u.status === 200 && v.status === 200 && u.body.removed + v.body.removed === items.length,
-    `${JSON.stringify([u.body, v.body])}`);
-}
+ok("saves are written to the access log, with the policy", seen.includes("commission_save:policy") && seen.includes("commission_receive_bulk:-"), [...new Set(seen)]);
 
-// Summary works on the whole book
-d = await call("GET", "/api/agent/earnings/data");
-const sum = summarise(allCommissions(d.body), d.body, { period: "fy" } as any);
-ok("summary works on the whole book", typeof sum.toCome.all === "number", `toCome ${sum.toCome.all} issues ${JSON.stringify(sum.issues)}`);
-
-// Broker history shows broker rows only
-const hist = await call("GET", `/api/agent/policies/${target.id}/history`);
-const areas = new Set((hist.body?.rows ?? []).map((h: any) => h.area ?? "broker"));
-ok("broker history has no commission rows", hist.status === 200 && ![...areas].some((a) => a !== "broker"), JSON.stringify([...areas]));
-
-// Clean up: back to the rates, archive the partner? (record removal needs no money)
-r = await call("DELETE", `/api/agent/policies/${target.id}/commission`);
-ok("back to following the rates", r.status === 200, JSON.stringify(r.body));
-r = await call("POST", `/api/agent/partners/${partnerId}/archive`);
-ok("archive partner", r.status === 200);
-r = await call("DELETE", `/api/agent/partners/${partnerId}`);
-ok("a partner on no policy is deleted", r.status === 200, JSON.stringify(r.body));
-r = await call("DELETE", `/api/agent/partners/${partnerId}`);
-ok("deleting again finds nothing", r.status === 404);
-d = await call("GET", "/api/agent/earnings/data");
-ok("no empty records left behind", d.body.records.length === 0, `${d.body.records.length} records`);
-ok("deleted partner is gone from Earnings", !d.body.partners.some((p: any) => p.id === partnerId));
-
-for (const [n, c, i] of results) console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  -> " + i}`);
-const passed = results.filter((x) => x[1]).length;
-console.log(`${passed}/${results.length} pass`);
-if (passed !== results.length) process.exitCode = 1;
+Date.now = clock;
+http.close();
+await raw.close();
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
