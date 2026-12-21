@@ -21,7 +21,7 @@ import {
 import { DEMO_AGENT_ID, DEMO_EMAIL, exitPlayground, isPlaygroundMode } from "./mode";
 import { playgroundTeamApi } from "./teamSeed";
 import { demoManualBroker, playgroundBrokerApi, seedDemoBrokers } from "./brokerSeed";
-import { playgroundEarningsApi } from "./earningsSeed";
+import { playgroundEarningsApi, seedDemoEarnings } from "./earningsSeed";
 import { buildDemoDocumentRules } from "./policyTermsSeed";
 
 let store: Store | null = null;
@@ -31,6 +31,7 @@ export function getStore(): Store {
   if (!store) {
     store = buildSeed();
     seedDemoBrokers(store.clients);
+    seedDemoEarnings(store.clients);
   }
   return store;
 }

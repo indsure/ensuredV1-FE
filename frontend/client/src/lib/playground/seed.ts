@@ -1743,9 +1743,10 @@ export function buildSeed(): Store {
       });
     }
 
-    // Expiry walks from 47 days past to ~300 days out, so "expiring in 30 days"
-    // and "lapsed" are both genuinely populated rather than asserted.
-    const expiryDays = Math.round(47 - i * 3.6);
+    // Expiry walks from 47 days past to ~350 days out, so "expiring in 30 days" and "lapsed" are
+    // both genuinely populated rather than asserted, and the newest started two weeks ago, so
+    // Earnings has commission that is not late yet.
+    const expiryDays = Math.round(47 - i * 4.2);
     const inceptionDays = expiryDays + 365;
     // A health policy's cover has to fit the verdict written about it. Rotating
     // the sum insured independently of the profile is how the book came to hold
