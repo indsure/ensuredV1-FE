@@ -1,54 +1,44 @@
 /**
  * Commission and Earnings: every rule and every sum, in one place.
- * Plan: docs/plans/2026-12-16-broker-commission-earnings.md, sections 0a, 5, 18 (18.11 wins).
+ * Plan: docs/plans/2026-12-16-broker-commission-earnings.md, section 21 (it replaces 5 and 18).
  *
- * Entirely manual. Every input was typed or picked by the advisor: rates, partners, shares,
- * payments, write-offs. Nothing is read off a document or a statement, nothing is suggested.
+ * Entirely manual. Every input was typed or picked by the advisor. A policy has a commission only
+ * once the advisor saved one: nothing is counted from a usual %, last year's policy or a rate.
  *
- * Worked out when read, never stored by a batch: the server sends the advisor's rates, settings,
- * partners and policies with their commission records, shares and payments, and this module turns
- * them into lines and totals. The server uses the same module to check every write, so a number
- * shown and a number checked cannot differ.
+ * Worked out when read, never stored by a batch: the server sends the advisor's policies with their
+ * commission records, shares and payments, and this module turns them into lines and totals. The
+ * server uses the same module to check every write, so a number shown and a number checked cannot
+ * differ.
  *
  * Money in whole paise (integers). Percentages in basis points (15% = 1500). A % part is floored
  * to the paisa, so a 50/50 split of an odd total leaves the extra paisa with the advisor.
  * Dates "YYYY-MM-DD", today = India's date.
  *
- * Zero imports beyond commissionBase.ts.
+ * Not used any more, still sent for pages opened before the redesign: rates, track_from,
+ * posp_bp, partner_bp, default_payer, expected_on.
  */
 import { addDays, daysBetween, financialYearStart } from "./commissionBase";
 
 /* ── Inputs ─────────────────────────────────────────────────────────────── */
 
 export type TypeGroup = "health" | "motor" | "life" | "term" | "travel" | "others";
-export const TYPE_GROUPS: TypeGroup[] = ["health", "motor", "life", "term", "travel", "others"];
 
 export function typeGroup(insuranceType: string | null | undefined): TypeGroup {
   const t = (insuranceType || "health").toLowerCase();
   return t === "health" || t === "motor" || t === "life" || t === "term" || t === "travel" ? t : "others";
 }
 
-export type RowKind = "broker" | "direct" | "any_other";
-
-export interface RateRow {
-  row_kind: RowKind;
-  broker_id: string | null;
-  type_group: TypeGroup;
-  /** Basis points: 15% = 1500. 0 is allowed ("I earn nothing on this"). */
-  bp: number;
-}
-
 export interface Settings {
   posp_bp: number | null;
   partner_bp: number | null;
   default_payer: "me" | "partner";
+  /** Money is late this many days after the policy starts. */
   expected_days: number;
-  /** Lines expected before this day, with no money recorded, read "Before tracking" (D18). */
   track_from: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  posp_bp: null, partner_bp: null, default_payer: "me", expected_days: 45, track_from: null,
+  posp_bp: null, partner_bp: null, default_payer: "me", expected_days: 60, track_from: null,
 };
 
 export interface Partner {
@@ -73,21 +63,21 @@ export interface PolicyIn {
   start: string | null;
 }
 
-/** The advisor's own entry for one policy. Exists only once they acted on its commission. */
+/** The advisor's own entry for one policy. */
 export interface CommissionRecord {
   client_id: string;
+  /** "rate" = nothing typed yet (the record exists for another reason, such as a payment). */
   basis: "rate" | "percent" | "amount";
   bp: number | null;
   amount_paise: number | null;
-  /** The partner the broker pays, when "the partner gets paid"; null = the broker pays me. */
+  /** The partner who sold it and gets the broker's money; null = the broker pays me. */
   holder_partner_id: string | null;
-  /** Changes which month the commission is counted in. */
+  /** "When did it start?", asked only when the policy itself has no start date. */
   earned_on: string | null;
-  /** When the money should come, for every line of this policy. */
   expected_on: string | null;
-  /** Written off: the source line's unpaid part will not come. */
+  /** Written off before the redesign: the unpaid part will not come. */
   written_off_at: string | null;
-  /** Set on the first payment or write-off: the total stops following rates and premium edits. */
+  /** Set on the first payment: the total stops following premium edits. */
   frozen_total_paise: number | null;
   note: string | null;
   version: number;
@@ -100,14 +90,13 @@ export interface Share {
   part_kind: "percent" | "amount";
   bp: number | null;
   amount_paise: number | null;
-  /** Not payable: the partner let the unpaid part go. */
   written_off_at: string | null;
 }
 
 export interface Payment {
   id: string;
   client_id: string;
-  /** Null = the policy's source line (from the broker, the insurer, or the partner who holds it). */
+  /** Null = the policy's source line (from the broker, the insurer, or the partner who sold it). */
   share_id: string | null;
   amount_paise: number;
   paid_on: string;
@@ -120,7 +109,6 @@ export interface Payment {
 export interface Book {
   today: string;
   settings: Settings;
-  rates: RateRow[];
   partners: Partner[];
   policies: PolicyIn[];
   records: CommissionRecord[];
@@ -128,53 +116,13 @@ export interface Book {
   payments: Payment[];
 }
 
-/* ── Rates ──────────────────────────────────────────────────────────────── */
+/* ── One policy ─────────────────────────────────────────────────────────── */
 
-export type Issue = "needs_broker" | "needs_rate" | "needs_premium" | "needs_date" | "needs_look";
+/** Why there is no commission to show: none typed yet; a % but no premium; parts above the total. */
+export type Issue = "not_added" | "needs_premium" | "needs_look";
 
-export type RateSource =
-  | { kind: "frozen" }
-  | { kind: "hand_amount" }
-  | { kind: "hand_percent"; bp: number }
-  | { kind: "rate"; row: RowKind; broker_id: string | null; group: TypeGroup; bp: number };
-
-/** Which rate row applies (18.3): the broker's own row, Direct, else "Any other broker". */
-export function findRate(p: Pick<PolicyIn, "sold_via" | "broker_id" | "insurance_type">, rates: RateRow[]):
-  { row: RowKind; broker_id: string | null; group: TypeGroup; bp: number } | null {
-  const group = typeGroup(p.insurance_type);
-  const pick = (kind: RowKind, broker: string | null) =>
-    rates.find((r) => r.row_kind === kind && r.type_group === group && (kind !== "broker" || r.broker_id === broker));
-  let hit: RateRow | undefined;
-  if (p.sold_via === "direct") hit = pick("direct", null);
-  else if (p.sold_via === "broker") hit = pick("broker", p.broker_id) ?? pick("any_other", null);
-  else if (p.sold_via === "other") hit = pick("any_other", null);
-  return hit ? { row: hit.row_kind, broker_id: hit.broker_id, group, bp: hit.bp } : null;
-}
-
-/** floor(total x bp / 10000) in paise, exact for any total below 9e11 paise. */
-export const partOf = (total: number, bp: number) => Math.floor((total * bp) / 10_000);
-
-/** The policy's total commission, or why there is none. */
-export function policyTotal(p: PolicyIn, rec: CommissionRecord | undefined, rates: RateRow[]):
-  { total: number; source: RateSource } | { issue: Issue } {
-  if (rec?.frozen_total_paise != null) return { total: rec.frozen_total_paise, source: { kind: "frozen" } };
-  if (rec?.basis === "amount" && rec.amount_paise != null) return { total: rec.amount_paise, source: { kind: "hand_amount" } };
-  if (rec?.basis === "percent" && rec.bp != null) {
-    if (p.premium_paise == null) return { issue: "needs_premium" };
-    return { total: partOf(p.premium_paise, rec.bp), source: { kind: "hand_percent", bp: rec.bp } };
-  }
-  if (!p.sold_via) return { issue: "needs_broker" };
-  const rate = findRate(p, rates);
-  if (!rate) return { issue: "needs_rate" };
-  if (p.premium_paise == null) return { issue: "needs_premium" };
-  return { total: partOf(p.premium_paise, rate.bp), source: { kind: "rate", ...rate } };
-}
-
-/* ── Lines ──────────────────────────────────────────────────────────────── */
-
-export type LineStatus =
-  | "written_off" | "not_payable" | "received" | "paid"
-  | "before_tracking" | "late" | "part" | "not_due";
+/** Money in: late / part / waiting / received. Money to a partner: waiting (for the broker) / pay_now / paid. */
+export type LineStatus = "waiting" | "part" | "late" | "received" | "pay_now" | "paid" | "written_off";
 
 export interface Line {
   /** "source" or the share id: what a payment is recorded against. */
@@ -184,13 +132,13 @@ export interface Line {
   /** Who the money moves with. */
   from: { kind: "broker" | "insurer" | "other_broker" | "partner"; partner_id: string | null };
   amount: number;
-  expected: string | null;
   paid: number;
-  balance: number;
-  /** The unpaid part given up (written off / not payable), 0 otherwise. */
-  dropped: number;
+  /** What is still to move. Never below 0; 0 once written off. */
+  left: number;
   status: LineStatus;
   daysLate: number;
+  /** The newest payment's date. */
+  lastPaidOn: string | null;
 }
 
 export interface PolicyCommission {
@@ -198,54 +146,59 @@ export interface PolicyCommission {
   record: CommissionRecord | null;
   issue: Issue | null;
   total: number;
-  source: RateSource | null;
-  earnedOn: string | null;
+  /** The policy's start, or the date the advisor typed when it has none. */
+  start: string | null;
+  /** From this day on, money not received is late. */
+  expected: string | null;
   parts: { share: Share; partner: Partner | null; amount: number }[];
-  /** Agreed share: total minus every partner's part. */
+  partsTotal: number;
   myShare: number;
+  /** Step 3 on the card: only me, I give a partner a share, or a partner sold it. */
+  way: "only_me" | "i_give" | "they_sold";
   lines: Line[];
-  /** Has any payment or write-off: the total is (or becomes) frozen. */
+  /** Still to get, and how much of the total I still owe partners. */
+  toGet: number;
+  owe: number;
+  /** Has any payment or write-off: the total is fixed. */
   moneyRecorded: boolean;
-  /** "own" | "posp" | "agent" | "both": where this policy's earnings come from. */
-  via: "own" | "posp" | "agent" | "both";
 }
 
-function lineStatus(direction: "in" | "out", amount: number, paid: number, writtenOff: boolean,
-  expected: string | null, s: Settings, today: string): { status: LineStatus; daysLate: number } {
-  const balance = amount - paid;
-  if (balance > 0 && writtenOff) return { status: direction === "in" ? "written_off" : "not_payable", daysLate: 0 };
-  if (balance <= 0) return { status: direction === "in" ? "received" : "paid", daysLate: 0 };
-  if (paid === 0 && expected && s.track_from && expected < s.track_from) return { status: "before_tracking", daysLate: 0 };
-  if (expected && expected < today) return { status: "late", daysLate: daysBetween(expected, today) };
-  if (paid > 0) return { status: "part", daysLate: 0 };
-  return { status: "not_due", daysLate: 0 };
+/** floor(total x bp / 10000) in paise, exact for any total below 9e11 paise. */
+export const partOf = (total: number, bp: number) => Math.floor((total * bp) / 10_000);
+
+/** Advisors see and type whole rupees, so a gap under one rupee is not money still to move. */
+const UNDER_A_RUPEE = 99;
+
+export function leftOf(amount: number, paid: number): number {
+  const left = amount - paid;
+  return left <= 0 || (paid > 0 && left <= UNDER_A_RUPEE) ? 0 : left;
 }
 
-/** Index the book once: many policies, many lookups. */
-export function indexBook(b: Book) {
-  const rec = new Map(b.records.map((r) => [r.client_id, r]));
-  const shares = new Map<string, Share[]>();
-  for (const s of b.shares) shares.set(s.client_id, [...(shares.get(s.client_id) ?? []), s]);
-  const pays = new Map<string, Payment[]>();
-  for (const p of b.payments) pays.set(p.client_id, [...(pays.get(p.client_id) ?? []), p]);
-  const partners = new Map(b.partners.map((p) => [p.id, p]));
-  return { rec, shares, pays, partners };
+export function policyTotal(p: PolicyIn, rec: CommissionRecord | undefined): { total: number } | { issue: Issue } {
+  if (rec?.frozen_total_paise != null) return { total: rec.frozen_total_paise };
+  if (rec?.basis === "amount" && rec.amount_paise != null) return { total: rec.amount_paise };
+  if (rec?.basis === "percent" && rec.bp != null) {
+    return p.premium_paise == null ? { issue: "needs_premium" } : { total: partOf(p.premium_paise, rec.bp) };
+  }
+  return { issue: "not_added" };
 }
 
-/** One policy's commission: total, parts, my share, lines with status. */
+/** One policy's commission: total, parts, my share, money lines. */
 export function policyCommission(
-  p: PolicyIn, b: Pick<Book, "today" | "settings" | "rates">,
+  p: PolicyIn, b: Pick<Book, "today" | "settings">,
   rec: CommissionRecord | undefined, shares: Share[], payments: Payment[], partners: Map<string, Partner>,
 ): PolicyCommission {
-  const earnedOn = rec?.earned_on ?? p.start;
-  const moneyRecorded = payments.length > 0 || !!rec?.written_off_at || shares.some((s) => !!s.written_off_at);
+  const start = p.start ?? rec?.earned_on ?? null;
+  const expected = start ? addDays(start, b.settings.expected_days) : null;
+  const holderId = rec?.holder_partner_id ?? null;
   const base: PolicyCommission = {
-    policy: p, record: rec ?? null, issue: null, total: 0, source: null, earnedOn,
-    parts: [], myShare: 0, lines: [], moneyRecorded, via: "own",
+    policy: p, record: rec ?? null, issue: null, total: 0, start, expected, parts: [], partsTotal: 0, myShare: 0,
+    way: shares.length === 0 ? "only_me" : holderId ? "they_sold" : "i_give",
+    lines: [], toGet: 0, owe: 0,
+    moneyRecorded: payments.length > 0 || !!rec?.written_off_at || shares.some((s) => !!s.written_off_at),
   };
-  const t = policyTotal(p, rec, b.rates);
+  const t = policyTotal(p, rec);
   if ("issue" in t) return { ...base, issue: t.issue };
-  if (!earnedOn) return { ...base, issue: "needs_date", total: t.total, source: t.source };
 
   const total = t.total;
   const parts = shares.map((s) => ({
@@ -253,284 +206,268 @@ export function policyCommission(
     partner: partners.get(s.partner_id) ?? null,
     amount: s.part_kind === "percent" ? partOf(total, s.bp ?? 0) : s.amount_paise ?? 0,
   }));
-  const partSum = parts.reduce((a, x) => a + x.amount, 0);
-  const kinds = new Set(parts.map((x) => x.partner?.kind));
-  const via = parts.length === 0 ? "own" : kinds.has("posp") && kinds.has("agent") ? "both" : kinds.has("posp") ? "posp" : "agent";
-  if (partSum > total || parts.some((x) => x.amount <= 0)) {
-    return { ...base, issue: "needs_look", total, source: t.source, parts, via };
-  }
+  const partsTotal = parts.reduce((a, x) => a + x.amount, 0);
+  if (partsTotal > total) return { ...base, issue: "needs_look", total, parts, partsTotal };
 
-  const expected = rec?.expected_on ?? (p.start ? addDays(p.start, b.settings.expected_days) : null);
-  const paidOn = (key: string | null) => payments.filter((x) => x.share_id === key).reduce((a, x) => a + x.amount_paise, 0);
   const lines: Line[] = [];
-  const make = (key: string, direction: "in" | "out", from: Line["from"], amount: number, writtenOff: boolean) => {
-    const paid = paidOn(key === "source" ? null : key);
-    const st = lineStatus(direction, amount, paid, writtenOff, expected, b.settings, b.today);
-    const balance = amount - paid;
+  const add = (key: string, direction: "in" | "out", from: Line["from"], amount: number, writtenOff: boolean, brokerPaid: boolean) => {
+    const mine = payments.filter((x) => (x.share_id ?? "source") === key);
+    const paid = mine.reduce((a, x) => a + x.amount_paise, 0);
+    if (amount <= 0 && paid <= 0) return;
+    const open = leftOf(amount, paid);
+    const status: LineStatus = open === 0 ? (direction === "in" ? "received" : "paid")
+      : writtenOff ? "written_off"
+      : direction === "out" ? (brokerPaid ? "pay_now" : "waiting")
+      : expected && expected < b.today ? "late" : paid > 0 ? "part" : "waiting";
     lines.push({
-      key, client_id: p.id, direction, from, amount, expected, paid, balance,
-      dropped: writtenOff && balance > 0 ? balance : 0, status: st.status, daysLate: st.daysLate,
+      key, client_id: p.id, direction, from, amount, paid, left: writtenOff ? 0 : open, status,
+      daysLate: status === "late" ? daysBetween(expected as string, b.today) : 0,
+      lastPaidOn: mine.reduce<string | null>((a, x) => (!a || x.paid_on > a ? x.paid_on : a), null),
     });
   };
 
-  const holder = rec?.holder_partner_id ? parts.find((x) => x.share.partner_id === rec.holder_partner_id) : undefined;
-  const sourceKind: Line["from"]["kind"] =
-    p.sold_via === "direct" ? "insurer" : p.sold_via === "other" ? "other_broker" : "broker";
+  // When a partner sold it, the broker pays them and they pass on everything but their own part.
+  const holder = holderId ? parts.find((x) => x.share.partner_id === holderId) : undefined;
   if (holder) {
-    // The broker pays the partner, who passes on everything but their own part.
-    const amount = total - holder.amount;
-    if (amount > 0) make("source", "in", { kind: "partner", partner_id: holder.share.partner_id }, amount, !!rec?.written_off_at);
-  } else if (total > 0) {
-    make("source", "in", { kind: sourceKind, partner_id: null }, total, !!rec?.written_off_at);
+    add("source", "in", { kind: "partner", partner_id: holder.share.partner_id }, total - holder.amount, !!rec?.written_off_at, false);
+  } else {
+    const kind = p.sold_via === "direct" ? "insurer" : p.sold_via === "other" ? "other_broker" : "broker";
+    add("source", "in", { kind, partner_id: null }, total, !!rec?.written_off_at, false);
   }
+  const brokerPaid = lines.every((l) => l.left === 0);
   for (const x of parts) {
     if (x === holder) continue;
-    make(x.share.id, "out", { kind: "partner", partner_id: x.share.partner_id }, x.amount, !!x.share.written_off_at);
+    add(x.share.id, "out", { kind: "partner", partner_id: x.share.partner_id }, x.amount, !!x.share.written_off_at, brokerPaid);
   }
-  return { ...base, total, source: t.source, parts, myShare: total - partSum, lines, via };
+  const sum = (d: "in" | "out") => lines.reduce((a, l) => (l.direction === d ? a + l.left : a), 0);
+  return { ...base, total, parts, partsTotal, myShare: total - partsTotal, lines, toGet: sum("in"), owe: sum("out") };
+}
+
+/** Saved before the redesign in a way the card cannot show: it must not be saved over. */
+export function cardCannotShow(rec: CommissionRecord | null | undefined, shares: Share[]): boolean {
+  return shares.length > 1 || shares.some((s) => s.part_kind !== "percent" || !!s.written_off_at) || !!rec?.written_off_at
+    || (!!rec?.holder_partner_id && !shares.some((s) => s.partner_id === rec.holder_partner_id));
 }
 
 export function allCommissions(b: Book): PolicyCommission[] {
-  const ix = indexBook(b);
-  return b.policies.map((p) =>
-    policyCommission(p, b, ix.rec.get(p.id), ix.shares.get(p.id) ?? [], ix.pays.get(p.id) ?? [], ix.partners));
+  const group = <T extends { client_id: string }>(list: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const x of list) { const had = m.get(x.client_id); if (had) had.push(x); else m.set(x.client_id, [x]); }
+    return m;
+  };
+  const rec = new Map(b.records.map((r) => [r.client_id, r]));
+  const shares = group(b.shares), pays = group(b.payments);
+  const partners = new Map(b.partners.map((p) => [p.id, p]));
+  return b.policies.map((p) => policyCommission(p, b, rec.get(p.id), shares.get(p.id) ?? [], pays.get(p.id) ?? [], partners));
 }
 
-/* ── Filters and periods ────────────────────────────────────────────────── */
+/**
+ * Whole rupees for one policy, so the two parts shown always add up to the commission shown. The part
+ * that is really paid over is the rounded one, so it reads the same as its payment: the partner's when
+ * I pay them, mine when the partner sold it and pays me.
+ */
+export function wholeRupees(total: number, partnerPart: number, theySold = false): { total: number; partner: number; mine: number } {
+  const t = Math.round(total / 100);
+  const mine = theySold ? Math.round((total - partnerPart) / 100) : t - Math.round(partnerPart / 100);
+  return { total: t, partner: t - mine, mine };
+}
 
-export type PeriodKey = "this_month" | "last_month" | "this_fy" | "last_fy" | "all" | "custom";
+/* ── The list: filters, order, totals ───────────────────────────────────── */
 
-export function periodRange(key: PeriodKey, today: string, from?: string | null, to?: string | null):
-  { from: string | null; to: string | null } {
+export type PeriodKey = "this_fy" | "this_month" | "last_month" | "last_fy" | "all";
+export const PERIODS: PeriodKey[] = ["this_fy", "this_month", "last_month", "last_fy", "all"];
+export interface DateRange { from: string | null; to: string | null }
+
+export function periodRange(key: PeriodKey, today: string): DateRange {
   const [y, m] = today.split("-").map(Number);
-  const first = (yy: number, mm: number) => new Date(Date.UTC(yy, mm - 1, 1)).toISOString().slice(0, 10);
-  const lastDay = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
-  if (key === "this_month") return { from: first(y, m), to: lastDay(y, m) };
-  if (key === "last_month") { const d = new Date(Date.UTC(y, m - 2, 1)); return { from: first(d.getUTCFullYear(), d.getUTCMonth() + 1), to: lastDay(d.getUTCFullYear(), d.getUTCMonth() + 1) }; }
-  const fy = financialYearStart(today);
-  const fyY = Number(fy.slice(0, 4));
-  if (key === "this_fy") return { from: fy, to: `${fyY + 1}-03-31` };
-  if (key === "last_fy") return { from: `${fyY - 1}-04-01`, to: `${fyY}-03-31` };
-  if (key === "custom") return { from: from ?? null, to: to ?? null };
+  const month = (yy: number, mm: number): DateRange => ({
+    from: new Date(Date.UTC(yy, mm - 1, 1)).toISOString().slice(0, 10),
+    to: new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10),
+  });
+  const year = Number(financialYearStart(today).slice(0, 4));
+  if (key === "this_month") return month(y, m);
+  if (key === "last_month") return month(y, m - 1);
+  if (key === "this_fy") return { from: `${year}-04-01`, to: `${year + 1}-03-31` };
+  if (key === "last_fy") return { from: `${year - 1}-04-01`, to: `${year}-03-31` };
   return { from: null, to: null };
 }
 
-export interface Filters {
-  /** A broker id, "direct", "other" or null for all. */
-  broker: string | null;
-  /** A partner id, "posp", "agent", "none" (sold by me alone) or null for all. */
-  partner: string | null;
-  type: TypeGroup | null;
+/** Who the policy came through: a broker id, "direct", "other" or "not_set". */
+export function brokerKey(p: Pick<PolicyIn, "sold_via" | "broker_id">): string {
+  return p.sold_via === "broker" && p.broker_id ? p.broker_id : p.sold_via === "direct" || p.sold_via === "other" ? p.sold_via : "not_set";
 }
 
-/** Filters pick WHOLE policies, so "My earnings" is always a real share, never one line of it. */
+export type MoneyFilter = "to_get" | "received" | "owe" | "none";
+export const MONEY_FILTERS: MoneyFilter[] = ["to_get", "received", "owe", "none"];
+
+export interface Filters {
+  /** A brokerKey, or null for all. */
+  broker: string | null;
+  /** A partner id, "only_me", or null for all. */
+  partner: string | null;
+  /** Not received, received, I owe a partner, no commission yet, or null for all. */
+  money: MoneyFilter | null;
+}
+export const NO_FILTERS: Filters = { broker: null, partner: null, money: null };
+
+/** Filters pick WHOLE policies, so the totals above the list always match the list. */
 export function matches(pc: PolicyCommission, f: Filters): boolean {
-  const p = pc.policy;
-  if (f.type && typeGroup(p.insurance_type) !== f.type) return false;
-  if (f.broker) {
-    if (f.broker === "direct" ? p.sold_via !== "direct"
-      : f.broker === "other" ? p.sold_via !== "other"
-      : p.sold_via !== "broker" || p.broker_id !== f.broker) return false;
-  }
-  if (f.partner) {
-    const ids = pc.parts.map((x) => x.share.partner_id);
-    if (f.partner === "none") { if (ids.length) return false; }
-    else if (f.partner === "posp" || f.partner === "agent") { if (!pc.parts.some((x) => x.partner?.kind === f.partner)) return false; }
-    else if (!ids.includes(f.partner)) return false;
-  }
+  if (f.broker && brokerKey(pc.policy) !== f.broker) return false;
+  if (f.partner === "only_me") { if (pc.issue || pc.parts.length) return false; }
+  else if (f.partner && !pc.parts.some((x) => x.share.partner_id === f.partner)) return false;
+  if (f.money === "to_get") return pc.toGet > 0;
+  if (f.money === "received") return pc.lines.some((l) => l.direction === "in" && l.status === "received");
+  if (f.money === "owe") return pc.owe > 0;
+  if (f.money === "none") return pc.issue !== null;
   return true;
 }
 
-const inRange = (d: string | null, r: { from: string | null; to: string | null }) =>
-  !!d && (!r.from || d >= r.from) && (!r.to || d <= r.to);
+const inRange = (d: string | null, r: DateRange) =>
+  !r.from && !r.to ? true : !!d && (!r.from || d >= r.from) && (!r.to || d <= r.to);
 
-/* ── The cards ──────────────────────────────────────────────────────────── */
-
-export interface Summary {
-  /** Earned in the period (18.11 finding 3): agreed share minus what was written off or let go. */
-  earned: { total: number; own: number; posp: number; agent: number; both: number; policies: number };
-  /** Money to come to me, as of today across all periods: every in line, split so it adds up. */
-  toCome: { all: number; received: number; notDue: number; late: number; part: number; beforeTracking: number; writtenOff: number };
-  /** Money I give partners, as of today across all periods. */
-  toGive: { all: number; paid: number; owe: number; late: number; beforeTracking: number; notPayable: number; partners: number };
-  /** Late money to come by how late. */
-  howLate: { d30: number; d60: number; d90: number; over: number };
-  byMonth: { month: string; amount: number }[];
-  byBroker: { key: string; amount: number }[];
-  issues: Record<Issue, number>;
+/** The policies shown, newest start first; a policy with no start date only when no dates are asked for. */
+export function pickPolicies(all: PolicyCommission[], f: Filters, range: DateRange): PolicyCommission[] {
+  return all.filter((pc) => matches(pc, f) && inRange(pc.start, range)).sort((a, b) =>
+    (b.start ?? "").localeCompare(a.start ?? "") || a.policy.label.localeCompare(b.policy.label) || a.policy.id.localeCompare(b.policy.id));
 }
 
-/** Net earned on one policy: in lines minus out lines, less what was written off / let go. */
-export function netEarned(pc: PolicyCommission): number {
-  let n = 0;
-  for (const l of pc.lines) n += l.direction === "in" ? l.amount - l.dropped : -(l.amount - l.dropped);
-  return n;
+export interface Totals {
+  policies: number;
+  withCommission: number;
+  noCommission: number;
+  noBroker: number;
+  myShare: number;
+  toGet: number;
+  toGetPolicies: number;
+  /** The part of toGet that a partner holds, so nobody chases the broker for it. */
+  toGetFromPartners: number;
+  owe: number;
+  owePolicies: number;
 }
 
-export function brokerKey(p: PolicyIn): string {
-  return p.sold_via === "broker" && p.broker_id ? p.broker_id : p.sold_via ?? "not_set";
-}
-
-export function summarise(all: PolicyCommission[], f: Filters, period: { from: string | null; to: string | null }): Summary {
-  const s: Summary = {
-    earned: { total: 0, own: 0, posp: 0, agent: 0, both: 0, policies: 0 },
-    toCome: { all: 0, received: 0, notDue: 0, late: 0, part: 0, beforeTracking: 0, writtenOff: 0 },
-    toGive: { all: 0, paid: 0, owe: 0, late: 0, beforeTracking: 0, notPayable: 0, partners: 0 },
-    howLate: { d30: 0, d60: 0, d90: 0, over: 0 },
-    byMonth: [], byBroker: [],
-    issues: { needs_broker: 0, needs_rate: 0, needs_premium: 0, needs_date: 0, needs_look: 0 },
+/** Exact sums in paise over the policies given. */
+export function totals(list: PolicyCommission[]): Totals {
+  const t: Totals = {
+    policies: list.length, withCommission: 0, noCommission: 0, noBroker: 0, myShare: 0,
+    toGet: 0, toGetPolicies: 0, toGetFromPartners: 0, owe: 0, owePolicies: 0,
   };
-  const months = new Map<string, number>();
-  const brokers = new Map<string, number>();
-  const owed = new Set<string>();
+  for (const pc of list) {
+    if (brokerKey(pc.policy) === "not_set") t.noBroker++;
+    if (pc.issue) { t.noCommission++; continue; }
+    t.withCommission++;
+    t.myShare += pc.myShare;
+    if (pc.toGet > 0) {
+      t.toGet += pc.toGet; t.toGetPolicies++;
+      if (pc.way === "they_sold") t.toGetFromPartners += pc.toGet;
+    }
+    if (pc.owe > 0) { t.owe += pc.owe; t.owePolicies++; }
+  }
+  return t;
+}
+
+/** Money the period hides: still open on policies that started before it, and policies with no start date. */
+export function outsidePeriod(all: PolicyCommission[], f: Filters, range: DateRange): { toGet: number; owe: number; noStart: number } {
+  const out = { toGet: 0, owe: 0, noStart: 0 };
+  if (!range.from) return out;
   for (const pc of all) {
     if (!matches(pc, f)) continue;
-    if (pc.issue) { s.issues[pc.issue]++; continue; }
-    if (inRange(pc.earnedOn, period)) {
-      const n = netEarned(pc);
-      s.earned.total += n;
-      s.earned[pc.via] += n;
-      s.earned.policies++;
-      const m = (pc.earnedOn as string).slice(0, 7);
-      months.set(m, (months.get(m) ?? 0) + n);
-      const k = brokerKey(pc.policy);
-      brokers.set(k, (brokers.get(k) ?? 0) + n);
-    }
-    for (const l of pc.lines) {
-      const open = l.balance > 0 ? l.balance : 0;
-      if (l.direction === "in") {
-        s.toCome.all += l.amount;
-        s.toCome.received += l.paid;
-        if (l.status === "written_off") s.toCome.writtenOff += open;
-        else if (l.status === "before_tracking") s.toCome.beforeTracking += open;
-        else if (l.status === "late") {
-          s.toCome.late += open;
-          const d = l.daysLate;
-          if (d <= 30) s.howLate.d30 += open; else if (d <= 60) s.howLate.d60 += open;
-          else if (d <= 90) s.howLate.d90 += open; else s.howLate.over += open;
-        } else if (l.status === "part") s.toCome.part += open;
-        else if (l.status === "not_due") s.toCome.notDue += open;
-        // Paid above the agreed amount cannot happen (refused), so received + open buckets = all.
-      } else {
-        s.toGive.all += l.amount;
-        s.toGive.paid += l.paid;
-        if (l.status === "not_payable") s.toGive.notPayable += open;
-        else if (l.status === "before_tracking") s.toGive.beforeTracking += open;
-        else if (open > 0) {
-          s.toGive.owe += open;
-          if (l.status === "late") s.toGive.late += open;
-          if (l.from.partner_id) owed.add(l.from.partner_id);
-        }
-      }
-    }
+    if (!pc.start) out.noStart++;
+    else if (pc.start < range.from) { out.toGet += pc.toGet; out.owe += pc.owe; }
   }
-  s.toGive.partners = owed.size;
-  s.byMonth = Array.from(months.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([month, amount]) => ({ month, amount }));
-  s.byBroker = Array.from(brokers.entries()).sort((a, b) => b[1] - a[1]).map(([key, amount]) => ({ key, amount }));
-  return s;
+  return out;
 }
 
-/** "Still to come" on the big card: not due + part + late (before tracking and written off are not). */
-export const stillToCome = (s: Summary) => s.toCome.notDue + s.toCome.part + s.toCome.late;
+/* ── Brokers and partners, all years ────────────────────────────────────── */
 
-/* ── Partners tab ───────────────────────────────────────────────────────── */
+export interface BrokerRow { key: string; policies: number; toGet: number }
+
+/** Per brokerKey. "Still to get" leaves out money a partner holds: the broker already paid it. */
+export function brokerRows(all: PolicyCommission[]): Map<string, BrokerRow> {
+  const rows = new Map<string, BrokerRow>();
+  for (const pc of all) {
+    const key = brokerKey(pc.policy);
+    const r = rows.get(key) ?? { key, policies: 0, toGet: 0 };
+    r.policies++;
+    if (pc.way !== "they_sold") r.toGet += pc.toGet;
+    rows.set(key, r);
+  }
+  return rows;
+}
 
 export interface PartnerRow {
   partner: Partner;
   policies: number;
-  /** I give them (out lines). */
-  give: { agreed: number; paid: number; owe: number; late: number };
-  /** They give me (they hold the broker's payout). */
-  get: { agreed: number; came: number; toCome: number; late: number };
+  /** I give them. `ready` = the part of `owe` whose broker money has come in. */
+  give: { policies: number; agreed: number; paid: number; owe: number; ready: number };
+  /** They sold it and give me my share. */
+  get: { policies: number; agreed: number; came: number; toGet: number };
 }
 
 export function partnerRows(all: PolicyCommission[], partners: Partner[]): PartnerRow[] {
-  const rows = new Map(partners.map((p) => [p.id, {
+  const rows = new Map<string, PartnerRow>(partners.map((p) => [p.id, {
     partner: p, policies: 0,
-    give: { agreed: 0, paid: 0, owe: 0, late: 0 },
-    get: { agreed: 0, came: 0, toCome: 0, late: 0 },
-  } as PartnerRow]));
+    give: { policies: 0, agreed: 0, paid: 0, owe: 0, ready: 0 },
+    get: { policies: 0, agreed: 0, came: 0, toGet: 0 },
+  }]));
   for (const pc of all) {
     if (pc.issue) continue;
-    for (const x of pc.parts) rows.get(x.share.partner_id) && (rows.get(x.share.partner_id)!.policies++);
-    for (const l of pc.lines) {
-      if (l.from.kind !== "partner" || !l.from.partner_id) continue;
-      const r = rows.get(l.from.partner_id);
+    for (const x of pc.parts) {
+      const r = rows.get(x.share.partner_id);
       if (!r) continue;
-      const open = l.balance > 0 && l.status !== "written_off" && l.status !== "not_payable" && l.status !== "before_tracking" ? l.balance : 0;
-      if (l.direction === "out") {
-        r.give.agreed += l.amount; r.give.paid += l.paid; r.give.owe += open;
-        if (l.status === "late") r.give.late += open;
+      r.policies++;
+      if (pc.record?.holder_partner_id === x.share.partner_id) {
+        const l = pc.lines.find((y) => y.key === "source");
+        r.get.policies++; r.get.agreed += pc.total - x.amount; r.get.came += l?.paid ?? 0; r.get.toGet += l?.left ?? 0;
       } else {
-        r.get.agreed += l.amount; r.get.came += l.paid; r.get.toCome += open;
-        if (l.status === "late") r.get.late += open;
+        const l = pc.lines.find((y) => y.key === x.share.id);
+        r.give.policies++; r.give.agreed += x.amount; r.give.paid += l?.paid ?? 0; r.give.owe += l?.left ?? 0;
+        if (l?.status === "pay_now") r.give.ready += l.left;
       }
     }
   }
   return Array.from(rows.values());
 }
 
-/* ── Saving rates: what will happen (shown before saving) ───────────────── */
-
-export interface RatesPreview {
-  total: number;
-  followRate: number;
-  byHand: number;
-  moneyRecorded: number;
-  noRate: number;
-  noBroker: number;
-}
-
-/** Every finished policy lands in exactly one group, so the groups add up to the total. */
-export function previewRates(b: Book, next: RateRow[]): RatesPreview {
-  const ix = indexBook(b);
-  const out: RatesPreview = { total: 0, followRate: 0, byHand: 0, moneyRecorded: 0, noRate: 0, noBroker: 0 };
-  for (const p of b.policies) {
-    out.total++;
-    const rec = ix.rec.get(p.id);
-    if (rec?.frozen_total_paise != null) { out.moneyRecorded++; continue; }
-    if (rec && rec.basis !== "rate") { out.byHand++; continue; }
-    if (!p.sold_via) { out.noBroker++; continue; }
-    if (!findRate(p, next)) { out.noRate++; continue; }
-    out.followRate++;
-  }
-  return out;
-}
-
 /* ── Checks for writes (the server runs these on the locked rows) ───────── */
 
-export type Refusal = { error: string; message: string };
+/** `confirm` = the advisor may go ahead after saying yes (allow_over). */
+export type Refusal = { error: string; message: string; confirm?: boolean };
 
-/** A new commission entry may not drop, flip or cut a line that already has money on it. */
-export function checkEdit(before: PolicyCommission, after: PolicyCommission): Refusal | null {
+/** A new entry may not drop or flip a line that has money on it, nor cut it below the money without a yes. */
+export function checkEdit(before: PolicyCommission, after: PolicyCommission, allowOver = false): Refusal | null {
   if (after.issue === "needs_look") {
-    return { error: "PARTS_TOO_BIG", message: "The partners' parts add up to more than the commission." };
+    return { error: "PARTS_TOO_BIG", message: "The partner's share is more than the commission." };
   }
   const paidBefore = before.lines.filter((l) => l.paid > 0);
   if (paidBefore.length && (before.record?.holder_partner_id ?? null) !== (after.record?.holder_partner_id ?? null)) {
-    return { error: "HOLDER_HAS_MONEY", message: "Money is already recorded, so who gets paid by the broker cannot change." };
+    return { error: "HOLDER_HAS_MONEY", message: "Money is already recorded on this policy. Remove it first, then change who sold it." };
   }
   for (const l of paidBefore) {
     const now = after.lines.find((x) => x.key === l.key);
     if (!now || now.direction !== l.direction || now.from.partner_id !== l.from.partner_id) {
-      return { error: "LINE_HAS_MONEY", message: "A part with money recorded on it cannot be removed. Remove its payments first." };
+      return { error: "LINE_HAS_MONEY", message: "You have already paid this partner. Remove that payment first, then change the partner." };
     }
-    if (now.amount < l.paid) {
-      return { error: "BELOW_PAID", message: "That is less than the money already recorded on it." };
+    if (!allowOver && l.paid - now.amount > UNDER_A_RUPEE && now.amount < l.amount) {
+      return {
+        error: "BELOW_PAID", confirm: true,
+        message: l.direction === "in" ? "This is less than the money you already received." : "This is less than what you already paid the partner.",
+      };
     }
   }
   return null;
 }
 
-/** A payment must fit what is still open on its line. */
-export function checkPayment(pc: PolicyCommission, key: string, amount: number): Refusal | null {
-  if (pc.issue) return { error: "NO_COMMISSION", message: "This policy has no commission worked out yet." };
-  const l = pc.lines.find((x) => x.key === key);
-  if (!l) return { error: "NO_LINE", message: "That part is not on this policy." };
-  if (l.status === "written_off" || l.status === "not_payable") {
-    return { error: "WRITTEN_OFF", message: "This part is written off. Undo that first." };
+/** A payment must fit what is still open on its line, unless the advisor said yes to more. */
+export function checkPayment(pc: PolicyCommission, key: string, amount: unknown, allowOver = false): Refusal | null {
+  if (typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0 || amount >= 1e13) {
+    return { error: "BAD_AMOUNT", message: "Type an amount above zero." };
   }
-  if (!Number.isInteger(amount) || amount <= 0) return { error: "BAD_AMOUNT", message: "Type an amount above zero." };
-  if (amount > l.balance) return { error: "ABOVE_BALANCE", message: "That is more than what is left on this part." };
+  if (pc.issue) return { error: "NO_COMMISSION", message: "Add the commission on this policy first." };
+  const l = pc.lines.find((x) => x.key === key);
+  if (!l) return { error: "NO_LINE", message: "There is no money to record on this part." };
+  if (l.status === "written_off") return { error: "WRITTEN_OFF", message: "This part was written off. Undo that first." };
+  if (!allowOver && l.paid + amount - l.amount > UNDER_A_RUPEE) {
+    return { error: "ABOVE_BALANCE", confirm: true, message: "This is more than the agreed amount." };
+  }
   return null;
 }

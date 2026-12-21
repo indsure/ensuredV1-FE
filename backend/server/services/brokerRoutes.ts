@@ -14,7 +14,9 @@ import { NEEDS_UPGRADE } from "../lib/entitlement";
 import { brokerAccess, earningsAccess } from "../lib/brokerFeature";
 import { runTx } from "./bookRoutes";
 import { isId } from "./bookStore";
-import { bulkSetBroker, listBrokers, notSetPolicies, policyHistory, setPin, setPolicyBroker, undoBulk } from "./brokerStore";
+import {
+  addBroker, bulkSetBroker, deleteBroker, editBroker, listBrokers, notSetPolicies, policyHistory, setPin, setPolicyBroker, undoBulk,
+} from "./brokerStore";
 
 type Out = { status: number; body: any };
 
@@ -65,6 +67,9 @@ export function registerBrokerRoutes(app: Express, d: Deps) {
   });
 
   app.get("/api/agent/brokers", route("", (_req, a) => listBrokers(pool as any, a)));
+  app.post("/api/agent/brokers", route("broker_add", (req, a) => addBroker(runTx, a, req.body)));
+  app.patch("/api/agent/brokers/:brokerId", route("broker_edit", (req, a) => editBroker(runTx, a, String(req.params.brokerId), req.body)));
+  app.delete("/api/agent/brokers/:brokerId", route("broker_delete", (req, a) => deleteBroker(runTx, a, String(req.params.brokerId))));
   app.post("/api/agent/broker-pins/:brokerId", route("", (req, a) => setPin(pool as any, a, String(req.params.brokerId), true)));
   app.delete("/api/agent/broker-pins/:brokerId", route("", (req, a) => setPin(pool as any, a, String(req.params.brokerId), false)));
   app.patch("/api/agent/policies/:id/broker", route("policy_broker_set", (req, a) =>

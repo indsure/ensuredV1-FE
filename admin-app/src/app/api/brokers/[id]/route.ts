@@ -18,6 +18,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     .from("brokers")
     .update({ ...e.value, updated_at: new Date().toISOString() })
     .eq("id", id)
+    .neq("source", "advisor") // an advisor's own broker is theirs to change
     .select("id")
     .maybeSingle();
 

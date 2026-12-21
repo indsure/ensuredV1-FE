@@ -69,8 +69,11 @@ export const AGENT_TABLES: OwnedTable[] = [
   { table: "commission_settings", key: "agent_id", exportable: true,  label: "Commission settings" },
   // Broker tagging (migration 050): the history references policies; starred brokers reference only the list.
   { table: "policy_change_log",   key: "agent_id", exportable: true,  label: "Policy change history" },
-  { table: "agent_broker_pins",   key: "agent_id", exportable: true,  label: "Starred brokers" },
+  { table: "agent_broker_pins",   key: "agent_id", exportable: true,  label: "My brokers and their contacts" },
   { table: "clients",             key: "agent_id", exportable: true,  label: "Policies" },
+  // Brokers the advisor added for themselves (migration 053): after the policies that name them.
+  // The shared list has no agent_id, so it is never in an export and never deleted.
+  { table: "brokers",             key: "agent_id", exportable: true,  label: "Brokers I added" },
   { table: "customers",           key: "agent_id", exportable: true,  label: "Customers" },
   { table: "families",            key: "agent_id", exportable: true,  label: "Families" },
   { table: "empanelments",        key: "agent_id", exportable: true,  label: "Empanelments" },
