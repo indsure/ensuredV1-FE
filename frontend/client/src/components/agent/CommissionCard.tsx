@@ -1,559 +1,549 @@
 /**
- * "Commission" on the policy page (migration 051): how much this policy pays, how it was worked
- * out, who it is shared with, and the money in and out, each with its payments. The advisor can
- * change any of it for this one policy, record a payment, write off what will not come, and see
- * every change. Entirely manual. Hidden unless the server says Earnings is on for this advisor.
+ * "Commission" on the policy page (migrations 051 and 053): the broker, my commission, the partner's
+ * share and the money, in four steps with one Save. Entirely manual. The rules behind the boxes are
+ * in shared/commissionCard.ts; the sums are shared/commission.ts, the module the server checks with.
+ *
+ * What is typed is never lost quietly: a failed save keeps it, a link or the page's Back button asks
+ * first, and the browser's own Back keeps it in memory for when the policy is opened again.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
-import { Contact, PartnerForm } from "@/components/agent/earnings/Partners";
-import { Button } from "@/components/ui/button";
+import BrokerPicker from "@/components/agent/BrokerPicker";
+import {
+  btn, btnMain, CallButtons, field, input, link, PartnerForm, PayFields, Pill, Problem, Spin, sub, useAsk, useLeaveGuard, type PayValues,
+} from "@/components/agent/earnings/bits";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { intlLocale } from "@/i18n";
 import { useLanguage } from "@/i18n/LanguageContext";
-import { useBrokerList } from "@/lib/brokers";
+import { problemText } from "@/lib/api";
+import { brokerName, myBrokers, useBrokerList, type BrokerList } from "@/lib/brokers";
 import {
-  addPayment, brokerLabel, day, fetchPolicyCommission, inputFromPaise, lineWho, newKey, paiseFromInput, PAY_MODES,
-  pctInput, pctText, removeCommission, removePayment, rupees, saveCommission, statusText, STATUS_TONE, useEarningsFeature, writeOff,
-  type CommissionHistoryRow, type PayMode, type PolicyCommissionData,
+  brokerLabel, day, editPayment, fetchPolicyCommission, firstName, kindName, lineText, lineWho, newKey, payerWord, removeCommission, removePayment, rs, rupees,
+  saveCard, typeName, undoWriteOff, type PolicyCommissionData, type Refused,
 } from "@/lib/earnings";
-import { typeLabel } from "@/lib/insuranceTypes";
-import { policyCommission, typeGroup, type CommissionRecord, type Line, type Share } from "@shared/commission";
+import { cardCannotShow, policyCommission, wholeRupees, type Payment } from "@shared/commission";
+import {
+  bpFromInput, cardSave, inputFromBp, inputFromPaise, openDraft, paiseFromInput, payAmount, preview, savedDraft, withBroker, withPartner, withWay,
+  type Draft, type PayBox,
+} from "@shared/commissionCard";
 
-type DraftShare = { partner_id: string; kind: "percent" | "amount"; value: string };
-interface Draft {
-  basis: "rate" | "percent" | "amount";
-  pct: string;
-  amount: string;
-  shares: DraftShare[];
-  holder: string | null;
-  expected: string;
-  earned: string;
-  note: string;
-}
-
-const label = "block text-sm font-semibold text-slate-700";
-const PCT = /^\d{1,3}(\.\d{1,2})?$/;
+/** Typed but not saved, by policy: only in this tab's memory, gone on a refresh. */
+const unsaved = new Map<string, { draft: Draft; version: number }>();
+const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
+const versionOf = (d: PolicyCommissionData) => d.records[0]?.version ?? 0;
 
 export default function CommissionCard({ clientId }: { clientId: string }) {
-  const { t, locale } = useLanguage();
-  const loc = intlLocale(locale);
-  const on = useEarningsFeature();
-  const { list } = useBrokerList(on === true);
+  const { t } = useLanguage();
+  const { list, reload, failed: brokersFailed } = useBrokerList(true);
   const [data, setData] = useState<PolicyCommissionData | null>(null);
   const [failed, setFailed] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [paying, setPaying] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  /** A write-off or a payment removal waiting for the advisor to say yes. */
-  const [ask, setAsk] = useState<{ title: string; text: string; yes: string; run: () => void } | null>(null);
+  /** Up by one = the boxes start again from what is saved. */
+  const [round, setRound] = useState(0);
+  const [saved, setSaved] = useState(false);
 
-  async function load() {
+  async function load(fresh = false) {
     try {
       setData(await fetchPolicyCommission(clientId));
       setFailed(false);
+      if (fresh) setRound((n) => n + 1);
     } catch {
       setFailed(true);
     }
   }
-  useEffect(() => { if (on) void load(); }, [on, clientId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [clientId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const brokerNames = useMemo(() => new Map((list?.brokers ?? []).map((b) => [b.id, b.name])), [list]);
-  const partners = useMemo(() => new Map((data?.partners ?? []).map((p) => [p.id, p])), [data]);
-  const partnerNames = useMemo(() => new Map((data?.partners ?? []).map((p) => [p.id, p.name])), [data]);
-  const policy = data?.policies[0];
-  const pc = useMemo(() => (data && policy ? policyCommission(policy, data, data.records[0], data.shares, data.payments, partners) : null),
-    [data, policy, partners]);
-
-  if (!on || failed || !data || !policy || !pc) return null;
-
-  const record = data.records[0];
-  const details = new Map(data.partnerDetails.map((p) => [p.id, p]));
-  const holder = record?.holder_partner_id ? partners.get(record.holder_partner_id) : null;
-
-  async function act(fn: () => Promise<unknown>, done?: string) {
-    setBusy(true);
-    try {
-      await fn();
-      if (done) toast({ variant: "success", title: done });
-      await load();
-    } catch (e) {
-      toast({ variant: "destructive", title: e instanceof Error ? e.message : t("earn.save_failed") });
-      await load();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const how = (() => {
-    const s = pc.source;
-    if (!s) return "";
-    const prem = policy.premium_paise != null ? rupees(policy.premium_paise) : "";
-    if (s.kind === "rate") {
-      const who = s.row === "direct" ? t("broker.direct") : s.row === "any_other" ? t("earn.r_any_other") : brokerNames.get(s.broker_id ?? "") ?? t("broker.a_broker");
-      return t("earn.how_rate", { pct: pctText(s.bp), premium: prem, who, type: t(`earn.g_${s.group}`) });
-    }
-    if (s.kind === "hand_percent") return t("earn.how_hand_pct", { pct: pctText(s.bp), premium: prem });
-    if (s.kind === "hand_amount") return t("earn.how_hand_amt");
-    return t("earn.how_frozen");
-  })();
-
-  const chips = pc.parts.length === 0 ? t("earn.chip_alone")
-    : pc.via === "posp" ? t("earn.chip_posp") : pc.via === "agent" ? t("earn.chip_agent") : t("earn.chip_both");
-
+  const broken = failed || (brokersFailed && !list);
+  const ready = !!data?.policies[0] && !!list;
+  /** Opened from Earnings (cardHref): straight to this card, once it is filled in. */
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ready || window.location.hash !== "#commission") return;
+    const go = () => top.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    go();
+    // Parts of the report above fill in late and push the card down: stay on it for a moment, or
+    // until the person touches the page.
+    const grows = new ResizeObserver(go);
+    grows.observe(document.body);
+    const touched = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const stop = () => { grows.disconnect(); clearTimeout(timer); touched.forEach((e) => window.removeEventListener(e, stop)); };
+    const timer = setTimeout(stop, 4000);
+    touched.forEach((e) => window.addEventListener(e, stop, { passive: true }));
+    return stop;
+  }, [ready]);
   return (
-    <Card className="border-slate-100 shadow-sm">
-      <CardHeader>
-        <CardTitle>{t("earn.card_title")}</CardTitle>
-        {!pc.issue && <p className="text-sm font-semibold text-slate-600">{chips}</p>}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {pc.issue && !editing && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-base text-amber-950">
-            <p>{t(`earn.card_issue_${pc.issue}`, {
-              broker: brokerLabel(policy, brokerNames, t), type: t(`earn.g_${typeGroup(policy.insurance_type)}`),
-            })}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {pc.issue === "needs_rate" && (
-                <Button asChild variant="outline" className="min-h-11 border-slate-300 bg-white text-base">
-                  <Link href="/agent/earnings/rates">{t("earn.card_go_rates")}</Link>
-                </Button>
-              )}
-              <Button className="min-h-11 bg-[#0F766E] text-base hover:bg-[#115E59]" onClick={() => setEditing(true)}>{t("earn.card_type_it")}</Button>
-            </div>
-          </div>
+    <Card ref={top} id="commission" className="scroll-mt-20 border-slate-100 shadow-sm">
+      <CardHeader><CardTitle>{t("earn.card_title")}</CardTitle></CardHeader>
+      <CardContent className="flex max-w-[620px] flex-col gap-6">
+        {broken && (
+          <p role="alert" className="text-base text-rose-700">
+            {t("earn.load_failed")} <button type="button" className="min-h-11 font-semibold underline" onClick={() => { reload(); void load(true); }}>{t("broker.retry")}</button>
+          </p>
         )}
-
-        {!pc.issue && !editing && (
-          <>
-            <div>
-              <div className="text-sm font-semibold uppercase tracking-wide text-slate-500">{t("earn.card_total")}</div>
-              <div className="mt-1 text-2xl font-bold text-slate-900">{rupees(pc.total)}</div>
-              <div className="text-base text-slate-600">{how}</div>
-            </div>
-            {pc.parts.map((x) => (
-              <div key={x.share.id}>
-                <div className="text-base text-slate-800"><b>{x.partner?.name ?? t("earn.a_partner")}</b> {t("earn.card_gets")} <b>{rupees(x.amount)}</b></div>
-                <div className="text-sm text-slate-600">{x.share.part_kind === "percent" ? t("earn.card_part_pct", { pct: pctText(x.share.bp ?? 0) }) : t("earn.card_part_amt")}</div>
-              </div>
-            ))}
-            {pc.parts.length > 0 && (
-              <div>
-                <div className="text-base text-slate-800">{t("earn.card_my_share")} <b>{rupees(pc.myShare)}</b></div>
-                <div className="text-sm text-slate-600">{t("earn.card_payer")} {holder ? holder.name : t("earn.card_payer_me")}</div>
-              </div>
-            )}
-            {(record?.earned_on || record?.note) && (
-              <div className="text-sm text-slate-600">
-                {record.earned_on && <div>{t("earn.card_earned_on", { date: day(record.earned_on, loc) })}</div>}
-                {record.note && <div>{record.note}</div>}
-              </div>
-            )}
-            <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" onClick={() => setEditing(true)}>{t("earn.card_change")}</Button>
-          </>
+        {!broken && (!data || !list) && <p className="text-base text-slate-600"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />{t("earn.loading")}</p>}
+        {!broken && data?.policies[0] && list && (
+          cardCannotShow(data.records[0], data.shares)
+            ? <OldEntry key={round} data={data} list={list} onChanged={() => load(true)} />
+            : <Form key={round} clientId={clientId} data={data} list={list} saved={saved} reloadBrokers={reload}
+                onSaved={async () => { setSaved(true); reload(); await load(true); }}
+                onTyped={() => setSaved(false)} onRefresh={(fresh) => load(fresh)} />
         )}
-
-        {editing && (
-          <Editor data={data} pc={pc} brokerNames={brokerNames} onCancel={() => setEditing(false)}
-            onSaved={async () => { setEditing(false); toast({ variant: "success", title: t("earn.saved") }); await load(); }}
-            onReload={load} />
-        )}
-
-        {!pc.issue && !editing && pc.lines.map((l) => {
-          const who = lineWho(l, policy, partnerNames, brokerNames, t);
-          const partner = l.from.partner_id ? details.get(l.from.partner_id) : null;
-          const off = l.status === "written_off" || l.status === "not_payable";
-          const offAt = l.key === "source" ? record?.written_off_at : data.shares.find((s) => s.id === l.key)?.written_off_at;
-          return (
-            <div key={l.key} className="space-y-2 rounded-lg border border-slate-200 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-base font-semibold text-slate-900">
-                  {t(l.direction === "in" ? "earn.line_in" : "earn.line_out", { who, amt: rupees(l.amount) })}
-                </span>
-                <span className={`rounded-full border px-2.5 py-0.5 text-sm font-semibold ${STATUS_TONE[l.status]}`}>{statusText(l, t)}</span>
-              </div>
-              <div className="text-base text-slate-700">
-                {l.expected ? t("earn.expected_by", { date: day(l.expected, loc) }) : t("earn.no_date")}
-                {" · "}{t(l.direction === "in" ? "earn.came_in" : "earn.paid_so_far", { amt: rupees(l.paid) })}
-                {l.balance > 0 && !off && <> {" · "}<b>{t("earn.left_amt", { amt: rupees(l.balance) })}</b></>}
-              </div>
-              {paying === l.key ? (
-                <PaymentForm line={l} today={data.today} onCancel={() => setPaying(null)}
-                  onSave={(b) => act(async () => { await addPayment(clientId, b); setPaying(null); }, t("earn.pay_saved"))} />
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {partner && <Contact p={partner} />}
-                  {l.balance > 0 && !off && (
-                    <Button className="min-h-11 bg-[#0F766E] text-base hover:bg-[#115E59]" onClick={() => setPaying(l.key)}>
-                      {t(l.direction === "in" ? "earn.pay_record_in" : "earn.pay_record_out", { who })}
-                    </Button>
-                  )}
-                  {l.balance > 0 && !off && (
-                    <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" disabled={busy}
-                      onClick={() => setAsk({
-                        title: t(l.direction === "in" ? "earn.wo_in" : "earn.wo_out"), yes: t(l.direction === "in" ? "earn.wo_in" : "earn.wo_out"),
-                        text: t(l.direction === "in" ? "earn.wo_confirm_in" : "earn.wo_confirm_out", { amt: rupees(l.balance) }),
-                        run: () => void act(() => writeOff(clientId, l.key, false), t("earn.wo_done")),
-                      })}>
-                      {t(l.direction === "in" ? "earn.wo_in" : "earn.wo_out")}
-                    </Button>
-                  )}
-                  {offAt && (
-                    <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" disabled={busy}
-                      onClick={() => void act(() => writeOff(clientId, l.key, true), t("earn.wo_undone"))}>
-                      {t("earn.wo_undo")}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {data.payments.filter((x) => (x.share_id ?? "source") === l.key).length > 0 && (
-                <ul className="divide-y divide-slate-100 border-t border-slate-100 pt-1">
-                  {data.payments.filter((x) => (x.share_id ?? "source") === l.key).map((x) => (
-                    <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-base">
-                      <span className="text-slate-700">{day(x.paid_on, loc)} · {t(`earn.mode_${x.mode}`)}{x.reference ? ` · ${t("earn.ref_is", { ref: x.reference })}` : ""}{x.note ? ` · ${x.note}` : ""}</span>
-                      <span className="flex items-center gap-2">
-                        <b className="text-slate-900">{rupees(x.amount_paise)}</b>
-                        <Button variant="ghost" className="min-h-11 text-base text-rose-700" disabled={busy}
-                          onClick={() => setAsk({
-                            title: t("earn.remove"), yes: t("earn.remove"), text: t("earn.pay_remove_confirm", { amt: rupees(x.amount_paise) }),
-                            run: () => void act(() => removePayment(x.id), t("earn.pay_removed")),
-                          })}>
-                          <Trash2 className="mr-1 h-4 w-4" />{t("earn.remove")}
-                        </Button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          );
-        })}
-
-        {data.history.length > 0 && !editing && (
-          <div className="border-t border-slate-100 pt-3">
-            <button type="button" className="min-h-11 text-base font-semibold text-[#0F766E] underline-offset-2 hover:underline"
-              aria-expanded={historyOpen} onClick={() => setHistoryOpen((o) => !o)}>
-              {t("earn.history", { n: data.history.length })}
-            </button>
-            {historyOpen && (
-              <ul className="mt-2 space-y-2">
-                {data.history.map((h) => <li key={h.id} className="text-sm text-slate-700"><HistoryLine h={h} loc={loc} /></li>)}
-              </ul>
-            )}
-          </div>
-        )}
-        <ConfirmationDialog open={!!ask} onOpenChange={(o) => { if (!o) setAsk(null); }} onConfirm={() => ask?.run()}
-          title={ask?.title ?? ""} description={ask?.text ?? ""} confirmText={ask?.yes} cancelText={t("common.cancel")} variant="destructive" />
-        <p className="text-sm text-slate-500">
-          <Link href="/agent/earnings" className="font-semibold text-[#0F766E] underline">{t("earn.card_all")}</Link>
-        </p>
       </CardContent>
     </Card>
   );
 }
 
-function HistoryLine({ h, loc }: { h: CommissionHistoryRow; loc: string }) {
-  const { t } = useLanguage();
-  const when = new Date(h.at).toLocaleDateString(loc, { day: "numeric", month: "short", year: "numeric" });
-  const amt = (v: any) => (v && typeof v.amount_paise === "number" ? rupees(v.amount_paise) : v && typeof v.total === "number" ? rupees(v.total) : "");
-  const k = `${h.area}_${h.action}`;
-  const text: Record<string, string> = {
-    commission_set: t("earn.h_set", { amt: amt(h.new) }),
-    commission_change: t("earn.h_change", { from: amt(h.old), to: amt(h.new) }),
-    commission_remove: t("earn.h_remove"),
-    commission_freeze: t("earn.h_freeze", { amt: amt(h.new) }),
-    commission_unfreeze: t("earn.h_unfreeze"),
-    payment_add: t("earn.h_pay_add", { amt: amt(h.new) }),
-    payment_remove: t("earn.h_pay_remove", { amt: amt(h.old) }),
-    line_write_off: t("earn.h_write_off"),
-    line_undo_write_off: t("earn.h_undo_write_off"),
-  };
-  return <><span className="font-semibold text-slate-900">{when}</span>{" "}{t(h.by === "you" ? "broker.by_you" : "broker.by_team")}: {text[k] ?? t("earn.h_other")}</>;
+function Step({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="flex flex-col gap-3"><h3 className="text-[17px] font-bold text-slate-900">{title}</h3>{children}</div>;
 }
 
-function PaymentForm({ line, today, onSave, onCancel }: {
-  line: Line; today: string; onSave: (b: { line: string; amount_paise: number; paid_on: string; mode: PayMode; reference?: string; note?: string; idem: string }) => Promise<void>; onCancel: () => void;
+function Form({ clientId, data, list, saved, reloadBrokers, onSaved, onTyped, onRefresh }: {
+  clientId: string; data: PolicyCommissionData; list: BrokerList; saved: boolean; reloadBrokers: () => void;
+  onSaved: () => Promise<void>; onTyped: () => void; onRefresh: (fresh: boolean) => Promise<void>;
 }) {
-  const { t } = useLanguage();
-  const [amount, setAmount] = useState(inputFromPaise(line.balance));
-  const [date, setDate] = useState(today);
-  const [mode, setMode] = useState<PayMode>("upi");
-  const [ref, setRef] = useState("");
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [idem] = useState(newKey);
+  const { t, locale } = useLanguage();
+  const loc = intlLocale(locale);
+  const { ask, dialog } = useAsk();
+  const policy = data.policies[0], rec = data.records[0];
 
-  async function save() {
-    const paise = paiseFromInput(amount);
-    if (!paise || paise <= 0) { setError(t("earn.pay_amount_bad")); return; }
-    if (paise > line.balance) { setError(t("earn.pay_too_much", { amt: rupees(line.balance) })); return; }
-    if (!date || date > today) { setError(t("earn.pay_date_bad")); return; }
+  const usable = (id: string) => { const b = list.brokers.find((x) => x.id === id); return !!b?.active && !myBrokers(list).some((m) => m.id === id && m.archived); };
+  const [first] = useState<Draft>(() => openDraft(data, usable));
+  const [kept] = useState(() => { const k = unsaved.get(clientId); return k && k.version === versionOf(data) ? k.draft : null; });
+  const [v, setV] = useState<Draft>(kept ?? first);
+  const [error, setError] = useState<{ text: string; reload?: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [newPartner, setNewPartner] = useState(false);
+  const [editingPay, setEditingPay] = useState<string | null>(null);
+  /** The same body goes out with the same key, so a retry after a lost reply is never a second save. */
+  const sent = useRef<{ body: string; key: string } | null>(null);
+
+  const typed = !same(v, first);
+  /** Something in the boxes came from last year's policy and is not saved yet. */
+  const [renewal] = useState(() => {
+    const was = savedDraft(data);
+    return first.pctFrom === "last_year" || first.way !== was.way || (!was.sold && !!first.sold);
+  });
+  useLeaveGuard(typed, ask, () => ({ title: t("earn.leave_title"), text: t("earn.leave_text"), yes: t("earn.leave_yes") }));
+
+  // Left with the browser's Back button: keep what was typed and say so.
+  const now = useRef({ v, typed, version: 0 });
+  now.current = { v, typed, version: versionOf(data) };
+  const done = useRef(false);
+  useEffect(() => {
+    unsaved.delete(clientId);
+    return () => {
+      if (done.current || !now.current.typed) return;
+      unsaved.set(clientId, { draft: now.current.v, version: now.current.version });
+      toast({ title: t("earn.left_title"), description: t("earn.left_text", { name: policy.label }) });
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const put = (next: Partial<Draft> | ((d: Draft) => Draft)) => {
+    setV((d) => (typeof next === "function" ? next(d) : { ...d, ...next }));
+    setError(null);
+    onTyped();
+  };
+
+  const brokerNames = useMemo(() => new Map(list.brokers.map((b) => [b.id, b.name])), [list]);
+  const partnerNames = useMemo(() => new Map(data.partners.map((p) => [p.id, p.name])), [data.partners]);
+  const pc = preview(data, v);
+  const theySold = v.way === "they_sold";
+  const money = wholeRupees(pc.total, pc.partsTotal, theySold);
+  const shared = v.way !== "only_me";
+  const partner = data.partnerDetails.find((p) => p.id === v.partner);
+  const who = partner ? firstName(partner.name) : t("earn.the_partner");
+  const has = pc.issue === null;
+  const soldTo = { ...policy, sold_via: v.sold?.sold_via ?? null, broker_id: v.sold?.broker_id ?? null, broker_other_name: v.sold?.broker_other_name ?? null };
+
+  // Money already recorded fixes who is on the other side of it.
+  const inPays = data.payments.filter((x) => x.share_id === null);
+  const outPays = data.payments.filter((x) => x.share_id !== null);
+  const holderNow = rec?.holder_partner_id ?? null;
+  const lockAll = outPays.length > 0 || (inPays.length > 0 && !!holderNow);
+  const lockSold = lockAll || inPays.length > 0;
+
+  async function save(allowOver = false): Promise<void> {
+    const r = cardSave(data, v);
+    if ("need" in r) { setError({ text: t(`earn.need_${r.need}`) }); return; }
+    if (!r.save) { setError({ text: t("earn.nothing_changed") }); return; }
+    if (!allowOver) {
+      const moved = r.save.broker && (r.save.broker.sold_via !== data.broker.sold_via || r.save.broker.broker_id !== data.broker.broker_id);
+      if (moved && inPays.length && !holderNow && data.broker.sold_via) {
+        const amt = rupees(inPays.reduce((a, x) => a + x.amount_paise, 0));
+        const yes = await ask({
+          title: t("earn.move_title"), yes: t("earn.move_yes"),
+          text: t("earn.move_text", { amt, from: brokerLabel(policy, brokerNames, t), to: brokerLabel(soldTo, brokerNames, t) }),
+        });
+        if (!yes) return;
+      }
+      if (r.save.commission && policy.premium_paise != null && pc.total > policy.premium_paise
+        && !(await ask({ title: t("earn.big_title"), text: t("earn.big_text", { amt: rupees(pc.total), premium: rupees(policy.premium_paise) }), yes: t("earn.yes_right") }))) return;
+    }
+    const body = JSON.stringify([r.save, allowOver]);
+    if (sent.current?.body !== body) sent.current = { body, key: newKey() };
     setSaving(true);
+    setError(null);
     try {
-      await onSave({ line: line.key, amount_paise: paise, paid_on: date, mode, reference: ref.trim() || undefined, note: note.trim() || undefined, idem });
+      await saveCard(clientId, { ...r.save, save_key: sent.current.key, ...(allowOver ? { allow_over: true } : {}) });
+      done.current = true;
+      await onSaved();
+    } catch (e) {
+      const x = e as Refused;
+      if (x.confirm) {
+        setSaving(false);
+        if (await ask({ title: t("earn.sure_title"), text: x.message, yes: t("earn.save_anyway") })) await save(true);
+        return;
+      }
+      setError({ text: x instanceof TypeError ? t("earn.save_offline") : problemText(x, t), reload: x.code === "STALE" });
     } finally {
       setSaving(false);
     }
   }
 
-  return (
-    <div className="space-y-3 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] p-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className={label}>{t("earn.pay_amount")}
-          <Input inputMode="decimal" className="mt-1 h-11 bg-white text-base" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); }} autoFocus />
-        </label>
-        <label className={label}>{t("earn.pay_date")}
-          <input type="date" className="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base" max={today} value={date} onChange={(e) => { setDate(e.target.value); setError(null); }} />
-        </label>
-      </div>
-      <fieldset>
-        <legend className={label}>{t("earn.pay_how")}</legend>
-        <div className="mt-1 flex flex-wrap gap-2">
-          {PAY_MODES.map((m) => (
-            <label key={m} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-base ${mode === m ? "border-[#0F766E] bg-white font-semibold" : "border-slate-300 bg-white"}`}>
-              <input type="radio" name={`mode-${line.key}`} className="accent-[#0F766E]" checked={mode === m} onChange={() => setMode(m)} />{t(`earn.mode_${m}`)}
-            </label>
-          ))}
+  /** A payment changed or removed on its own: the boxes keep what is typed, if anything is. */
+  async function onPayment(fn: () => Promise<unknown>, done: string) {
+    await fn();
+    toast({ variant: "success", title: done });
+    setEditingPay(null);
+    await onRefresh(!typed);
+  }
+
+  const pct = v.mode === "pct" ? bpFromInput(v.pct) : null;
+  const fixed = rec?.frozen_total_paise != null && rec.basis === "percent" && has && pc.total === rec.frozen_total_paise
+    && policy.premium_paise != null && Math.abs(pc.total - Math.floor((policy.premium_paise * (rec.bp ?? 0)) / 10_000)) > 99;
+
+  const way = (id: Draft["way"], off: boolean) => (
+    <button key={id} type="button" aria-pressed={v.way === id} disabled={off && v.way !== id} onClick={() => { if (v.way !== id) put((d) => withWay(d, id)); if (id !== "only_me" && !data.partnerDetails.some((p) => !p.archived)) setNewPartner(true); }}
+      className={`${btn} justify-start text-left disabled:cursor-not-allowed ${v.way === id ? "border-2 border-[#0F766E] bg-[#F0FDFA]" : ""}`}>
+      <span className={`h-[18px] w-[18px] shrink-0 rounded-full border-2 ${v.way === id ? "border-[#0F766E] bg-[#0F766E] shadow-[inset_0_0_0_3px_#fff]" : "border-slate-500"}`} />
+      {t(`earn.way_${id}`)}
+    </button>
+  );
+
+  const moneyRow = (which: "in" | "out") => {
+    const l = pc.lines.find((x) => x.direction === which);
+    const pays = which === "in" ? inPays : outPays;
+    if (!l && !pays.length) return null;
+    const box = which === "in" ? v.inPay : v.outPay;
+    const set = (b: PayBox | null) => put(which === "in" ? { inPay: b } : { outPay: b });
+    const open = !!l && l.left > 0;
+    const title = which === "out" ? t("earn.paid_to", { who })
+      : theySold || l?.from.kind === "partner" ? t("earn.received_from", { who }) : t(v.sold?.sold_via === "direct" ? "earn.received_insurer" : "earn.received_broker");
+    const state = l && (pays.length > 0 || l.status === "late" || l.status === "written_off") ? lineText(l, partner?.name ?? null, { t, loc, today: data.today, from: payerWord(soldTo, t) }) : null;
+    const inDone = !!v.inPay || pc.lines.every((x) => x.direction === "out" || x.left === 0);
+    return (
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+        <div className="flex items-center justify-between gap-2.5">
+          <span className="text-base font-semibold text-slate-900">{title}</span>
+          {open && (
+            <button type="button" aria-pressed={!!box} onClick={() => set(box ? null : { date: data.today, amount: null, mode: which === "in" ? "bank" : "upi" })}
+              className={`min-h-12 min-w-24 shrink-0 rounded-lg border px-3.5 text-base font-bold ${box ? "border-[#0F766E] bg-[#0F766E] text-white" : "border-slate-400 bg-white text-slate-900 hover:bg-slate-50"}`}>
+              {box ? t(which === "in" ? "earn.word_received" : "earn.word_paid") : t(pays.length ? "earn.add_payment" : "earn.not_yet")}
+            </button>
+          )}
         </div>
-      </fieldset>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className={label}>{t("earn.pay_ref")} <span className="font-normal text-slate-600">{t("broker.optional")}</span>
-          <Input className="mt-1 h-11 bg-white text-base" maxLength={80} value={ref} onChange={(e) => setRef(e.target.value)} />
-        </label>
-        <label className={label}>{t("earn.pay_note")} <span className="font-normal text-slate-600">{t("broker.optional")}</span>
-          <Input className="mt-1 h-11 bg-white text-base" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-        </label>
+        {state && <span><Pill tone={state.tone}>{state.text}</Pill></span>}
+        {which === "out" && open && (
+          <span className={sub}>
+            {box ? t("earn.hint_paying", { who, amt: rs(Math.round((paiseFromInput(payAmount(box, l!.left)) ?? 0) / 100)) })
+              : t(inDone ? "earn.hint_pay_now" : "earn.hint_wait", { who, amt: rupees(l!.left), from: payerWord(soldTo, t) })}
+          </span>
+        )}
+        {box && open && (
+          <PayFields name={title} today={data.today} v={{ date: box.date, amount: payAmount(box, l!.left), mode: box.mode }}
+            onChange={(x) => set({ date: x.date, mode: x.mode, amount: x.amount === payAmount(box, l!.left) ? box.amount : x.amount })} />
+        )}
+        {pays.length > 0 && (
+          <ul className="flex flex-col divide-y divide-slate-200 border-t border-slate-200">
+            {pays.map((x) => (editingPay === x.id
+              ? <li key={x.id} className="py-3"><EditPay x={x} today={data.today} name={title} onCancel={() => setEditingPay(null)}
+                  onSave={(b, over) => onPayment(() => editPayment(x.id, { ...b, ...(over ? { allow_over: true } : {}) }), t("earn.pay_saved"))} /></li>
+              : (
+                <li key={x.id} className="flex flex-wrap items-center justify-between gap-x-3 py-2 text-base">
+                  <span className="text-slate-700">{day(x.paid_on, loc)} · {t(`earn.mode_${x.mode}`)}{x.reference ? ` · ${x.reference}` : ""}</span>
+                  <b className="text-slate-900">{rupees(x.amount_paise)}</b>
+                  <span className="flex w-full gap-5">
+                    <button type="button" className={link} onClick={() => setEditingPay(x.id)}>{t("earn.edit")}</button>
+                    <button type="button" className={`${link} !text-rose-800`} onClick={async () => {
+                      if (!(await ask({ title: t("earn.pay_remove_title"), text: t("earn.pay_remove_confirm", { amt: rupees(x.amount_paise) }), yes: t("earn.remove"), danger: true }))) return;
+                      try { await onPayment(() => removePayment(x.id), t("earn.pay_removed")); } catch (e) { setError({ text: problemText(e, t) }); }
+                    }}>{t("earn.remove")}</button>
+                  </span>
+                </li>
+              )))}
+          </ul>
+        )}
       </div>
-      {error && <p role="alert" className="text-base font-semibold text-rose-700">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11 bg-[#0F766E] text-base hover:bg-[#115E59]" disabled={saving} onClick={() => void save()}>
-          {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t("earn.pay_save")}
-        </Button>
-        <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" onClick={onCancel}>{t("common.cancel")}</Button>
+    );
+  };
+
+  return (
+    <>
+      {kept && typed && (
+        <div className="rounded-lg border border-[#93C5FD] bg-[#EFF6FF] px-3.5 py-2.5 text-base text-[#1E3A8A]">
+          {t("earn.kept")} <button type="button" className={`${link} !text-[#1E3A8A]`} onClick={() => put(() => first)}>{t("earn.kept_clear")}</button>
+        </div>
+      )}
+      {renewal && (
+        <p className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-base text-[#78350F]">{t("earn.renewal")}</p>
+      )}
+
+      <Step title={t("earn.step1")}>
+        <BrokerPicker value={v.sold ? { ...v.sold, broker_ref: null } : null} list={list} onListChanged={reloadBrokers}
+          onChange={(x) => { if (x !== "later" && x.sold_via) { const pick = { sold_via: x.sold_via, broker_id: x.broker_id, broker_other_name: x.broker_other_name }; put((d) => withBroker(data, d, pick)); } }} />
+        <BrokerCall list={list} id={v.sold?.broker_id ?? null} />
+        <label className={field}>{t(v.sold?.sold_via === "direct" ? "earn.ref_direct" : "earn.ref_label")}
+          <input className={input} maxLength={60} value={v.ref} onChange={(e) => put({ ref: e.target.value })} />
+        </label>
+      </Step>
+
+      <Step title={t(theySold ? "earn.step2_full" : v.sold?.sold_via === "direct" ? "earn.step2_direct" : "earn.step2")}>
+        {v.mode === "pct" ? (
+          <label className={field}>{policy.premium_paise != null ? t("earn.pct_label", { amt: rupees(policy.premium_paise) }) : t("earn.pct_label_none")}
+            <span className="flex items-center gap-3">
+              <input className={`${input} max-w-[104px] text-right`} inputMode="decimal" maxLength={6} value={v.pct} onChange={(e) => put({ pct: e.target.value, pctFrom: null })} />
+              <span className="text-lg text-slate-900" aria-live="polite">% {has && <>{t("earn.is")} <b>{rs(money.total)}</b></>}</span>
+            </span>
+          </label>
+        ) : (
+          <label className={field}>{t("earn.amt_label")}
+            <span className="flex items-center gap-3">
+              <input className={`${input} max-w-[130px] text-right`} inputMode="decimal" maxLength={14} value={v.amt} onChange={(e) => put({ amt: e.target.value })} />
+              {has && policy.premium_paise ? <span className="text-lg text-slate-900" aria-live="polite">{t("earn.amt_is", { pct: Number(((pc.total / policy.premium_paise) * 100).toFixed(1)) })}</span> : null}
+            </span>
+          </label>
+        )}
+        {v.mode === "pct" && v.pct && v.pctFrom && (
+          <p className={sub}>{t(v.pctFrom === "last_year" ? "earn.from_last_year" : v.sold?.sold_via === "direct" ? "earn.from_last_direct" : "earn.from_last", { pct: v.pct, type: typeName(policy.insurance_type, t) })}</p>
+        )}
+        {fixed && <p className={sub}>{t("earn.fixed", { amt: rupees(rec!.frozen_total_paise!) })}</p>}
+        {policy.premium_paise == null ? <p className={sub}>{t("earn.no_premium_hint")}</p> : (
+          <button type="button" className={`${link} self-start`} onClick={() => put((d) => (d.mode === "pct"
+            ? { ...d, mode: "amt", amt: has ? String(Math.round(pc.total / 100)) : d.amt }
+            : { ...d, mode: "pct", pctFrom: null, pct: has ? inputFromBp(Math.min(10_000, Math.round((pc.total / policy.premium_paise!) * 10_000))) : d.pct }))}>
+            {t(v.mode === "pct" ? "earn.to_amt" : "earn.to_pct")}
+          </button>
+        )}
+        {!policy.start && (
+          <label className={field}>{t("earn.start_label")}
+            <input type="date" className={input} value={v.start} onChange={(e) => put({ start: e.target.value })} />
+            <span className={`${sub} font-normal`}>{t("earn.start_hint")}</span>
+          </label>
+        )}
+      </Step>
+
+      <Step title={t("earn.step3")}>
+        <div className="flex flex-col gap-2">{way("only_me", lockAll)}{way("i_give", lockAll)}{way("they_sold", lockSold)}</div>
+        {lockSold && <p className={sub}>{lockAll ? t("earn.locked_partner", { who: partnerNames.get(data.shares[0]?.partner_id ?? "") ?? t("earn.the_partner") }) : t("earn.locked_sold")}</p>}
+        {shared && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_112px] sm:items-end">
+              <label className={field}>{t(theySold ? "earn.who_sold" : "earn.shared_with")}
+                <select className={input} value={v.partner} disabled={lockAll} onChange={(e) => { if (e.target.value === "+") setNewPartner(true); else put((d) => withPartner(data, d, e.target.value)); }}>
+                  <option value="">{t("earn.pick_partner")}</option>
+                  {data.partnerDetails.filter((p) => !p.archived || p.id === v.partner).map((p) => <option key={p.id} value={p.id}>{p.name} ({kindName(p.kind, t)})</option>)}
+                  <option value="+">{t("earn.add_new_partner")}</option>
+                </select>
+              </label>
+              <label className={field}>{t(theySold ? "earn.my_share_pct" : "earn.their_share_pct")}
+                <input className={`${input} text-right`} inputMode="decimal" maxLength={6} value={v.share} onChange={(e) => put({ share: e.target.value })} />
+              </label>
+            </div>
+            {newPartner && (
+              <div className="rounded-xl border-2 border-[#0F766E] p-3.5">
+                <PartnerForm plain onCancel={() => setNewPartner(false)} onDone={async (id, _name, usual_bp) => {
+                  setNewPartner(false);
+                  await onRefresh(false);
+                  put((d) => withPartner({ partnerDetails: [{ id, usual_bp, archived: false }] }, d, id));
+                }} />
+              </div>
+            )}
+            {has && v.partner && bpFromInput(v.share) !== null && pc.total > 0 && (
+              <div>
+                <div aria-hidden="true" className="flex h-3.5 overflow-hidden rounded-full bg-[#0F766E]"><div className="bg-[#F59E0B]" style={{ width: `${(pc.partsTotal / pc.total) * 100}%` }} /></div>
+                <div className="mt-2 flex justify-between gap-3 text-base text-slate-900" aria-live="polite">
+                  <span>{t("earn.gets", { who })} <b>{rs(money.partner)}</b></span><span>{t("earn.i_keep")} <b>{rs(money.mine)}</b></span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </Step>
+
+      <Step title={t("earn.step4")}>
+        {!has && !data.payments.length ? <p className={sub}>{t(pc.issue === "needs_premium" ? "earn.no_premium_hint" : "earn.money_after")}</p>
+          : has && pc.total === 0 && !data.payments.length ? <p className={sub}>{t("earn.money_none")}</p>
+          : <>{moneyRow("in")}{(v.way === "i_give" && v.partner || outPays.length > 0) && moneyRow("out")}</>}
+      </Step>
+
+      <div className="flex flex-col gap-2.5">
+        {error && <Problem text={error.text} />}
+        {error?.reload && <button type="button" className={btn} onClick={() => { done.current = true; void onRefresh(true); }}>{t("earn.show_latest")}</button>}
+        <button type="button" className={btnMain} disabled={saving} onClick={() => void save()}><Spin on={saving} />{t("earn.save")}</button>
+        <p role="status" className="min-h-[22px] text-base font-semibold text-[#065F46]">{saved && !typed ? t("earn.saved") : ""}</p>
       </div>
+      <Foot data={data} brokers={list} partnerNames={partnerNames} loc={loc}>
+        {rec && rec.basis !== "rate" && data.payments.length === 0 && (
+          <button type="button" className={`${link} !text-rose-800`} onClick={async () => {
+            if (!(await ask({ title: t("earn.remove_title"), text: t("earn.remove_text"), yes: t("earn.remove"), danger: true }))) return;
+            try { await removeCommission(clientId); done.current = true; toast({ variant: "success", title: t("earn.removed") }); onTyped(); await onRefresh(true); }
+            catch (e) { setError({ text: problemText(e, t) }); }
+          }}>{t("earn.remove_commission")}</button>
+        )}
+      </Foot>
+      {dialog}
+    </>
+  );
+}
+
+function BrokerCall({ list, id }: { list: BrokerList; id: string | null }) {
+  const c = id ? list.kept?.find((k) => k.broker_id === id) : undefined;
+  if (!c?.contact_phone) return null;
+  return <div className="grid grid-cols-2 gap-2.5"><CallButtons phone={c.contact_phone} name={c.contact_name ? firstName(c.contact_name) : ""} /></div>;
+}
+
+function EditPay({ x, today, name, onSave, onCancel }: {
+  x: Payment; today: string; name: string; onCancel: () => void;
+  onSave: (b: { amount_paise: number; paid_on: string; mode: PayValues["mode"] }, allowOver: boolean) => Promise<void>;
+}) {
+  const { t } = useLanguage();
+  const { ask, dialog } = useAsk();
+  const [v, setV] = useState<PayValues>({ date: x.paid_on, amount: inputFromPaise(x.amount_paise), mode: x.mode as PayValues["mode"] });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function save(over = false): Promise<void> {
+    const amount = paiseFromInput(v.amount);
+    if (!amount) { setError(t("earn.need_pay_amount")); return; }
+    if (!v.date || v.date > today) { setError(t("earn.need_pay_date")); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave({ amount_paise: amount, paid_on: v.date, mode: v.mode }, over);
+    } catch (e) {
+      const r = e as Refused;
+      if (r.confirm && (await ask({ title: t("earn.sure_title"), text: r.message, yes: t("earn.save_anyway") }))) return save(true);
+      if (!r.confirm) setError(problemText(r, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <PayFields v={v} onChange={(n) => { setV(n); setError(null); }} today={today} name={name} />
+      <Problem text={error} />
+      <div className="flex gap-2.5">
+        <button type="button" className={`${btnMain} grow`} disabled={busy} onClick={() => void save()}><Spin on={busy} />{t("earn.pay_save")}</button>
+        <button type="button" className={btn} onClick={onCancel}>{t("common.cancel")}</button>
+      </div>
+      {dialog}
     </div>
   );
 }
 
-function Editor({ data, pc, brokerNames, onCancel, onSaved, onReload }: {
-  data: PolicyCommissionData; pc: ReturnType<typeof policyCommission>; brokerNames: Map<string, string>;
-  onCancel: () => void; onSaved: () => Promise<void>; onReload: () => Promise<void>;
+/* ── History ── */
+
+function Foot({ data, brokers, partnerNames, loc, children }: {
+  data: PolicyCommissionData; brokers: BrokerList; partnerNames: Map<string, string>; loc: string; children?: ReactNode;
 }) {
+  const { t } = useLanguage();
+  const rows = useMemo(() => {
+    const who = (id: string | null | undefined) => (id && partnerNames.get(id)) || t("earn.a_partner");
+    const share = (x: any): string => {
+      const s = x?.shares?.[0];
+      if (!s) return t("earn.h_not_shared");
+      if (s.kind !== "percent") return t("earn.h_shared_with", { who: who(s.partner) });
+      return x.holder === s.partner ? t("earn.h_they_sold", { who: who(s.partner), pct: (10_000 - s.bp) / 100 }) : t("earn.h_shared", { who: who(s.partner), pct: s.bp / 100 });
+    };
+    const paid = (x: any) => t(x?.direction === "out" ? "earn.h_pay_out" : "earn.h_pay_in", { amt: rupees(x?.amount_paise ?? 0), who: who(x?.partner) });
+    const say = (h: PolicyCommissionData["history"][number]): string => {
+      const o = h.old, n = h.new;
+      switch (`${h.area}_${h.action}`) {
+        case "commission_set": return [t("earn.h_set", { amt: rupees(n?.total ?? 0) }), n?.shares?.length ? share(n) : null].filter(Boolean).join(", ");
+        case "commission_change": {
+          const parts = [o?.total !== n?.total ? t("earn.h_change", { from: rupees(o?.total ?? 0), to: rupees(n?.total ?? 0) }) : null,
+            JSON.stringify([o?.holder, o?.shares]) !== JSON.stringify([n?.holder, n?.shares]) ? share(n) : null].filter(Boolean);
+          return parts.length ? parts.join(", ") : t("earn.h_other");
+        }
+        case "commission_remove": return t("earn.h_remove");
+        case "payment_add": return paid(n);
+        case "payment_change": return t("earn.h_pay_change", { from: rupees(o?.amount_paise ?? 0), to: rupees(n?.amount_paise ?? 0) });
+        case "payment_remove": return t("earn.h_pay_remove", { amt: rupees(o?.amount_paise ?? 0) });
+        case "line_write_off": return t("earn.h_write_off");
+        case "line_undo_write_off": return t("earn.h_undo_write_off");
+        default: return "";
+      }
+    };
+    const broker = (h: PolicyCommissionData["broker_history"][number]): string =>
+      !h.new?.sold_via ? t("earn.h_broker_off")
+        : t("earn.h_broker", { name: h.new.broker_name || brokerName(h.new, brokers, t) || t("broker.a_broker") });
+    return [
+      ...data.history.map((h) => ({ id: `c${h.id}`, at: h.at, by: h.by, text: say(h) })),
+      ...data.broker_history.map((h) => ({ id: `b${h.id}`, at: h.at, by: h.by as string, text: broker(h) })),
+    ].filter((h) => h.text).sort((a, b) => b.at.localeCompare(a.at));
+  }, [data, brokers, partnerNames, t]);
+  return (
+    <div className="flex flex-col gap-1 border-t border-slate-200 pt-3 text-base text-slate-700">
+      {rows.length > 0 && (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 font-semibold">{t("earn.history", { n: rows.length })}</summary>
+          <ul className="flex list-disc flex-col gap-1.5 pb-2 pl-5">
+            {rows.map((h) => <li key={h.id}>{day(new Date(h.at).toLocaleDateString("en-CA"), loc)}, {t(h.by === "you" ? "broker.by_you" : "broker.by_team")}: {h.text}</li>)}
+          </ul>
+        </details>
+      )}
+      {children}
+      <Link href="/agent/earnings" className={`${link} py-2`}>{t("earn.card_all")}</Link>
+    </div>
+  );
+}
+
+/* ── Saved before the redesign, in a way the card cannot show ── */
+
+function OldEntry({ data, list, onChanged }: { data: PolicyCommissionData; list: BrokerList; onChanged: () => Promise<void> }) {
   const { t, locale } = useLanguage();
   const loc = intlLocale(locale);
-  const policy = data.policies[0];
-  const rec = data.records[0];
-  const [d, setD] = useState<Draft>(() => ({
-    basis: rec?.basis ?? "rate",
-    pct: pctInput(rec?.bp),
-    amount: rec?.amount_paise != null ? inputFromPaise(rec.amount_paise) : "",
-    shares: data.shares.map((s) => ({ partner_id: s.partner_id, kind: s.part_kind, value: s.part_kind === "percent" ? pctInput(s.bp) : inputFromPaise(s.amount_paise ?? 0) })),
-    holder: rec?.holder_partner_id ?? null,
-    expected: rec?.expected_on ?? "",
-    earned: rec?.earned_on ?? "",
-    note: rec?.note ?? "",
-  }));
+  const { ask, dialog } = useAsk();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [newPartner, setNewPartner] = useState(false);
+  const policy = data.policies[0];
   const partners = new Map(data.partners.map((p) => [p.id, p]));
-  const pickable = data.partners.filter((p) => !p.archived || d.shares.some((s) => s.partner_id === p.id));
-  const set = (patch: Partial<Draft>) => { setD((x) => ({ ...x, ...patch })); setError(null); };
-
-  // The result, worked out as the advisor types.
-  const preview = useMemo(() => {
-    const bp = d.basis === "percent" && PCT.test(d.pct.trim()) ? Math.round(Number(d.pct) * 100) : null;
-    const amount = d.basis === "amount" ? paiseFromInput(d.amount) : null;
-    const handChanged = d.basis !== (rec?.basis ?? "rate") || bp !== (rec?.bp ?? null) || amount !== (rec?.amount_paise ?? null);
-    const next: CommissionRecord = {
-      client_id: policy.id, basis: d.basis, bp, amount_paise: amount, holder_partner_id: d.holder,
-      earned_on: d.earned || null, expected_on: d.expected || null, written_off_at: rec?.written_off_at ?? null,
-      frozen_total_paise: handChanged ? null : rec?.frozen_total_paise ?? null, note: d.note || null, version: rec?.version ?? 1,
-    };
-    const shares: Share[] = d.shares.filter((s) => s.partner_id).map((s) => {
-      const had = data.shares.find((x) => x.partner_id === s.partner_id);
-      return {
-        id: had?.id ?? `new:${s.partner_id}`, client_id: policy.id, partner_id: s.partner_id, part_kind: s.kind,
-        bp: s.kind === "percent" && PCT.test(s.value.trim()) ? Math.round(Number(s.value) * 100) : null,
-        amount_paise: s.kind === "amount" ? paiseFromInput(s.value) : null, written_off_at: had?.written_off_at ?? null,
-      };
-    });
-    return policyCommission(policy, data, next, shares, data.payments, partners);
-  }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function addShare() {
-    const first = pickable.find((p) => !d.shares.some((s) => s.partner_id === p.id));
-    const bp = first ? (first.kind === "posp" ? data.settings.posp_bp : data.settings.partner_bp) : null;
-    const shares = [...d.shares, { partner_id: first?.id ?? "", kind: "percent" as const, value: pctInput(bp) }];
-    set({ shares, holder: d.shares.length === 0 && data.settings.default_payer === "partner" && first ? first.id : d.holder });
+  const partnerNames = new Map(data.partners.map((p) => [p.id, p.name]));
+  const brokerNames = new Map(list.brokers.map((b) => [b.id, b.name]));
+  const pc = policyCommission(policy, data, data.records[0], data.shares, data.payments, partners);
+  const words = { t, loc, today: data.today, from: payerWord(policy, t) };
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try { await fn(); await onChanged(); } catch (e) { setError(problemText(e, t)); } finally { setBusy(false); }
   }
-  function pickPartner(i: number, id: string) {
-    const p = partners.get(id);
-    const shares = d.shares.map((s, j) => (j !== i ? s : {
-      ...s, partner_id: id, value: s.value || pctInput(p ? (p.kind === "posp" ? data.settings.posp_bp : data.settings.partner_bp) : null),
-    }));
-    set({ shares, holder: d.holder === d.shares[i].partner_id ? id : d.holder });
-  }
-
-  async function save() {
-    if (d.basis === "percent" && !PCT.test(d.pct.trim())) { setError(t("earn.r_bad_pct")); return; }
-    if (d.basis === "amount" && paiseFromInput(d.amount) == null) { setError(t("earn.pay_amount_bad")); return; }
-    if (d.shares.some((s) => !s.partner_id)) { setError(t("earn.ed_pick_partner")); return; }
-    for (const s of d.shares) {
-      if (s.kind === "percent" ? !PCT.test(s.value.trim()) || Number(s.value) <= 0 : !paiseFromInput(s.value)) { setError(t("earn.ed_bad_part")); return; }
-    }
-    if (preview.issue === "needs_look") { setError(t("earn.ed_too_much")); return; }
-    setSaving(true);
-    try {
-      await saveCommission(policy.id, {
-        basis: d.basis,
-        pct: d.basis === "percent" ? d.pct.trim() : undefined,
-        amount_paise: d.basis === "amount" ? paiseFromInput(d.amount) ?? undefined : undefined,
-        holder_partner_id: d.holder && d.shares.some((s) => s.partner_id === d.holder) ? d.holder : null,
-        earned_on: d.earned || null,
-        expected_on: d.expected || null,
-        note: d.note.trim() || null,
-        shares: d.shares.map((s) => s.kind === "percent" ? { partner_id: s.partner_id, part_kind: "percent", pct: s.value.trim() } : { partner_id: s.partner_id, part_kind: "amount", amount_paise: paiseFromInput(s.value) ?? 0 }),
-        version: rec?.version,
-      });
-      await onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("earn.save_failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function backToRates() {
-    setSaving(true);
-    try {
-      await removeCommission(policy.id);
-      await onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("earn.save_failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const rateNow = (() => {
-    const r = pc.source?.kind === "rate" ? pc.source : null;
-    return r ? t("earn.ed_rate_is", { pct: pctText(r.bp) }) : t("earn.ed_no_rate", { broker: brokerLabel(policy, brokerNames, t), type: typeLabel(policy.insurance_type) });
-  })();
-
   return (
-    <div className="space-y-4 rounded-lg border border-slate-200 p-3">
-      {pc.moneyRecorded && <p className="rounded-lg bg-slate-50 p-3 text-base text-slate-700">{t("earn.ed_money_note")}</p>}
-      <fieldset>
-        <legend className={label}>{t("earn.ed_how")}</legend>
-        <div className="mt-1 space-y-2">
-          {(["rate", "percent", "amount"] as const).map((b) => (
-            <label key={b} className={`flex min-h-11 cursor-pointer flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-base ${d.basis === b ? "border-[#0F766E] bg-[#F0FDFA]" : "border-slate-300"}`}>
-              <input type="radio" name="basis" className="accent-[#0F766E]" checked={d.basis === b} onChange={() => set({ basis: b })} />
-              <span className="font-semibold">{t(`earn.ed_basis_${b}`)}</span>
-              {b === "rate" && <span className="text-sm text-slate-600">{rateNow}</span>}
-              {b === "percent" && d.basis === "percent" && (
-                <span className="flex items-center gap-1">
-                  <Input inputMode="decimal" className="h-11 w-24 text-right text-base" value={d.pct} onChange={(e) => set({ pct: e.target.value })} aria-label={t("earn.ed_basis_percent")} />
-                  <span>{t("earn.ed_of_premium", { amt: policy.premium_paise != null ? rupees(policy.premium_paise) : "" })}</span>
-                </span>
-              )}
-              {b === "amount" && d.basis === "amount" && (
-                <span className="flex items-center gap-1">₹<Input inputMode="decimal" className="h-11 w-32 text-right text-base" value={d.amount} onChange={(e) => set({ amount: e.target.value })} aria-label={t("earn.ed_basis_amount")} /></span>
-              )}
-            </label>
+    <>
+      <p className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-base text-[#78350F]">{t("earn.old_entry")}</p>
+      <p className="text-base text-slate-900">{t("earn.old_sum", { total: rupees(pc.total), mine: rupees(pc.myShare) })}</p>
+      {pc.lines.map((l) => (
+        <div key={l.key} className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 text-base">
+          <span className="font-semibold">{t(l.direction === "in" ? "earn.received_from" : "earn.paid_to", { who: lineWho(l, policy, partnerNames, brokerNames, t) })}</span>
+          <span><Pill tone={lineText(l, null, words).tone}>{lineText(l, partnerNames.get(l.from.partner_id ?? "") ?? null, words).text}</Pill></span>
+          {l.status === "written_off" && <button type="button" className={btn} disabled={busy} onClick={() => void run(() => undoWriteOff(policy.id, l.key))}>{t("earn.undo_write_off")}</button>}
+          {data.payments.filter((x) => (x.share_id ?? "source") === l.key).map((x) => (
+            <span key={x.id} className="flex items-center justify-between gap-3">{day(x.paid_on, loc)} <b>{rupees(x.amount_paise)}</b>
+              <button type="button" className={`${link} !text-rose-800`} disabled={busy} onClick={async () => {
+                if (await ask({ title: t("earn.pay_remove_title"), text: t("earn.pay_remove_confirm", { amt: rupees(x.amount_paise) }), yes: t("earn.remove"), danger: true })) await run(() => removePayment(x.id));
+              }}>{t("earn.remove")}</button>
+            </span>
           ))}
         </div>
-      </fieldset>
-
-      <div>
-        <div className={label}>{t("earn.ed_partners")}</div>
-        <div className="mt-1 space-y-2">
-          {d.shares.map((s, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-slate-200 bg-white p-2">
-              <span className="flex items-center gap-2">
-              <select className="h-11 min-w-[12rem] rounded-lg border border-slate-300 bg-white px-3 text-base" value={s.partner_id}
-                aria-label={t("earn.ed_partner_n", { n: i + 1 })} onChange={(e) => pickPartner(i, e.target.value)}>
-                <option value="">{t("earn.ed_pick")}</option>
-                {pickable.filter((p) => p.id === s.partner_id || !d.shares.some((x) => x.partner_id === p.id)).map((p) => (
-                  <option key={p.id} value={p.id}>{p.name} ({t(p.kind === "posp" ? "earn.posp" : "earn.partner_agent")})</option>
-                ))}
-              </select>
-              <span className="text-base text-slate-700">{t("earn.card_gets")}</span>
-              </span>
-              <span className="flex items-center gap-2">
-              <Input inputMode="decimal" className="h-11 w-24 text-right text-base" value={s.value} aria-label={t("earn.ed_part_n", { n: i + 1 })}
-                onChange={(e) => set({ shares: d.shares.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })} />
-              <select className="h-11 rounded-lg border border-slate-300 bg-white px-2 text-base" value={s.kind} aria-label={t("earn.ed_part_kind")}
-                onChange={(e) => set({ shares: d.shares.map((x, j) => (j === i ? { ...x, kind: e.target.value as "percent" | "amount" } : x)) })}>
-                <option value="percent">{t("earn.ed_pct_of_it")}</option>
-                <option value="amount">{t("earn.ed_rupees")}</option>
-              </select>
-              </span>
-              <Button variant="ghost" className="min-h-11 text-base text-rose-700" onClick={() => set({ shares: d.shares.filter((_, j) => j !== i), holder: d.holder === s.partner_id ? null : d.holder })}>
-                <Trash2 className="mr-1 h-4 w-4" />{t("earn.remove")}
-              </Button>
-            </div>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            {pickable.length > d.shares.length && d.shares.length < 10 && (
-              <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" onClick={addShare}><Plus className="mr-1 h-4 w-4" />{t("earn.ed_add_partner")}</Button>
-            )}
-            {!newPartner && <Button variant="ghost" className="min-h-11 text-base text-[#0F766E]" onClick={() => setNewPartner(true)}>{t("earn.ed_new_partner")}</Button>}
-          </div>
-          {newPartner && <PartnerForm onCancel={() => setNewPartner(false)} onDone={async () => { setNewPartner(false); await onReload(); }} />}
-        </div>
-      </div>
-
-      {d.shares.some((s) => s.partner_id) && (
-        <fieldset>
-          <legend className={label}>{t("earn.ed_payer")}</legend>
-          <div className="mt-1 flex flex-wrap gap-2">
-            {[null, ...d.shares.filter((s) => s.partner_id).map((s) => s.partner_id)].map((id) => (
-              <label key={id ?? "me"} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-base ${d.holder === id ? "border-[#0F766E] bg-[#F0FDFA] font-semibold" : "border-slate-300"}`}>
-                <input type="radio" name="holder" className="accent-[#0F766E]" checked={d.holder === id} onChange={() => set({ holder: id })} />
-                {id ? partners.get(id)?.name : t("earn.card_payer_me")}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+      ))}
+      <Problem text={error} />
+      {!pc.moneyRecorded && (
+        <button type="button" className={btn} disabled={busy} onClick={async () => {
+          if (await ask({ title: t("earn.remove_title"), text: t("earn.old_again_text"), yes: t("earn.old_again"), danger: true })) await run(() => removeCommission(policy.id));
+        }}><Spin on={busy} />{t("earn.old_again")}</button>
       )}
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className={label}>{t("earn.ed_expected")} <span className="font-normal text-slate-600">{t("broker.optional")}</span>
-          <input type="date" className="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base" value={d.expected} onChange={(e) => set({ expected: e.target.value })} />
-        </label>
-        <label className={label}>{t("earn.ed_earned")} <span className="font-normal text-slate-600">{policy.start ? t("earn.ed_earned_default", { date: day(policy.start, loc) }) : t("earn.ed_earned_needed")}</span>
-          <input type="date" className="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base" value={d.earned} onChange={(e) => set({ earned: e.target.value })} />
-        </label>
-      </div>
-      <label className={label}>{t("earn.pay_note")} <span className="font-normal text-slate-600">{t("broker.optional")}</span>
-        <Input className="mt-1 h-11 text-base" maxLength={500} value={d.note} onChange={(e) => set({ note: e.target.value })} />
-      </label>
-
-      <div className="rounded-lg bg-slate-50 p-3 text-base text-slate-800" aria-live="polite">
-        {preview.issue
-          ? <span className="font-semibold text-amber-900">{t(`earn.issue_${preview.issue}`)}</span>
-          : <>{t("earn.ed_result", { total: rupees(preview.total), mine: rupees(preview.myShare) })}</>}
-      </div>
-
-      {error && <p role="alert" className="text-base font-semibold text-rose-700">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11 bg-[#0F766E] text-base hover:bg-[#115E59]" disabled={saving} onClick={() => void save()}>
-          {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t("earn.ed_save")}
-        </Button>
-        <Button variant="outline" className="min-h-11 border-slate-300 bg-white text-base" onClick={onCancel}>{t("common.cancel")}</Button>
-        {rec && !pc.moneyRecorded && (
-          <Button variant="ghost" className="min-h-11 text-base text-slate-700" disabled={saving} onClick={() => void backToRates()}>{t("earn.ed_back_to_rates")}</Button>
-        )}
-      </div>
-    </div>
+      <Foot data={data} brokers={list} partnerNames={partnerNames} loc={loc} />
+      {dialog}
+    </>
   );
 }

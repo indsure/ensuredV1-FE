@@ -157,11 +157,7 @@ export default function AgentLayout({ children }: AgentLayoutProps) {
             label: label("layout.nav_earnings", "Earnings"),
             href: "/agent/earnings",
             icon: <IndianRupee className="h-4 w-4" />,
-            children: [
-              { label: label("layout.earnings_overview", "Overview"), href: "/agent/earnings" },
-              { label: label("layout.earnings_partners", "Partners"), href: "/agent/earnings/partners" },
-              { label: label("layout.earnings_rates", "My rates"), href: "/agent/earnings/rates" },
-            ],
+            children: [],
           }]
         : []),
       {

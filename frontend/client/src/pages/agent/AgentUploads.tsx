@@ -863,7 +863,7 @@ export default function AgentUploads() {
                   {t("broker.batch_label")} <span className="font-normal text-slate-600">{t("broker.needed")}</span>
                 </span>
                 <p className="mb-2 mt-0.5 text-sm text-slate-600">{t("broker.batch_hint")}</p>
-                <BrokerPicker labelId="batch-sold-label" value={batchSold} allowLater list={brokerList} onPinsChanged={reloadBrokers}
+                <BrokerPicker labelId="batch-sold-label" value={batchSold} allowLater list={brokerList} onListChanged={reloadBrokers}
                   onChange={(v) => { setBatchSold(v); setBatchSoldError(null); }} error={batchSoldError} />
               </div>
             )}

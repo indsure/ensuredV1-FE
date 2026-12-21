@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { intlLocale } from "@/i18n";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { problemText } from "@/lib/api";
 import {
   brokerName, fetchPolicyBroker, fetchPolicyHistory, savePolicyBroker, useBrokerFeature, useBrokerList,
   type BrokerTag, type HistoryRow,
@@ -67,7 +68,7 @@ export default function SoldThroughCard({ clientId }: { clientId: string }) {
       reload();
       fetchPolicyHistory(clientId).then(setHistory).catch(() => {});
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("broker.save_failed"));
+      setError(problemText(e, t));
     } finally {
       setSaving(false);
     }
@@ -126,7 +127,7 @@ export default function SoldThroughCard({ clientId }: { clientId: string }) {
 
         {editing && (
           <div className="space-y-3">
-            <BrokerPicker startOpen value={draft} onChange={(v) => { setDraft(v); setError(null); }} list={list} onPinsChanged={reload} error={error} />
+            <BrokerPicker startOpen value={draft} onChange={(v) => { setDraft(v); setError(null); }} list={list} onListChanged={reload} error={error} />
             <label className="block text-sm font-semibold text-slate-700">
               {t("broker.ref")} <span className="font-normal text-slate-600">{t("broker.optional")}</span>
               <Input className="mt-1.5 h-11" maxLength={60} value={draftRef} onChange={(e) => setDraftRef(e.target.value)} />

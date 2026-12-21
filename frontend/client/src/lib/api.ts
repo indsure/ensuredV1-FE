@@ -61,6 +61,21 @@ export async function apiJson<T>(p: Promise<Response> | Response): Promise<T> {
   const text = await res.text();
   let body: any = null;
   try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-  if (!res.ok) throw new Error(body?.message || body?.error || `Request failed (${res.status})`);
+  // `code` and `confirm` let a page act on one refusal (ask "are you sure?", offer a reload)
+  // without reading the message.
+  if (!res.ok) {
+    throw Object.assign(new Error(body?.message || body?.error || `Request failed (${res.status})`),
+      { code: body?.error as string | undefined, confirm: body?.confirm === true });
+  }
   return body as T;
+}
+
+/**
+ * What the Earnings and broker screens say when something fails: the server's own words when it
+ * sent some (they come with a code), plain ones when it could not be reached or fell over.
+ */
+export function problemText(e: unknown, t: (key: string) => string): string {
+  if (e instanceof TypeError) return t("earn.offline");
+  const { code, message } = (e ?? {}) as { code?: string; message?: string };
+  return code && message && message !== code ? message : t("earn.save_failed");
 }

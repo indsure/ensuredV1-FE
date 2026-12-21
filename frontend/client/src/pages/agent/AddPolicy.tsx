@@ -157,7 +157,7 @@ export default function AddPolicy() {
                     {brokersFailed
                       ? <p role="alert" className="text-base text-rose-700">{t("broker.list_failed")} <button type="button" className="font-semibold underline" onClick={reloadBrokers}>{t("broker.retry")}</button></p>
                       : <BrokerPicker labelId="sold-through-label" value={sold} onChange={(v) => { setSold(v); setErrs((e) => ({ ...e, sold_via: "" })); }}
-                          list={brokerList} onPinsChanged={reloadBrokers} error={errs.sold_via || null} />}
+                          list={brokerList} onListChanged={reloadBrokers} error={errs.sold_via || null} />}
                   </div>
                 </div>
                 {sold !== null && sold !== "later" && box("broker_ref", `${t("broker.ref")} ${t("broker.optional")}`,
