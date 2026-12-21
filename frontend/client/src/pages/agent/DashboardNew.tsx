@@ -78,6 +78,8 @@ export default function DashboardNew() {
   const [lic, setLic] = useState<LicOverview | null>(null);
   // LIC policies typed or imported that are not on this month's due list (counted even with no due list).
   const [licSaved, setLicSaved] = useState<LicSavedItem[]>([]);
+  // An LIC read failed: with no checked policies we cannot say "No policies yet", so we offer a retry.
+  const [licFailed, setLicFailed] = useState(false);
   // null until loaded, and stays null if the table is not there yet (migration 039).
   const [replaced, setReplaced] = useState<Set<string>>(new Set());
   const [statuses, setStatuses] = useState<Map<string, RenewalStatus> | null>(null);
@@ -137,6 +139,7 @@ export default function DashboardNew() {
         fetchSavedPolicies(),
       ]);
       setLic(licRes.status === "fulfilled" && licRes.value.dueList ? licRes.value : null);
+      setLicFailed(licRes.status === "rejected" || savedRes.status === "rejected");
       setLicSaved(savedRes.status === "fulfilled" ? licSavedItems(savedRes.value.policies, savedRes.value.today) : []);
       setReplaced(rep.status === "fulfilled" ? rep.value : new Set());
       setStatuses(st.status === "fulfilled" ? st.value : null);
@@ -277,6 +280,13 @@ export default function DashboardNew() {
   const holder = (r: HomeRow) => (r.customer_id && people.get(r.customer_id)?.name) || r.policyholder_name || r.name || t("ahome.no_name");
   const dateText = (d: Date) => d.toLocaleDateString(tag, { day: "numeric", month: "short" });
 
+  // An advisor whose whole book is LIC has no `clients` rows. The LIC card, the tiles, leads and
+  // birthdays are true for them; the renewals, charts and family blocks read checked policies only,
+  // so they would say "nothing due" next to unpaid LIC premiums, and are left out.
+  const hasLic = (lic?.rows.length ?? 0) > 0 || licSaved.length > 0;
+  const licOnly = rows.length === 0 && hasLic;
+  const hasBook = rows.length > 0 || hasLic;
+
   if (!agent) return null;
   if (error) return <InlineErrorState onRetry={load} />;
 
@@ -331,9 +341,11 @@ export default function DashboardNew() {
         />
       )}
 
-      {loading && rows.length === 0 && <Skeleton />}
+      {loading && !hasBook && <Skeleton />}
 
-      {!loading && rows.length === 0 && (
+      {!loading && !hasBook && licFailed && <InlineErrorState onRetry={load} />}
+
+      {!loading && !hasBook && !licFailed && (
         <div className="rounded-2xl border border-slate-100 bg-white p-10 text-center shadow-sm">
           <p className="text-lg font-semibold text-slate-800">{t("ahome.empty_title")}</p>
           <p className="mx-auto mt-2 max-w-md text-base text-slate-500">{t("ahome.empty_desc")}</p>
@@ -351,12 +363,12 @@ export default function DashboardNew() {
           uploaded an LIC Premium Due list, so advisors without LIC see no empty card. */}
       <LicDueCard data={lic} />
 
-      {rows.length > 0 && (
+      {hasBook && (
         <>
           {/* 1. STATS */}
           {/* Free advisors keep the counts they had; rupee totals were Insights and
               Business, which are paid, so those tiles stay with the paid plan. */}
-          <section className={`grid grid-cols-2 gap-3 ${paid ? "lg:grid-cols-5" : "lg:grid-cols-3"}`}>
+          <section className={`grid grid-cols-2 gap-3 ${licOnly ? (paid ? "lg:grid-cols-3" : "") : paid ? "lg:grid-cols-5" : "lg:grid-cols-3"}`}>
             {paid && (
               <Tile
                 accent="teal"
@@ -380,17 +392,20 @@ export default function DashboardNew() {
               label={t("ahome.t_families")}
               value={String(s.families)}
               hint={paid && s.perFamily ? t("ahome.t_per_family", { amount: shortInr(s.perFamily) }) : undefined}
+              wide={licOnly && paid}
             />
-            <Tile
-              accent="amber"
-              label={t("ahome.t_due30")}
-              value={paid ? (next30Sum.priced ? shortInr(next30Sum.amount) : "–") : String(due.length)}
-              hint={lateCount > 0
-                ? t("ahome.t_due30_hint_late", { count: due.length, late: lateCount })
-                : t("ahome.t_due30_hint", { count: due.length, week: week.length })}
-              wide={!paid}
-            />
-            {paid && (
+            {!licOnly && (
+              <Tile
+                accent="amber"
+                label={t("ahome.t_due30")}
+                value={paid ? (next30Sum.priced ? shortInr(next30Sum.amount) : "–") : String(due.length)}
+                hint={lateCount > 0
+                  ? t("ahome.t_due30_hint_late", { count: due.length, late: lateCount })
+                  : t("ahome.t_due30_hint", { count: due.length, week: week.length })}
+                wide={!paid}
+              />
+            )}
+            {paid && !licOnly && (
               <Tile
                 label={t("ahome.t_cover")}
                 value={s.totalCover ? shortInr(s.totalCover) : "–"}
@@ -401,52 +416,54 @@ export default function DashboardNew() {
           </section>
 
           {/* 2 + 3. RENEWALS */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-xl font-bold text-slate-900">{t("ahome.renewals")}</h2>
-              {/* Due / Overdue. Counts follow the type filter, so they match the list you switch to. */}
-              <div className="inline-flex rounded-xl bg-slate-100 p-1" role="tablist" aria-label={t("ahome.views_label")}>
-                {([false, true] as const).map((on) => {
-                  const count = on ? lateShown.length : weekShown.length + monthShown.length;
-                  const selected = lateView === on;
-                  return (
+          {!licOnly && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="text-xl font-bold text-slate-900">{t("ahome.renewals")}</h2>
+                {/* Due / Overdue. Counts follow the type filter, so they match the list you switch to. */}
+                <div className="inline-flex rounded-xl bg-slate-100 p-1" role="tablist" aria-label={t("ahome.views_label")}>
+                  {([false, true] as const).map((on) => {
+                    const count = on ? lateShown.length : weekShown.length + monthShown.length;
+                    const selected = lateView === on;
+                    return (
+                      <button
+                        key={on ? "late" : "due"}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setLateView(on)}
+                        className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-bold ${selected ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                      >
+                        {on ? t("ahome.tab_late") : t("ahome.tab_due")}
+                        {count > 0 && (
+                          <span className={`rounded-full px-2 py-0.5 text-sm font-extrabold tabular-nums ${on && lateOpen > 0 ? "bg-red-600 text-white" : selected ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`}>
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {listTypes.length > 1 && (
+                <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1" role="group" aria-label={t("ahome.filter_label")}>
+                  {["all", ...listTypes].map((ty) => (
                     <button
-                      key={on ? "late" : "due"}
+                      key={ty}
                       type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => setLateView(on)}
-                      className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-bold ${selected ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                      onClick={() => setTypeFilter(ty)}
+                      aria-pressed={typeFilter === ty}
+                      className={`min-h-11 rounded-lg px-3.5 text-sm font-bold ${typeFilter === ty ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
                     >
-                      {on ? t("ahome.tab_late") : t("ahome.tab_due")}
-                      {count > 0 && (
-                        <span className={`rounded-full px-2 py-0.5 text-sm font-extrabold tabular-nums ${on && lateOpen > 0 ? "bg-red-600 text-white" : selected ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`}>
-                          {count}
-                        </span>
-                      )}
+                      {ty === "all" ? t("ahome.all") : typeName(ty)}
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
-            {listTypes.length > 1 && (
-              <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1" role="group" aria-label={t("ahome.filter_label")}>
-                {["all", ...listTypes].map((ty) => (
-                  <button
-                    key={ty}
-                    type="button"
-                    onClick={() => setTypeFilter(ty)}
-                    aria-pressed={typeFilter === ty}
-                    className={`min-h-11 rounded-lg px-3.5 text-sm font-bold ${typeFilter === ty ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
-                  >
-                    {ty === "all" ? t("ahome.all") : typeName(ty)}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          )}
 
-          {lateView ? (
+          {licOnly ? null : lateView ? (
             <DueCard
               title={t("ahome.late_title")}
               tone={lateOpen > 0 ? "red" : "slate"}
@@ -520,25 +537,29 @@ export default function DashboardNew() {
           )}
 
           {/* 4. WORTH A CALL */}
-          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Opp
-              icon={<HeartPulse size={18} />}
-              label={t("ahome.o_weak")}
-              value={s.weakHealth.length}
-              desc={t("ahome.o_weak_desc")}
-              names={s.weakHealth.map((r) => holder(r))}
-              cta={t("ahome.o_weak_cta")}
-              href="/agent/policies?type=health"
-            />
-            <Opp
-              icon={<ShieldPlus size={18} />}
-              label={t("ahome.o_noterm")}
-              value={s.healthNoTerm.length}
-              desc={t("ahome.o_noterm_desc")}
-              names={s.healthNoTerm.map((f) => people.get(f.id)?.name || t("ahome.a_family"))}
-              cta={t("ahome.o_noterm_cta")}
-              href="/agent/customers"
-            />
+          <section className={`grid gap-3 sm:grid-cols-2 ${licOnly ? "" : "xl:grid-cols-4"}`}>
+            {!licOnly && (
+              <>
+                <Opp
+                  icon={<HeartPulse size={18} />}
+                  label={t("ahome.o_weak")}
+                  value={s.weakHealth.length}
+                  desc={t("ahome.o_weak_desc")}
+                  names={s.weakHealth.map((r) => holder(r))}
+                  cta={t("ahome.o_weak_cta")}
+                  href="/agent/policies?type=health"
+                />
+                <Opp
+                  icon={<ShieldPlus size={18} />}
+                  label={t("ahome.o_noterm")}
+                  value={s.healthNoTerm.length}
+                  desc={t("ahome.o_noterm_desc")}
+                  names={s.healthNoTerm.map((f) => people.get(f.id)?.name || t("ahome.a_family"))}
+                  cta={t("ahome.o_noterm_cta")}
+                  href="/agent/customers"
+                />
+              </>
+            )}
             <Opp
               icon={<UserPlus size={18} />}
               label={t("ahome.o_leads")}
@@ -569,8 +590,12 @@ export default function DashboardNew() {
             </Opp>
           </section>
 
-          {/* 5 + 6. THE BOOK (paid) */}
-          {agent.limitedFree ? (
+          {/* 5 + 6. THE BOOK (paid). LIC only: just uploads still being read or that failed. */}
+          {licOnly ? (
+            (failed.length > 0 || (paid && (queue ?? 0) > 0)) && (
+              <RecentChecks queueLink={paid} recent={recent} failed={failed} retrying={retrying} onRetry={retry} queue={queue} holder={holder} typeName={typeName} onOpen={(id) => setLocation(`/agent/policies/${id}`)} />
+            )
+          ) : agent.limitedFree ? (
             <section className="rounded-2xl border border-[#0D9488]/30 bg-[#0D9488]/5 p-6 text-center">
               <Lock className="mx-auto h-6 w-6 text-[#0D9488]" />
               <p className="mt-2 text-lg font-bold text-slate-900">{t("ahome.paid_title")}</p>
@@ -722,18 +747,18 @@ export default function DashboardNew() {
             </>
           )}
 
-          {agent.limitedFree && (
+          {agent.limitedFree && !licOnly && (
             <RecentChecks queueLink={false} recent={recent} failed={failed} retrying={retrying} onRetry={retry} queue={queue} holder={holder} typeName={typeName} onOpen={(id) => setLocation(`/agent/policies/${id}`)} />
           )}
 
           {/* WHAT THESE NUMBERS COUNT */}
           <p className="max-w-5xl text-sm leading-relaxed text-slate-500">
-            <b className="text-slate-600">{t("ahome.note_title")}</b> {t("ahome.note_body", { priced: s.priced, total: s.inForce })}
-            {s.missingPremium > 0 && <> {t("ahome.note_missing", { count: s.missingPremium })}</>}
+            <b className="text-slate-600">{t("ahome.note_title")}</b> {t(licOnly ? "ahome.note_body_lic" : "ahome.note_body", { priced: s.priced, total: s.inForce })}
+            {s.missingPremium > 0 && <> {t(licOnly ? "ahome.note_missing_lic" : "ahome.note_missing", { count: s.missingPremium })}</>}
             {s.paidUp > 0 && <> {t("ahome.note_paidup", { count: s.paidUp })}</>}
             {s.noFamily > 0 && <> {t("ahome.note_nofamily", { count: s.noFamily })}</>}
             {s.noDate > 0 && <> {t("ahome.note_nodate", { count: s.noDate })}</>}
-            {" "}{t("ahome.note_rules")}
+            {!licOnly && <> {t("ahome.note_rules")}</>}
           </p>
         </>
       )}
