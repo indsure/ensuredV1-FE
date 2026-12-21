@@ -22,6 +22,9 @@ SELECT 1, 'browsers still cannot read brokers or contacts',
    AND NOT has_table_privilege('authenticated', 'public.agent_broker_pins', 'SELECT');
 INSERT INTO check_053
 SELECT 1, 'every broker in the list today is still a shared one', count(*) = 0 FROM public.brokers WHERE agent_id IS NOT NULL;
+-- False with 0 means 050_broker_seed.sql was never run: advisors would search an empty list.
+INSERT INTO check_053
+SELECT 0, 'IRDAI brokers loaded (' || count(*) || ')', count(*) > 700 FROM public.brokers WHERE source = 'irdai' AND active;
 
 DO $$
 DECLARE
@@ -29,7 +32,7 @@ DECLARE
   v_other uuid := gen_random_uuid();
   v_mine uuid;
   v_theirs uuid;
-  v_shared uuid := (SELECT id FROM public.brokers WHERE active LIMIT 1);
+  v_shared uuid;
   v_client uuid;
   v_n int;
   v_row record;
@@ -45,6 +48,7 @@ BEGIN
     DELETE FROM public.clients WHERE id = v_client;
     r := r || ('a|a policy without a broker saves as before|' || (v_n = 0 AND NOT EXISTS (SELECT 1 FROM public.clients WHERE id = v_client)));
 
+    INSERT INTO public.brokers (name, source) VALUES ('Check 053 Shared Broker', 'ops') RETURNING id INTO v_shared;
     INSERT INTO public.brokers (name, source, agent_id) VALUES ('Check 053 My Broker', 'advisor', v_agent) RETURNING id INTO v_mine;
     INSERT INTO public.brokers (name, source, agent_id) VALUES ('Check 053 Their Broker', 'advisor', v_other) RETURNING id INTO v_theirs;
 
