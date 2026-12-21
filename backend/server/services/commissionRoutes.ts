@@ -1,6 +1,6 @@
 /**
- * Routes over services/commissionStore.ts: rates, partners, a policy's commission, money in and
- * out, and the Earnings data. Plan: docs/plans/2026-12-16-broker-commission-earnings.md, section 18.
+ * Routes over services/commissionStore.ts: partners, a policy's commission card, money in and
+ * out, and the Earnings data. Plan: docs/plans/2026-12-16-broker-commission-earnings.md, section 21.
  *
  * Every route is gated on the server (lib/brokerFeature.ts earningsAccess): its own pilot list,
  * broker tagging on, paid plan, migration 051 present. One server answers indsure.in and
@@ -14,8 +14,8 @@ import { earningsAccess } from "../lib/brokerFeature";
 import { runTx } from "./bookRoutes";
 import { isId } from "./bookStore";
 import {
-  addPartner, addPayment, archivePartner, deletePartner, earningsData, editPartner, policyCommissionData, receiveBulk,
-  removePayment, removePolicyCommission, saveRates, savePolicyCommission, undoReceiveBulk, writeOff,
+  addPartner, addPayment, archivePartner, deletePartner, earningsData, editPartner, editPayment, pageChanged, policyCommissionData,
+  receiveBulk, removePayment, removePolicyCommission, saveCard, saveDays, undoReceiveBulk, writeOff,
 } from "./commissionStore";
 
 type Out = { status: number; body: any };
@@ -51,7 +51,10 @@ export function registerCommissionRoutes(app: Express, d: Deps) {
   const id = (req: Request, k = "id") => String(req.params[k]);
 
   app.get("/api/agent/earnings/data", route("", (_req, a) => earningsData(pool as any, a)));
-  app.put("/api/agent/earnings/rates", route("commission_rates_save", (req, a) => saveRates(runTx, a, req.body)));
+  app.put("/api/agent/earnings/days", route("commission_days_save", (req, a) => saveDays(runTx, a, req.body)));
+  // Two saves of the page before the redesign (December 2026): it is told to reload. Remove after March 2027.
+  app.put("/api/agent/earnings/rates", route("", async () => pageChanged()));
+  app.put("/api/agent/policies/:id/commission", route("", async () => pageChanged()));
   app.post("/api/agent/earnings/receive-bulk", route("commission_receive_bulk", (req, a) => receiveBulk(runTx, a, req.body)));
   app.post("/api/agent/earnings/receive-bulk/:bulkId/undo", route("commission_receive_bulk_undo", (req, a) =>
     undoReceiveBulk(runTx, a, id(req, "bulkId"))));
@@ -63,9 +66,10 @@ export function registerCommissionRoutes(app: Express, d: Deps) {
   app.delete("/api/agent/partners/:pid", route("partner_delete", (req, a) => deletePartner(runTx, a, id(req, "pid"))));
 
   app.get("/api/agent/policies/:id/commission", route("", (req, a) => policyCommissionData(pool as any, a, id(req))));
-  app.put("/api/agent/policies/:id/commission", route("commission_save", (req, a) => savePolicyCommission(runTx, a, id(req), req.body)));
+  app.post("/api/agent/policies/:id/commission-card", route("commission_save", (req, a) => saveCard(runTx, a, id(req), req.body)));
   app.delete("/api/agent/policies/:id/commission", route("commission_remove", (req, a) => removePolicyCommission(runTx, a, id(req))));
   app.post("/api/agent/policies/:id/payments", route("commission_payment_add", (req, a) => addPayment(runTx, a, id(req), req.body)));
   app.post("/api/agent/policies/:id/write-off", route("commission_write_off", (req, a) => writeOff(runTx, a, id(req), req.body)));
+  app.patch("/api/agent/commission-payments/:pid", route("commission_payment_edit", (req, a) => editPayment(runTx, a, id(req, "pid"), req.body)));
   app.delete("/api/agent/commission-payments/:pid", route("commission_payment_remove", (req, a) => removePayment(runTx, a, id(req, "pid"))));
 }

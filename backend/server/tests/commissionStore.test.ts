@@ -1,10 +1,10 @@
-/** Commission store (migration 051): input refusals, the lock-then-check order for double taps,
- *  freezing on the first payment, stale forms. Fake db, no network. The same flows run end to end
- *  against the local stack in scripts/dev-db/check-earnings.mts. */
+/** Commission store (migrations 051, 053): input refusals, the lock-then-check order for double taps,
+ *  freezing on the first payment, stale cards. Fake db, no network. The same functions run against a
+ *  real Postgres in scripts/dev-db/check-earnings-store.mts. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addPartner, addPayment, deletePartner, readPct, receiveBulk, saveRates, savePolicyCommission,
+  addPartner, addPayment, deletePartner, editPayment, pageChanged, readPct, receiveBulk, saveCard, saveDays, writeOff,
 } from "../services/commissionStore";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -29,8 +29,8 @@ const tx = (d: any) => async (fn: any) => fn(d);
 const noTx = async () => { throw new Error("must not open a transaction"); };
 const at = (d: { calls: { sql: string }[] }, re: RegExp) => d.calls.findIndex((c) => re.test(c.sql));
 
-/** One health policy, direct, Rs 20,000 premium, 10% rate: commission Rs 2,000 (200000 paise). */
-function onePolicy(state: { payments: any[]; version?: number; frozen?: number | null; idemHit?: string }) {
+/** One health policy, direct, Rs 20,000 premium, 10% typed: commission Rs 2,000 (200000 paise). */
+function onePolicy(state: { payments: any[]; version?: number; frozen?: number | null; idemHit?: string; saveKey?: string }) {
   return db([
     [/^SELECT 1 FROM clients WHERE id = \$1 AND agent_id = \$2 AND status = 'done'/, () => [{}]],
     [/^INSERT INTO policy_commissions \(client_id, agent_id\) VALUES/, () => []],
@@ -41,10 +41,12 @@ function onePolicy(state: { payments: any[]; version?: number; frozen?: number |
       h_premium: { amount: 20000 }, h_expiry: "2027-03-31", h_tenure: 1,
     }]],
     [/^SELECT posp_bp, partner_bp/, () => [{ posp_bp: null, partner_bp: null, default_payer: "me", expected_days: 45, track_from: "2026-04-01" }]],
-    [/^SELECT row_kind, broker_id, type_group, bp FROM commission_rates/, () => [{ row_kind: "direct", broker_id: null, type_group: "health", bp: 1000 }]],
+    [/^SELECT row_kind, broker_id, type_group, bp FROM commission_rates/, () => []],
+    [/^SELECT sold_via, broker_id, broker_other_name, broker_ref FROM clients .* FOR NO KEY UPDATE$/, () => [{ sold_via: "direct", broker_id: null, broker_other_name: null, broker_ref: null }]],
+    [/^SELECT last_save_key, pct_typed_for FROM policy_commissions/, () => [{ last_save_key: state.saveKey ?? null, pct_typed_for: "direct" }]],
     [/^SELECT id, name, kind, phone/, () => []],
     [/^SELECT client_id, basis/, () => [{
-      client_id: P, basis: "rate", bp: null, amount_paise: null, holder_partner_id: null, earned_on_text: null, expected_on_text: null,
+      client_id: P, basis: "percent", bp: 1000, amount_paise: null, holder_partner_id: null, earned_on_text: null, expected_on_text: null,
       written_off_at: null, frozen_total_paise: state.frozen ?? null, note: null, version: state.version ?? 1,
     }]],
     [/^SELECT id, client_id, partner_id/, () => []],
@@ -73,24 +75,20 @@ test("percent: up to two decimals, 0 to 100, empty is null", () => {
 
 /* ── Refused before anything is opened ── */
 
-test("rates: broken rows are refused before a transaction", async () => {
-  const bad = [
-    { rates: [{ row_kind: "insurer", type_group: "health", pct: 10 }] },
-    { rates: [{ row_kind: "broker", type_group: "health", pct: 10 }] },
-    { rates: [{ row_kind: "direct", type_group: "pets", pct: 10 }] },
-    { rates: [{ row_kind: "direct", type_group: "health", pct: "12.345" }] },
-    { rates: [{ row_kind: "direct", type_group: "health", pct: 10 }, { row_kind: "direct", type_group: "health", pct: 11 }] },
-    { rates: [], settings: { expected_days: 400 } },
-    { rates: [], settings: { track_from: "31/31/2026" } },
-  ];
-  for (const body of bad) {
-    const r = await saveRates(noTx as any, A, body);
-    assert.equal(r.status, 400, JSON.stringify(body));
+test("days: a whole number from 1 to 365", async () => {
+  for (const days of [0, 366, -5, 1.5, "", "sixty", null, undefined]) {
+    assert.equal((await saveDays(noTx as any, A, { days })).status, 400, String(days));
   }
 });
 
+test("a page from before the redesign is told to reload, and nothing is written", async () => {
+  assert.equal(pageChanged().status, 409);
+  assert.equal((await writeOff(noTx as any, A, P, { line: "source" })).body.error, "PAGE_CHANGED");
+});
+
 test("partners: a name and a kind are needed; phone and email are checked", async () => {
-  for (const body of [{ kind: "posp" }, { name: "Ravi" }, { name: "Ravi", kind: "posp", phone: "12345" }, { name: "Ravi", kind: "agent", email: "ravi@" }]) {
+  for (const body of [{ kind: "posp" }, { name: "Ravi" }, { name: "Ravi", kind: "posp", phone: "12345" }, { name: "Ravi", kind: "agent", email: "ravi@" },
+    { name: "Ravi", kind: "posp", usual_pct: "0" }, { name: "Ravi", kind: "posp", usual_pct: 101 }]) {
     const r = await addPartner(noTx as any, A, body);
     assert.equal(r.status, 400, JSON.stringify(body));
   }
@@ -143,6 +141,7 @@ test("payments: date, mode and line are checked first; no future dates", async (
     const r = await addPayment(noTx as any, A, P, body);
     assert.equal(r.status, 400, JSON.stringify(body));
   }
+  assert.equal((await editPayment(noTx as any, A, P, { ...base, paid_on: "2999-01-01" })).status, 400);
 });
 
 test("bulk: nothing ticked, too many, or no bulk id are refused", async () => {
@@ -175,35 +174,84 @@ test("payment: a double tap is looked up only after the lock, and saves nothing 
 test("payment: more than is left is refused and nothing is written", async () => {
   const paid = { id: "p1", client_id: P, share_id: null, amount_paise: 150000, paid_on_text: TODAY, mode: "bank", reference: null, note: null, bulk_id: null };
   const d = onePolicy({ payments: [paid], frozen: 200000 });
-  const r = await addPayment(tx(d) as any, A, P, { line: "source", amount_paise: 50001, paid_on: TODAY, mode: "bank" });
+  const r = await addPayment(tx(d) as any, A, P, { line: "source", amount_paise: 50200, paid_on: TODAY, mode: "bank" });
   assert.equal(r.status, 400);
   assert.equal(r.body.error, "ABOVE_BALANCE");
+  assert.equal(r.body.confirm, true, "the page may ask and send it again");
   assert.equal(at(d, /^INSERT INTO commission_payments/), -1);
   assert.equal(at(d, /^UPDATE policy_commissions/), -1);
 });
 
-/* ── The policy's commission ── */
+/* ── One Save on the card ── */
 
-test("commission: a form opened before someone else's change is refused", async () => {
-  const d = onePolicy({ payments: [], version: 3 });
-  const r = await savePolicyCommission(tx(d) as any, A, P, { basis: "percent", pct: 12, shares: [], version: 2 });
-  assert.equal(r.status, 409);
-  assert.equal(r.body.error, "STALE");
-  assert.equal(at(d, /^UPDATE policy_commissions/), -1);
+const card = (o: any) => ({ save_key: "save-1", version: 1, seen_broker: { sold_via: "direct" }, ...o });
+
+test("card: broken input is refused before anything is opened", async () => {
+  const bad = [
+    { commission: { pct: 10 } }, // no key, version or broker seen
+    card({ version: "1" }),
+    card({ seen_broker: undefined }),
+    card({ broker: {} }),
+    card({ commission: { pct: "" } }),
+    card({ commission: { pct: 101 } }),
+    card({ commission: { amount_paise: 10.5 } }),
+    card({ commission: { amount_paise: -1 } }),
+    card({ start_date: "31/12/2026" }),
+    card({ share: { partner_id: "x", way: "i_give", pct: 10 } }),
+    card({ share: { partner_id: A, way: "both", pct: 10 } }),
+    card({ share: { partner_id: A, way: "i_give", pct: 0 } }),
+    card({ share: { partner_id: A, way: "they_sold", pct: 100 } }),
+    card({ payments: [{ line: "source", amount_paise: 0, paid_on: TODAY, mode: "bank" }] }),
+    card({ payments: [{ line: "source", amount_paise: 100, paid_on: "2999-01-01", mode: "bank" }] }),
+    card({ payments: [{ line: "holder", amount_paise: 100, paid_on: TODAY, mode: "bank" }] }),
+  ];
+  for (const body of bad) {
+    const r = await saveCard(noTx as any, A, P, body);
+    assert.equal(r.status, 400, JSON.stringify(body));
+  }
 });
 
-test("commission: a hand total below the money already in is refused", async () => {
+test("card: the policy's record is locked first, then its own row, then the saved key is read", async () => {
+  const d = onePolicy({ payments: [], saveKey: "save-1" });
+  const r = await saveCard(tx(d) as any, A, P, card({ commission: { pct: 12 }, version: 0 }));
+  assert.deepEqual(r.body, { ok: true, version: 1, repeated: true }, "the same save again is a success, whatever version it carries");
+  const lock = at(d, /^SELECT 1 FROM policy_commissions .* FOR UPDATE/), row = at(d, /FOR NO KEY UPDATE$/), key = at(d, /^SELECT last_save_key/);
+  assert.ok(lock >= 0 && lock < row && row < key);
+  assert.equal(at(d, /^UPDATE|^INSERT INTO policy_change_log/), -1);
+});
+
+test("card: opened before somebody else's change, or before the broker was changed, is refused", async () => {
+  for (const [state, body] of [[{ version: 3 }, card({ commission: { pct: 12 }, version: 2 })], [{ version: 1 }, card({ commission: { pct: 12 }, seen_broker: { sold_via: "other", broker_other_name: "Raksha" } })]] as const) {
+    const d = onePolicy({ payments: [], ...state });
+    const r = await saveCard(tx(d) as any, A, P, body);
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, "STALE");
+    assert.equal(at(d, /^UPDATE policy_commissions/), -1);
+  }
+});
+
+test("card: a total below the money already in asks first and writes nothing", async () => {
   const paid = { id: "p1", client_id: P, share_id: null, amount_paise: 150000, paid_on_text: TODAY, mode: "bank", reference: null, note: null, bulk_id: null };
   const d = onePolicy({ payments: [paid], frozen: 200000 });
-  const r = await savePolicyCommission(tx(d) as any, A, P, { basis: "amount", amount_paise: 100000, shares: [], version: 1 });
+  const r = await saveCard(tx(d) as any, A, P, card({ commission: { amount_paise: 100000 } }));
   assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.equal(r.body.error, "BELOW_PAID");
+  assert.equal(r.body.confirm, true);
   assert.equal(at(d, /^UPDATE policy_commissions/), -1);
 });
 
-test("commission: a holder must be one of the partners on the policy", async () => {
-  const r = await savePolicyCommission(noTx as any, A, P, {
-    basis: "rate", holder_partner_id: "99999999-0000-4000-8000-000000000001", shares: [],
-  });
-  assert.equal(r.status, 400);
-  assert.equal(r.body.error, "BAD_HOLDER");
+test("card: a payment that is refused leaves the new % unsaved too", async () => {
+  const d = onePolicy({ payments: [] });
+  const r = await saveCard(tx(d) as any, A, P, card({ commission: { pct: 5 }, payments: [{ line: "source", amount_paise: 100200, paid_on: TODAY, mode: "bank" }] }));
+  assert.equal(r.body.error, "ABOVE_BALANCE");
+  assert.equal(at(d, /^UPDATE policy_commissions|^INSERT INTO commission_payments/), -1);
+});
+
+test("card: a new % and its payment go in together, with the total fixed at the new figure", async () => {
+  const d = onePolicy({ payments: [] });
+  const r = await saveCard(tx(d) as any, A, P, card({ commission: { pct: 15 }, payments: [{ line: "source", amount_paise: 300000, paid_on: TODAY, mode: "bank" }] }));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const u = d.calls[at(d, /^UPDATE policy_commissions SET basis/)];
+  assert.deepEqual(u.params, [P, "percent", 1500, null, null, null, 300000, "save-1", true, "direct"]);
+  assert.ok(at(d, /^INSERT INTO commission_payments/) > 0);
 });

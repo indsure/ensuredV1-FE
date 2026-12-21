@@ -8,8 +8,8 @@
      - COMMISSION_PILOT_AGENT_IDS: comma-separated advisor ids, or "*" for every advisor.
        Unset or empty = off for everyone (today's behaviour).
      - Paid plan only (founder, 2026-12-16: "all paid"). A limited Free advisor is refused.
-     - Off until migration 050 has run (the brokers table exists), so deploying the server
-       before the SQL changes nothing.
+     - Off until migrations 050 and 053 have run (053 = brokers of an advisor's own), so a server
+       that is ahead of the SQL hides these screens instead of failing on them.
    ========================================================= */
 
 import { pool } from "./db";
@@ -23,14 +23,16 @@ export function inPilot(agentId: string, raw: string | undefined = process.env.C
 
 let ready: { ok: boolean; at: number } | null = null;
 
-/** True once migration 050 has run. Remembered for a minute, so this is not a query per request. */
+/** True once migrations 050 and 053 have run. Remembered for a minute, so this is not a query per request. */
 export async function brokerTablesReady(): Promise<boolean> {
   if (ready && Date.now() - ready.at < 60_000) return ready.ok;
   try {
     const r = await pool.query(
       `SELECT to_regclass('public.brokers') IS NOT NULL
           AND EXISTS (SELECT 1 FROM information_schema.columns
-                       WHERE table_schema = 'public' AND table_name = 'clients' AND column_name = 'sold_via') AS ok`
+                       WHERE table_schema = 'public' AND table_name = 'clients' AND column_name = 'sold_via')
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = 'brokers' AND column_name = 'agent_id') AS ok`
     );
     ready = { ok: r.rows[0]?.ok === true, at: Date.now() };
   } catch {
@@ -51,7 +53,7 @@ export async function brokerAccess(agentId: string): Promise<BrokerAccess> {
 /* ── Commission and Earnings (migration 051) ──────────────────────────────
    Its own switch, so it can be turned off without touching broker tagging:
      - EARNINGS_PILOT_AGENT_IDS: comma-separated advisor ids, or "*". Empty = off.
-     - Needs broker tagging on as well (rates are per broker), a paid plan, and migration 051. */
+     - Needs broker tagging on as well, a paid plan, and migration 051. */
 
 let ready051: { ok: boolean; at: number } | null = null;
 

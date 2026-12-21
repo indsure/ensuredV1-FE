@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import BrokersClient, { type AdminBroker, type OtherName } from "./BrokersClient";
 
 // Read live on every visit, so a saved change shows straight away.
+// Brokers an advisor added for themselves (source 'advisor') are private to them: never shown here.
 export const dynamic = "force-dynamic";
 
 const PAGE = 1000;
@@ -22,7 +23,7 @@ async function readAll<T>(make: (from: number, to: number) => PromiseLike<{ data
 async function getData(): Promise<{ brokers: AdminBroker[]; others: OtherName[]; direct: number; notSet: number } | null> {
   try {
     const brokers = await readAll<any>((a, b) =>
-      supabaseAdmin.from("brokers").select("id, name, legal_name, irdai_reg_no, category, aliases, active, source").order("name").range(a, b));
+      supabaseAdmin.from("brokers").select("id, name, legal_name, irdai_reg_no, category, aliases, active, source").neq("source", "advisor").order("name").range(a, b));
     const tagged = await readAll<any>((a, b) =>
       supabaseAdmin.from("clients").select("sold_via, broker_id, broker_other_name").not("sold_via", "is", null).eq("status", "done").order("id").range(a, b));
     const { count: notSet } = await supabaseAdmin.from("clients").select("id", { count: "exact", head: true }).is("sold_via", null).eq("status", "done");

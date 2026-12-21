@@ -4698,7 +4698,7 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
         try {
           const picked = readBrokerChoice(req.body);
           if (picked.sent && picked.ok && picked.value.sold_via && (await brokerAccess(agentId)) === "on"
-              && (await brokerUsable(pool as any, picked.value))) {
+              && (await brokerUsable(pool as any, picked.value, null, agentId))) {
             soldThrough = picked.value;
           }
         } catch (e: any) {

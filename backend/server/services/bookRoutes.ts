@@ -11,7 +11,7 @@ import {
   type ManualBroker, type RunTx,
 } from "./bookStore";
 import { brokerAccess } from "../lib/brokerFeature";
-import { brokerUsable, readBrokerChoice } from "./brokerStore";
+import { BROKER_GONE, brokerUsable, readBrokerChoice } from "./brokerStore";
 
 interface Deps {
   verifyJwt: (req: any, res: any) => Promise<string | null>;
@@ -72,8 +72,8 @@ export function registerBookRoutes(app: Express, d: Deps) {
     if (picked.sent && (await brokerAccess(a)) === "on") {
       if (!picked.ok) return { status: 400, body: { error: "BAD_BROKER", message: picked.message } };
       if (picked.value.sold_via) {
-        if (!(await brokerUsable(pool as any, picked.value))) {
-          return { status: 400, body: { error: "BAD_BROKER", message: "That broker is no longer in the list. Pick another, or choose Other." } };
+        if (!(await brokerUsable(pool as any, picked.value, null, a))) {
+          return { status: 400, body: { error: "BAD_BROKER", message: BROKER_GONE } };
         }
         broker = picked.value as ManualBroker;
       }

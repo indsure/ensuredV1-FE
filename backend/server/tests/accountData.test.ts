@@ -27,8 +27,8 @@ import {
 } from "../services/accountData";
 
 describe("the table map covers what the database actually holds", () => {
-  it("carries all 39 advisor tables (agent_preferred_plans from 034, LIC sheets from 043, families from 044, LIC links from 045, LIC policy details from 047, broker tagging from 050, commission from 051, LIC Excel imports from 052)", () => {
-    assert.equal(AGENT_TABLES.length, 39);
+  it("carries all 40 advisor tables (agent_preferred_plans from 034, LIC sheets from 043, families from 044, LIC links from 045, LIC policy details from 047, broker tagging from 050, commission from 051, LIC Excel imports from 052, own brokers from 053)", () => {
+    assert.equal(AGENT_TABLES.length, 40);
   });
 
   it("carries all four consumer tables (individual_check_log from 030, calculator_reports.user_id from 033)", () => {
@@ -66,6 +66,9 @@ describe("deletion order is foreign-key safe", () => {
     ["policy_commissions", "commission_partners"],
     ["commission_shares", "commission_partners"],
     ["policy_commissions", "clients"],
+    ["clients", "brokers"],
+    ["agent_broker_pins", "brokers"],
+    ["commission_rates", "brokers"],
     // The policy-delete trigger logs only while a record exists, so records go before the log.
     ["policy_commissions", "policy_change_log"],
     ["customers", "families"],

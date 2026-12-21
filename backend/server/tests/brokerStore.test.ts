@@ -1,8 +1,12 @@
-/** Broker tagging (migration 050): reading the choice, one policy, bulk + undo, pins, prod-shaped requests. Fake db, no network. */
+/** Broker tagging (migrations 050, 053): reading the choice, one policy, bulk + undo, pins, prod-shaped requests. Fake db, no network.
+ *  Adding, archiving and deleting brokers run on a real Postgres in scripts/dev-db/check-earnings-store.mts. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 import {
-  bulkSetBroker, listBrokers, NOT_SET, notSetPolicies, policyHistory, readBrokerChoice, setPin, setPolicyBroker, undoBulk,
+  addBroker, brokerUsable, bulkSetBroker, listBrokers, NOT_SET, notSetPolicies, policyHistory, readBrokerChoice, readPhone, setPin,
+  setPolicyBroker, undoBulk,
 } from "../services/brokerStore";
 import { addManualPolicy } from "../services/bookStore";
 import { deriveSharedColumns } from "../services/extractionFields";
@@ -30,7 +34,47 @@ function db(handlers: Handler[]) {
   };
 }
 const tx = (d: any) => async (fn: any) => fn(d);
-const activeBroker: Handler = [/^SELECT 1 FROM brokers WHERE id = \$1 AND active/, ([id]) => (id === K ? [{ "?column?": 1 }] : [])];
+const activeBroker: Handler = [/^SELECT 1 FROM brokers WHERE id = \$1 AND active AND \(agent_id IS NULL OR agent_id = \$2::uuid\)/,
+  ([id]) => (id === K ? [{ "?column?": 1 }] : [])];
+
+/* ── Private names ── */
+
+test("every place the server reads or changes the brokers table names the advisor", () => {
+  const root = path.resolve(__dirname, "..");
+  const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.ts$/.test(f) && !/tests[\\/]/.test(f));
+  let seen = 0;
+  for (const f of files) {
+    const src = readFileSync(path.join(root, f), "utf8");
+    for (const m of src.matchAll(/(?:FROM|JOIN|UPDATE) brokers\b/g)) {
+      seen++;
+      const sql = src.slice(m.index, m.index! + 260);
+      assert.match(sql, /SEEN_BY\(|agent_id = \$2/, `${f}: ${sql.slice(0, 80)}`);
+    }
+  }
+  assert.ok(seen >= 7, `found only ${seen}`);
+});
+
+test("a broker check without the advisor's id lets only shared brokers through", async () => {
+  const d = db([activeBroker]);
+  await brokerUsable(d, { sold_via: "broker", broker_id: K, broker_other_name: null, broker_ref: null });
+  assert.deepEqual(d.calls[0].params, [K, null], "agent_id = null matches no private broker");
+});
+
+test("phone: digits are kept, too short is refused, empty is none", () => {
+  assert.equal(readPhone(" +91 90000 20001 "), "+919000020001");
+  assert.equal(readPhone(""), null);
+  assert.equal(readPhone(undefined), null);
+  assert.equal(readPhone("90000"), undefined);
+  assert.equal(readPhone("not a number"), undefined);
+});
+
+test("add a broker: bad input is refused before anything is opened", async () => {
+  const noTx = async () => { throw new Error("must not open a transaction"); };
+  assert.equal((await addBroker(noTx as any, A, {})).status, 400);
+  assert.equal((await addBroker(noTx as any, A, { name: " " })).status, 400);
+  assert.equal((await addBroker(noTx as any, A, { broker_id: "12" })).status, 404);
+  assert.equal((await addBroker(noTx as any, A, { name: "Raksha", contact_phone: "12" })).status, 400);
+});
 
 /* ── Reading the choice ── */
 
@@ -167,12 +211,12 @@ test("undo: puts back only policies that still hold what the bulk wrote", async 
 
 /* ── Pins and the list ── */
 
-test("pins: star an active broker, refuse an unknown one, unstar always", async () => {
+test("pins: star an active broker, refuse an unknown one; taking the star off keeps the row and its contact", async () => {
   const d = db([
     activeBroker,
     [/^SELECT count\(\*\)::int AS n FROM agent_broker_pins/, () => [{ n: 3 }]],
     [/^INSERT INTO agent_broker_pins/, () => []],
-    [/^DELETE FROM agent_broker_pins/, () => []],
+    [/^UPDATE agent_broker_pins SET starred = false WHERE agent_id = \$1/, () => []],
   ]);
   assert.equal((await setPin(d, A, K, true)).status, 200);
   assert.equal((await setPin(d, A, OLD, true)).status, 404);
@@ -182,12 +226,16 @@ test("pins: star an active broker, refuse an unknown one, unstar always", async 
 
 test("list: counts per broker, Direct, Other and Not set for the caller only", async () => {
   const d = db([
-    [/^SELECT id, name, irdai_reg_no/, () => [{ id: K, name: "Sahyog", irdai_reg_no: "100", category: "Composite Broker", aliases: ["Sahyog IB"], active: true }]],
-    [/^SELECT broker_id FROM agent_broker_pins/, ([ag]) => (ag === A ? [{ broker_id: K }] : [])],
+    [/^SELECT id, name, irdai_reg_no/, () => [{ id: K, name: "Sahyog", irdai_reg_no: "100", category: "Composite Broker", aliases: ["Sahyog IB"], active: true, agent_id: null }]],
+    [/^SELECT broker_id, starred, contact_name, contact_phone, archived_at FROM agent_broker_pins/, ([ag]) => (ag === A ? [
+      { broker_id: K, starred: true, contact_name: "Ritu", contact_phone: null, archived_at: null },
+      { broker_id: OLD, starred: true, contact_name: null, contact_phone: null, archived_at: "2026-12-21" }] : [])],
     [/^SELECT coalesce\(broker_id::text/, ([ag]) => (ag === A ? [{ k: K, n: 96 }, { k: "direct", n: 22 }, { k: "not_set", n: 38 }] : [])],
   ]);
   const r = await listBrokers(d, A);
-  assert.deepEqual(r.body.pins, [K]);
+  assert.deepEqual(r.body.pins, [K], "an archived one is not offered first");
+  assert.deepEqual(r.body.kept.map((k: any) => [k.broker_id, k.archived, k.contact_name]), [[K, false, "Ritu"], [OLD, true, null]]);
+  assert.equal(r.body.brokers[0].own, false);
   assert.deepEqual(r.body.used, { [K]: 96, direct: 22, not_set: 38 });
   assert.equal(r.body.brokers[0].reg, "100");
 });
@@ -195,7 +243,7 @@ test("list: counts per broker, Direct, Other and Not set for the caller only", a
 test("counts and the not-set list cover only finished policies, the ones the lists show", async () => {
   const d = db([
     [/^SELECT id, name, irdai_reg_no/, () => []],
-    [/^SELECT broker_id FROM agent_broker_pins/, () => []],
+    [/^SELECT broker_id, starred/, () => []],
     [/^SELECT coalesce\(broker_id::text/, () => []],
     [/^SELECT id, policyholder_name/, ([ag]) => (ag === A ? [{ id: "p1" }] : [])],
   ]);
