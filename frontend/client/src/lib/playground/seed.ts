@@ -173,15 +173,6 @@ function requiredCover(ages: number[], zone: string): number {
   return Math.round((row.cost * mult) / 50000) * 50000;
 }
 
-/** The net-cover penalty curve, mirroring netCoverPenaltyFor on the server. */
-function netCoverPenaltyFor(ncar: number): number {
-  if (ncar >= 1.0) return 0;
-  if (ncar >= 0.75) return Math.round((10 * (1.0 - ncar)) / 0.25);
-  if (ncar >= 0.5) return Math.round(10 + (15 * (0.75 - ncar)) / 0.25);
-  if (ncar >= 0.3) return Math.round(25 + (15 * (0.5 - ncar)) / 0.2);
-  return Math.min(60, Math.round(40 + (20 * (0.3 - ncar)) / 0.3));
-}
-
 /**
  * A complete, schema-valid ForensicAuditReport for a demo health policy.
  *

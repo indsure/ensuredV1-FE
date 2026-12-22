@@ -14,10 +14,6 @@ export const SUPPORTED_LANGUAGES: { code: Locale; label: string }[] = [
 // first render when it was saved), so English readers never download it.
 const translations: Partial<Record<Locale, Record<string, any>>> = { en };
 
-export function isLocaleLoaded(locale: Locale): boolean {
-  return Boolean(translations[locale]);
-}
-
 export async function loadLocale(locale: Locale): Promise<void> {
   if (translations[locale]) return;
   if (locale === "hi") translations.hi = (await import("./locales/hi.json")).default;

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react"
 import { useLocation } from "wouter"
 
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
 import { TableRowSkeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { rerunPolicy } from "@/lib/rerun"

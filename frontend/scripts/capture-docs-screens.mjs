@@ -43,13 +43,10 @@ const PHONE = { width: 390, height: 844 };
  */
 const SHOTS = [
   // Getting started (public, no demo)
-  { name: "agent-landing", path: "/agent", demo: false },
-  { name: "signup-step1", path: "/agent/signup/step1", demo: false },
   { name: "login", path: "/agent/login", demo: false },
 
   // The portal
   { name: "dashboard", path: "/agent/dashboard" },
-  { name: "dashboard-phone", path: "/agent/dashboard", device: "phone" },
   {
     name: "menu-phone", path: "/agent/dashboard", device: "phone",
     act: async (p) => { await p.getByRole("button", { name: "More" }).click(); await p.waitForTimeout(600); },
@@ -82,7 +79,6 @@ const SHOTS = [
   { name: "report-phone", path: "/agent/policies/pol-1", device: "phone" },
 
   // Tools
-  { name: "compare-empty", path: "/agent/compare" },
   {
     name: "compare-result", path: "/agent/compare",
     act: async (p) => {
@@ -129,7 +125,6 @@ const SHOTS = [
   { name: "team", path: "/agent/team" },
   { name: "settings", path: "/agent/settings" },
   { name: "profile", path: "/agent/profile" },
-  { name: "help", path: "/agent/help" },
 ];
 
 // Sample data is invented, but it borrows REAL insurer and plan names, and a

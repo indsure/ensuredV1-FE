@@ -1,12 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   Plus, 
   Key, 
-  CheckCircle2, 
-  Clock, 
   User, 
-  RefreshCcw,
   Search,
   AlertCircle
 } from 'lucide-react';

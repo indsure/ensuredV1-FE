@@ -26,24 +26,6 @@ type AgentProfile = {
   experience_years: number | null;
 };
 
-type TeamAgent = {
-  id: string;
-  name: string | null;
-  email: string;
-  role: string;
-  status: string;
-  created_at: string;
-};
-
-function roleBadge(role: string) {
-  const map: Record<string, string> = {
-    admin: 'bg-indigo-50 text-indigo-700 border-indigo-100',
-    manager: 'bg-blue-50 text-blue-700 border-blue-100',
-    agent: 'bg-slate-50 text-slate-600 border-slate-100',
-  };
-  return map[role] ?? 'bg-slate-50 text-slate-600 border-slate-100';
-}
-
 export default function SettingsNew() {
   const { t } = useLanguage()
   const [exporting, setExporting] = useState(false)

@@ -19,8 +19,6 @@
 import { Link } from "wouter";
 import type { LucideIcon } from "lucide-react";
 import { Reveal } from "@/components/motion";
-import { useLanguage } from "@/i18n/LanguageContext";
-import { tOr } from "@/i18n";
 
 /* ─────────────────── LINE OF BUSINESS ─────────────────── */
 
@@ -177,177 +175,14 @@ export function SectionHeading({
 
 /* ─────────────────── LOB CHIP ─────────────────── */
 
-export function LobChip({
-  lob,
-  label,
-  icon: Icon,
-  className = "",
-}: {
-  lob: Lob;
-  label?: string;
-  icon?: LucideIcon;
-  className?: string;
-}) {
-  const t = LOB[lob];
-  const { t: tr } = useLanguage();
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${className}`}
-      style={{ color: t.accent, backgroundColor: t.wash, border: `1px solid ${t.accent}22` }}
-    >
-      {Icon ? <Icon className="w-4 h-4 shrink-0" aria-hidden="true" /> : null}
-      {label ?? tOr(tr, `mkt.lob_${lob}`, t.label)}
-    </span>
-  );
-}
-
 /* ─────────────────── FEATURE CARD ─────────────────── */
 
-/**
- * The workhorse card. An accent rule across the top is what makes a
- * grid of these read as a set of distinct things rather than a wall
- * of identical white boxes.
- */
-export function FeatureCard({
-  icon: Icon,
-  title,
-  children,
-  accent = "var(--color-teal-600)",
-  wash,
-  href,
-  className = "",
-}: {
-  icon?: LucideIcon;
-  title: React.ReactNode;
-  children?: React.ReactNode;
-  accent?: string;
-  wash?: string;
-  href?: string;
-  className?: string;
-}) {
-  const body = (
-    <div
-      className={`group relative h-full overflow-hidden rounded-xl bg-white border border-[var(--color-border-light)] p-5 sm:p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_16px_40px_-12px_rgba(15,23,42,0.16)] ${className}`}
-      style={{ boxShadow: "0 1px 2px rgba(15,23,42,0.04)" }}
-    >
-      <span
-        className="absolute inset-x-0 top-0 h-[3px] origin-left scale-x-0 transition-transform duration-500 group-hover:scale-x-100"
-        style={{ backgroundColor: accent }}
-        aria-hidden="true"
-      />
-
-      {Icon ? (
-        <span
-          className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl"
-          style={{ backgroundColor: wash ?? `${accent}14`, color: accent }}
-        >
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </span>
-      ) : null}
-
-      <h3 className="font-serif text-xl font-bold leading-snug text-[var(--color-navy-900)]">
-        {title}
-      </h3>
-
-      {children ? (
-        <div className="mt-2 text-[15px] leading-relaxed text-[var(--color-text-secondary)]">
-          {children}
-        </div>
-      ) : null}
-    </div>
-  );
-
-  return href ? <Link href={href} className="block h-full">{body}</Link> : body;
-}
-
 /* ─────────────────── STAT ─────────────────── */
-
-/**
- * A single figure with its label. `source` is required-by-habit
- * rather than by the type: the audit found four fabricated numbers
- * on this site, so a stat that cannot say where it came from
- * should not be rendered at all.
- */
-export function Stat({
-  value,
-  label,
-  accent = "var(--color-teal-600)",
-  className = "",
-}: {
-  value: React.ReactNode;
-  label: React.ReactNode;
-  accent?: string;
-  className?: string;
-}) {
-  return (
-    <div className={`flex flex-col gap-1 ${className}`}>
-      <span
-        className="font-serif text-4xl sm:text-5xl font-bold tracking-tight tabular"
-        style={{ color: accent }}
-      >
-        {value}
-      </span>
-      <span className="text-sm font-semibold uppercase tracking-[0.1em] text-[var(--color-text-secondary)]">
-        {label}
-      </span>
-    </div>
-  );
-}
 
 /* ─────────────────── PANEL ─────────────────── */
 
 export const PANEL_SHADOW =
   "0 0 0 1px rgba(15,23,42,0.07), 0 2px 2px -1px rgba(15,23,42,0.02), 0 6px 6px -3px rgba(15,23,42,0.02), 0 14px 14px -7px rgba(15,23,42,0.018), 0 28px 28px -14px rgba(15,23,42,0.018), 0 56px 56px -28px rgba(15,23,42,0.02)";
-
-/**
- * The chrome around a mock product screenshot. The Illustrative
- * label sits INSIDE the border, because the audit found a version
- * where it sat outside the card it qualified and therefore read as
- * a real capability.
- */
-export function Panel({
-  route,
-  children,
-  className = "",
-  illustrative = true,
-}: {
-  route?: string;
-  children: React.ReactNode;
-  className?: string;
-  illustrative?: boolean;
-}) {
-  const { t } = useLanguage();
-  return (
-    <div
-      className={`overflow-hidden rounded-xl bg-white ${className}`}
-      style={{ boxShadow: PANEL_SHADOW }}
-    >
-      <div className="flex h-11 items-center gap-3 border-b border-[var(--color-border-light)] bg-[var(--color-cream-main)] px-3.5">
-        <div className="flex items-center gap-1.5" aria-hidden="true">
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--color-border-light)]" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--color-border-light)]" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--color-border-light)]" />
-        </div>
-
-        {route ? (
-          <div className="flex flex-1 justify-center">
-            <span className="rounded-md bg-[var(--color-cream-dark)] px-3 py-1 text-sm font-medium text-[var(--color-text-secondary)]">
-              {route}
-            </span>
-          </div>
-        ) : <div className="flex-1" />}
-
-        {illustrative ? (
-          <span className="rounded-md bg-[var(--color-cream-dark)] px-2 py-1 text-sm font-semibold text-[var(--color-text-secondary)]">
-            {t("mkt.illustrative")}
-          </span>
-        ) : null}
-      </div>
-
-      {children}
-    </div>
-  );
-}
 
 /* ─────────────────── BUTTONS ─────────────────── */
 

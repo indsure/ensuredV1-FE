@@ -15,7 +15,6 @@ import { useEffect, useState } from "react"
 import { Link, useRoute } from "wouter"
 import { ArrowLeft, Eye } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { TableRowSkeleton } from "@/components/ui/skeleton"
 import { isDataEntryType } from "@/lib/insuranceTypes"

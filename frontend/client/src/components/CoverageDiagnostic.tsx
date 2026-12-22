@@ -1,19 +1,13 @@
-import { useState } from "react";
 import {
     Sheet,
     SheetContent,
-    SheetHeader,
     SheetTitle,
     SheetDescription,
     SheetTrigger,
 } from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
 import {
     AlertTriangle,
-    CheckCircle2,
-    XCircle,
-    Info,
-    ArrowRight
+    CheckCircle2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/i18n/LanguageContext";

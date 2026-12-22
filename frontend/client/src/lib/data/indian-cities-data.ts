@@ -72,17 +72,3 @@ export function getAllStates(): string[] {
   return Object.keys(RAW_DATA);
 }
 
-export function getAllCities(): string[] {
-  const allCities: string[] = [];
-  INDIAN_STATES_CITIES.forEach(({ cities }) => {
-    allCities.push(...cities);
-  });
-return Array.from(new Set(allCities)).sort();
-}
-
-export function getStateByCity(cityName: string): string | null {
-  const stateData = INDIAN_STATES_CITIES.find(({ cities }) =>
-    cities.some((city) => city.toLowerCase() === cityName.toLowerCase())
-  );
-  return stateData?.state || null;
-}

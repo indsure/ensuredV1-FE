@@ -11,7 +11,7 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { teamWaLink } from "@/components/app/portfolio-utils";
 import NotFound from "@/pages/not-found";
 import {
-  DOC_PAGES, DOC_SECTIONS, DOCS_UPDATED, docPath, docPlainText, type DocBlock, type DocPage,
+  DOC_PAGES, DOC_SECTIONS, DOCS_UPDATED, docPath, docPlainText, type DocBlock,
 } from "@/docs/content";
 
 /**

@@ -10,14 +10,6 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
-function getInitialTheme(): Theme {
-  if (typeof window === "undefined") return "light";
-  const saved = window.localStorage.getItem("ea-theme") as Theme | null;
-  if (saved === "light" || saved === "dark") return saved;
-  // Default to light mode
-  return "light";
-}
-
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
     // Use lazy initialization to avoid SSR issues

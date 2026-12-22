@@ -258,7 +258,5 @@ export const mockReportCareSupreme: ForensicAuditReport = {
 };
 
 export const mockReportHealth = { ...mockReportCareSupreme };
-export const mockReport = mockReportHealth;
-
 // Life, term and vehicle have no audit, so they have no audit sample here.
 // Their public samples are summary tables: see lib/sampleFactsheets.ts.

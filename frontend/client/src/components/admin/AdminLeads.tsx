@@ -10,8 +10,7 @@ import {
   Calendar,
   RefreshCw,
   CheckCircle2,
-  Clock,
-  XCircle
+  Clock
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { supabase } from '@/lib/supabase';

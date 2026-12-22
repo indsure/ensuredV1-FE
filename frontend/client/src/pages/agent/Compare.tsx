@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import {
   Scale, FileText, CheckCircle2, X, Loader2, AlertCircle, ArrowRight,
-  Share2, Copy, Check, MessageCircle, ArrowLeft,
+  ArrowLeft,
 } from "lucide-react";
 import { Link } from "wouter";
 import { apiFetch } from "@/lib/api";
 import SavedComparisons from "@/components/agent/SavedComparisons";
 import ComparisonShareBar from "@/components/agent/ComparisonShareBar";
-import { type CompareResponse, type ComparisonResult } from "@/lib/wordingProfile";
+import { type CompareResponse } from "@/lib/wordingProfile";
 import ComparisonView, { TEAL, AMBER } from "@/components/ComparisonView";
 import InsurerScorecard from "@/components/InsurerScorecard";
 import { useCompareHospitalBlock } from "@/components/hospitals/CompareHospitals";

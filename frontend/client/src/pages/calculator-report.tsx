@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "wouter";
 import {
     Check, Shield, AlertTriangle, Activity, RefreshCcw, Info, Download, ArrowRight, Loader2,
 } from "lucide-react";

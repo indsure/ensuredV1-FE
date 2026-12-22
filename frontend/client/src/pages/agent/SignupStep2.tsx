@@ -41,9 +41,6 @@ const INSURERS_BY_CATEGORY = {
     ]
 }
 
-// Flatten all insurers for search
-const ALL_INSURERS = Object.values(INSURERS_BY_CATEGORY).flat()
-
 export default function AgentSignupStep2() {
     const [, setLocation] = useLocation()
     const { t } = useLanguage()
