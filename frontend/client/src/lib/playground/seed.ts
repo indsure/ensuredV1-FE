@@ -2042,7 +2042,7 @@ export const DEMO_CATALOG: CatalogPlan[] = [
     ["30 / 60 days", 0], ["All day-care", 2], ["Optional add-on", 2], ["Optional add-on", 2],
     ["Not applicable", 3], ["Cataract capped", 1], ["Optional rider", 1],
   ]),
-  plan("ICIHLIP22052V032122", INSURERS.icici, "Activ One MAX", "₹5L – ₹2Cr", [
+  plan("ADIHLIP24097V012324", INSURERS.abhi, "Activ One MAX", "₹5L – ₹2Cr", [
     ["No room-rent cap", 3], ["No co-pay", 3], ["Nil", 3],
     ["36 months", 1], ["24 months", 1], ["30 days", 1],
     ["Up to 100%", 2], ["Unlimited (related + unrelated)", 3],
