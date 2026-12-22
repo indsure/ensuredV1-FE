@@ -368,7 +368,7 @@ Changed after a second review, before coding:
 
 ## 15. Phase 1 as built (2026-12-21)
 
-Local only, on `feat/lic-pension-2026-12-21`. Not committed, 054 not run anywhere real, nothing on
+As of 2026-12-21: not committed, 054 not run anywhere real, nothing on
 EC2 or beta.
 
 - Clicked through on a throwaway in-memory database with the real LIC routes and a pretend sign-in:
@@ -382,3 +382,10 @@ EC2 or beta.
 - New pages on the server code of 4f30a26 (no `benefitsReady`): the old form, saving and totals work.
 - Seen and left alone: Home says "No policies yet" to an advisor who has only LIC policies
   (`DashboardNew.tsx`, `rows.length === 0`). It was so before this work.
+
+### Roll-out to beta, 2026-12-22 (founder: "put it on beta")
+
+- Rebased onto pr-6 863b899 (Earnings redesign, "show every policy"). `licSavedItems` now joins older
+  sheets AND uses `licView`; LIC's LP and MT marks mean nothing more to pay.
+- 1,223 tests passed, 1 skipped (sample sheets not on this PC); build and guard passed; demo pages read.
+- Order: server, 054, pages. Each works without the others.
