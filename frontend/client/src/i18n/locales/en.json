@@ -6338,6 +6338,8 @@
     "title_filtered": "{{n}} hospitals on {{ins}}'s list in {{city}} match your filters",
     "none_other": "\"{{name}}\" is in our data, on other insurers' lists, but not on {{ins}}'s list we hold. Ask {{ins}} before a planned stay.",
     "address_only": "No hospital on the list has \"{{name}}\" in its name. These mention it in their address:",
+    "title_1": "1 hospital on {{ins}}'s list in {{city}}",
+    "title_filtered_1": "1 hospital on {{ins}}'s list in {{city}} matches your filters",
     "found_name_1": "1 on the list matches your search:"
   },
   "rpt_hosp": {
