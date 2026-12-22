@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { Button } from "@/components/ui/button";
 import { teamWaLink } from "@/components/app/portfolio-utils";
 import { Link } from "wouter";
 import { Check, Minus, ShieldCheck, ArrowRight, Plus } from "lucide-react";

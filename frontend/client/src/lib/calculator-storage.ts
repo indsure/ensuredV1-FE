@@ -75,58 +75,6 @@ export async function saveCalculatorReport(
 }
 
 /**
- * Save to sessionStorage as fallback (temporary)
- */
-export function saveToSessionStorage(inputs: any, resultData: any): void {
-  try {
-    sessionStorage.setItem("calculator_result", JSON.stringify(resultData));
-    sessionStorage.setItem("calculator_inputs", JSON.stringify(inputs));
-    sessionStorage.setItem("calculator_saved_at", new Date().toISOString());
-  } catch (error) {
-    console.error("Failed to save to sessionStorage:", error);
-  }
-}
-
-/**
- * Load from sessionStorage
- */
-export function loadFromSessionStorage(): {
-  inputs: any;
-  result: any;
-  savedAt: string;
-} | null {
-  try {
-    const result = sessionStorage.getItem("calculator_result");
-    const inputs = sessionStorage.getItem("calculator_inputs");
-    const savedAt = sessionStorage.getItem("calculator_saved_at");
-
-    if (!result || !inputs) return null;
-
-    return {
-      inputs: JSON.parse(inputs),
-      result: JSON.parse(result),
-      savedAt: savedAt || new Date().toISOString(),
-    };
-  } catch (error) {
-    console.error("Failed to load from sessionStorage:", error);
-    return null;
-  }
-}
-
-/**
- * Clear sessionStorage
- */
-export function clearSessionStorage(): void {
-  try {
-    sessionStorage.removeItem("calculator_result");
-    sessionStorage.removeItem("calculator_inputs");
-    sessionStorage.removeItem("calculator_saved_at");
-  } catch (error) {
-    console.error("Failed to clear sessionStorage:", error);
-  }
-}
-
-/**
  * Save calculator progress (for resume functionality).
  *
  * sessionStorage, NOT localStorage. These inputs are age, income, dependants

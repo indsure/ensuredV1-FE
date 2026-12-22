@@ -2,20 +2,17 @@ import { useState, useEffect, useRef } from "react";
 import {
     Shield, CheckCircle2, AlertCircle,
     ChevronDown, ChevronUp, FileText, Printer,
-    Clock, Zap, Search, AlertTriangle, Activity,
-    Hospital, Baby, Pill, Info, Layers
+    Clock, Zap, AlertTriangle, Activity,
+    Hospital, Pill, Info, Layers
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import {
     ForensicAuditReport,
-    getVerdictColor,
     formatINR,
-    calculateEffectiveCoverage,
     getNCARLabel,
     getWaitingPeriodStatus,
-    RiskLevel,
     computeUnlockDate,
     computeUnlockDateMonths,
     describeRestoration,
@@ -29,13 +26,11 @@ import type { WaitingPeriodView, BenefitView, ClauseSource } from "@shared/polic
 import { cn } from "@/lib/utils";
 import { CoverageDiagnostic } from "./CoverageDiagnostic";
 import { ClauseSourceButton } from "./ClauseSourceButton";
-import { Tooltip } from "@/components/ui/tooltip";
 import { getZoneForCity } from "@/lib/data/zones";
 import { CALCULATOR_CONFIG } from "@/lib/health-engine-logic";
 import { pdf } from '@react-pdf/renderer';
 import { PolicyPDFDocument, registerPdfFonts, type PdfMeta } from './PolicyPDFDocument';
 import { buildPdfBrand, fileStem, type AdvisorIdentity, type PdfBrand } from "@/lib/pdfBrand";
-import { apiFetch } from "@/lib/api";
 import { LeadCollectionCTA } from "./LeadCollectionCTA";
 import { AdvisorQuestionsCard, type AdvisorConnect } from "./app/AdvisorQuestionsCard";
 import { advisorQuestions, gapTopics, seriousFindings, type AdvisorFinding } from "@shared/advisorPrompt";
@@ -94,30 +89,6 @@ function getRiskColor(level: "low" | "medium" | "high") {
         case "low": return "text-green-600 bg-green-50 border-green-200";
         case "medium": return "text-amber-600 bg-amber-50 border-amber-200";
         case "high": return "text-red-600 bg-red-50 border-red-200";
-    }
-}
-
-function getRiskBarWidth(level: "low" | "medium" | "high") {
-    switch (level) {
-        case "low": return "25%";
-        case "medium": return "60%";
-        case "high": return "90%";
-    }
-}
-
-function getRiskBarColor(level: "low" | "medium" | "high") {
-    switch (level) {
-        case "low": return "bg-green-500";
-        case "medium": return "bg-amber-500";
-        case "high": return "bg-red-500";
-    }
-}
-
-function getPortingColor(rec: "yes" | "no" | "consider") {
-    switch (rec) {
-        case "no": return "text-green-700 bg-green-50 border-green-200";
-        case "consider": return "text-amber-700 bg-amber-50 border-amber-200";
-        case "yes": return "text-red-700 bg-red-50 border-red-200";
     }
 }
 

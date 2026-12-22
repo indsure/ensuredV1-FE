@@ -5,7 +5,6 @@ import {
   FileCheck, 
   Layers, 
   Share2, 
-  ArrowUpRight, 
   TrendingUp,
   Activity
 } from 'lucide-react';

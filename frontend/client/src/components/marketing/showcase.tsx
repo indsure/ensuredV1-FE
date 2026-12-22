@@ -19,7 +19,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { useStaticFirstPaint } from "@/lib/staticFirstPaint";
-import { ArrowRight, FileText, TriangleAlert, IndianRupee } from "lucide-react";
+import { FileText, TriangleAlert, IndianRupee } from "lucide-react";
 import { EASE, AnimatedNumber } from "@/components/motion";
 import { useLanguage } from "@/i18n/LanguageContext";
 
@@ -584,33 +584,3 @@ export function CoverGap({
    section instead of a second button.
    ============================================================ */
 
-export function ArrowLink({
-  href,
-  children,
-  accent = "var(--color-teal-600)",
-  onClick,
-}: {
-  href?: string;
-  children: React.ReactNode;
-  accent?: string;
-  onClick?: () => void;
-}) {
-  const cls =
-    "group inline-flex min-h-11 items-center gap-2 text-[15px] font-semibold transition-colors";
-
-  const inner = (
-    <>
-      {children}
-      <ArrowRight
-        className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
-        aria-hidden="true"
-      />
-    </>
-  );
-
-  return href ? (
-    <a href={href} className={cls} style={{ color: accent }} onClick={onClick}>{inner}</a>
-  ) : (
-    <button type="button" className={cls} style={{ color: accent }} onClick={onClick}>{inner}</button>
-  );
-}

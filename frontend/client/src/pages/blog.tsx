@@ -3,11 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useState } from "react";
 import {
-  Calendar,
-  Clock,
-  User,
   Search,
-  Star,
   AlertCircle,
   Heart,
   Shield,

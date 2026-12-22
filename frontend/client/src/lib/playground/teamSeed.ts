@@ -381,7 +381,3 @@ export function playgroundTeamApi(url: string, init?: any): Response | null {
   return null;
 }
 
-/** Reseed on leaving playground, so a second visit starts clean. */
-export function resetPlaygroundTeam(): void {
-  state = null;
-}

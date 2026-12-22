@@ -1,6 +1,5 @@
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { Link } from "wouter";
 import {
   Upload, ScanSearch, ShieldCheck, FileCheck2, Lock, Ban, ArrowRight, Plus,
 } from "lucide-react";

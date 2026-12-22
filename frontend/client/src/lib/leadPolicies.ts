@@ -114,15 +114,6 @@ export async function createLeadPolicy(leadId: string, agentId: string, draft: L
   return data as LeadPolicy;
 }
 
-export async function updateLeadPolicy(id: string, draft: LeadPolicyDraft): Promise<void> {
-  assertCrmWritable();
-  const { error } = await supabase
-    .from("lead_policies")
-    .update({ ...clean(draft), updated_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) throw new Error(error.message);
-}
-
 export async function setLeadPolicySpoken(id: string, spoken: boolean): Promise<void> {
   assertCrmWritable();
   const { error } = await supabase

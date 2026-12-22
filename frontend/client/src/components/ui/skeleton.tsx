@@ -71,26 +71,6 @@ function Skeleton({
   )
 }
 
-// Policy Card Skeleton Component
-export function PolicyCardSkeleton() {
-  return (
-    <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-5 space-y-4">
-      <Skeleton variant="text" width="60%" height={20} />
-      <Skeleton variant="text" width="40%" height={16} />
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Skeleton variant="text" width="50%" height={12} />
-          <Skeleton variant="text" width="80%" height={16} />
-        </div>
-        <div className="space-y-2">
-          <Skeleton variant="text" width="50%" height={12} />
-          <Skeleton variant="text" width="80%" height={16} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // Table Row Skeleton
 export function TableRowSkeleton({ columns = 4 }: { columns?: number }) {
   return (

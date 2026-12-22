@@ -149,20 +149,3 @@ export function getAgeError(age: number | undefined): string | null {
   return result.success ? null : result.error;
 }
 
-export function getIncomeError(income: number | undefined): string | null {
-  if (income === undefined) return null;
-  const result = validateField(incomeSchema, income);
-  return result.success ? null : result.error;
-}
-
-export function getChildAgeError(age: number | undefined): string | null {
-  if (age === undefined) return null;
-  const result = validateField(childAgeSchema, age);
-  return result.success ? null : result.error;
-}
-
-export function getLoanAmountError(amount: number | undefined): string | null {
-  if (amount === undefined) return null;
-  const result = validateField(loanAmountSchema, amount);
-  return result.success ? null : result.error;
-}

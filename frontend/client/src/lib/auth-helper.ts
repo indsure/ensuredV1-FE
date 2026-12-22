@@ -36,24 +36,3 @@ export async function getValidSession() {
   return session;
 }
 
-/**
- * Check if user is authenticated
- */
-export async function isAuthenticated(): Promise<boolean> {
-  try {
-    const { data: { session } } = await supabase.auth.getSession();
-    return !!session;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Get authorization header for API requests
- */
-export async function getAuthHeader(): Promise<{ Authorization: string }> {
-  const session = await getValidSession();
-  return {
-    Authorization: `Bearer ${session.access_token}`
-  };
-}

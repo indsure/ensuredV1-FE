@@ -11,7 +11,6 @@
  *    policy) is drawn as an image by the browser, so it never prints as empty boxes;
  *  - a Text inside a flex:1 View must not be flex itself, or a wrapped line prints over the next.
  */
-import React from "react";
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { differenceInCalendarDays, format } from "date-fns";
 

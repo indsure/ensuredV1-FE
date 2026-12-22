@@ -11,7 +11,6 @@ import { usePageTransition } from "@/hooks/use-page-transition";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Mixpanel } from "@/components/Mixpanel";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import ReportDispatcher from "@/components/ReportDispatcher";
 import { exitPlayground, isPlaygroundMode, isRealAuthPage, playgroundFlagSet } from "@/lib/playground/mode";
 
 // ARCHIVED: import { AuthProvider } from "@/hooks/use-auth";

@@ -191,17 +191,6 @@ export function renewalBuckets(policies: PolicyMoney[], today: Date) {
   return buckets.map((b) => ({ month: b.month, amount: Math.round(b.amount), count: b.ids.size }));
 }
 
-/** Sum a value per key, largest first. Null values are skipped, not zeroed. */
-export function sumBy<T>(items: T[], key: (t: T) => string, val: (t: T) => number | null): [string, number][] {
-  const m = new Map<string, number>();
-  for (const it of items) {
-    const v = val(it);
-    if (v == null) continue;
-    m.set(key(it), (m.get(key(it)) ?? 0) + v);
-  }
-  return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
-}
-
 /** ₹38.6 L, ₹4.2 Cr, ₹24k (Hindi: लाख, करोड़, हज़ार). For tiles and bar labels. */
 export function shortInr(n: number, locale: string = "en"): string {
   const hi = locale === "hi";

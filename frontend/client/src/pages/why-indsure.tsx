@@ -1,6 +1,5 @@
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { Link } from "wouter";
 import { Database, Cpu, Share2, ShieldOff, ArrowRight, Quote } from "lucide-react";
 import { AnimatedNumber, Reveal, Stagger, RevealItem } from "@/components/motion";
 import { Section, SectionHeading, Eyebrow, CTA } from "@/components/marketing";

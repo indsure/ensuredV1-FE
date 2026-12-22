@@ -35,7 +35,6 @@ import {
   LOB_META,
   SPOKEN_LANGUAGES,
   type PublicAdvisorPage,
-  type InactiveAdvisorPage,
   type LineOfBusiness,
   type PageLocale,
 } from "@/lib/advisorPage";

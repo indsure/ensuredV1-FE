@@ -60,14 +60,6 @@ export const INSURERS_BY_CATEGORY: Record<string, string[]> = {
 /** Flat list, for search and for validating a stored value. */
 export const ALL_INSURERS: string[] = Object.values(INSURERS_BY_CATEGORY).flat();
 
-/** The category an insurer belongs to, for rendering a stored value's context. */
-export function insurerCategory(name: string): string | null {
-  for (const [category, list] of Object.entries(INSURERS_BY_CATEGORY)) {
-    if (list.includes(name)) return category;
-  }
-  return null;
-}
-
 /**
  * Is this a name from the list, or something typed in the "Other" box?
  *

@@ -1,27 +1,18 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import {
   Upload,
   FileText,
-  ChevronRight,
   Lock,
   Clock,
   CheckCircle2,
   AlertCircle,
   Lightbulb,
   Shield,
-  Info,
   ChevronDown,
   Brain,
   DollarSign,
-  TrendingUp,
-  CreditCard,
-  Clock3,
-  CheckCircle,
-  AlertTriangle,
-  Target,
-  Zap,
   Users,
 } from "lucide-react";
 import { useDropzone } from "react-dropzone";

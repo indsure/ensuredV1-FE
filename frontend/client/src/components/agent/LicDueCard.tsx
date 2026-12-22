@@ -1,32 +1,9 @@
-import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { MessageCircle } from "lucide-react";
 
 import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
-import { fetchLicOverview, inr, monthText, niceName, planLabel, reminderHref, type LicOverview } from "@/lib/lic";
-
-/** Policies > Overview: one line pointing to the LIC page, only when there is a due list. */
-export function LicOverviewStrip() {
-  const { t } = useLanguage();
-  const [data, setData] = useState<LicOverview | null>(null);
-  useEffect(() => {
-    let live = true;
-    fetchLicOverview().then((d) => live && setData(d)).catch(() => {});
-    return () => { live = false; };
-  }, []);
-  if (!data?.dueList || !data.totals) return null;
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-sm">
-      <p className="text-sm text-slate-700">
-        {t("lic.strip", { count: data.totals.due.count, notPaid: data.totals.notPaid.count })}
-      </p>
-      <Link href="/agent/lic" className="inline-flex min-h-[44px] items-center text-sm font-bold text-[#0F766E] underline">
-        {t("lic.strip_open")}
-      </Link>
-    </div>
-  );
-}
+import { inr, monthText, niceName, planLabel, reminderHref, type LicOverview } from "@/lib/lic";
 
 /**
  * Home: LIC premium due. Hidden until the advisor has a Premium Due list, and hidden if the

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Twitter, Linkedin, Facebook, Link2, Check } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/i18n/LanguageContext";
 
 interface ShareButtonsProps {

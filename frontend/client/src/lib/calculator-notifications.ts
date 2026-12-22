@@ -248,11 +248,6 @@ function getNotificationStyles(): string {
   `;
 }
 
-// Convenience functions
-export function showSuccess(title: string, message: string): void {
-  showNotification({ title, message, type: "success" });
-}
-
 export function showError(title: string, message: string, action?: NotificationOptions["action"]): void {
   showNotification({ title, message, type: "error", duration: 0, action });
 }
@@ -261,6 +256,3 @@ export function showWarning(title: string, message: string): void {
   showNotification({ title, message, type: "warning" });
 }
 
-export function showInfo(title: string, message: string): void {
-  showNotification({ title, message, type: "info" });
-}

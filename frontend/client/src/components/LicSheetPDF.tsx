@@ -4,7 +4,6 @@
  * English only, like the family report. A name the font cannot draw is drawn as an image, so the
  * sentence that holds it goes through `Safe` too.
  */
-import React from "react";
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 
 import { BRAND_FOOTER, BrandMasthead, C, getPdfLogoSrc, type PdfBrand } from "@/components/PolicyPDFDocument";
