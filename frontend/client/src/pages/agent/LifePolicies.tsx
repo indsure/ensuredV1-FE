@@ -19,7 +19,7 @@ import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { dateLocale } from "@/i18n";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
-import { CustomDateFilter } from "@/components/agent/CustomDateFilter";
+import { CustomDateButton, CustomDateFilter } from "@/components/agent/CustomDateFilter";
 import { useCustomDates } from "@/hooks/useCustomDates";
 import { inDays } from "@/lib/dateRange";
 import { Card, CardContent } from "@/components/ui/card";
@@ -305,29 +305,21 @@ export default function LifePolicies() {
                 key={vw}
                 type="button"
                 role="tab"
-                aria-selected={!dates.on && view === vw}
+                aria-selected={vw === (dates.on ? "all" : view)}
                 onClick={() => setFilters({ view: vw })}
-                className={"min-h-10 rounded-lg px-3 text-sm font-semibold " + (!dates.on && view === vw ? "bg-white text-slate-900 shadow-sm" : "text-slate-600")}
+                className={"min-h-10 rounded-lg px-3 text-sm font-semibold " + (vw === (dates.on ? "all" : view) ? "bg-white text-slate-900 shadow-sm" : "text-slate-600")}
               >
                 {vw === "maturing" && typeChip === "term" ? t("life.view_cover_ending") : t(`life.view_${vw}`)}
               </button>
             ))}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={dates.on}
-              onClick={() => { if (!dates.on) dates.open(); }}
-              className={"min-h-10 rounded-lg px-3 text-sm font-semibold " + (dates.on ? "bg-white text-slate-900 shadow-sm" : "text-slate-600")}
-            >
-              {t("dates.custom")}
-            </button>
           </div>
+          <CustomDateButton on={dates.on} onClick={dates.on ? dates.close : dates.open} />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("life.search")}
             aria-label={t("life.search")}
-            className="h-11 max-w-xs border-slate-200 bg-white"
+            className="h-11 w-full max-w-xs border-slate-200 bg-white sm:w-72"
           />
         </div>
         {dates.on && (
