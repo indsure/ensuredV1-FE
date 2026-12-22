@@ -11,6 +11,7 @@
  */
 
 import { supabase } from "@/lib/supabase";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { assertCrmWritable } from "@/lib/entitlement";
 import { isPlaygroundMode } from "@/lib/playground/mode";
 
@@ -33,15 +34,18 @@ export function renewalKey(clientId: string, dueDate: Date): string {
  * run yet), so the page can hide the column instead of showing buttons that fail.
  */
 export async function fetchRenewalStatuses(agentId: string, from: Date, to: Date): Promise<Map<string, RenewalStatus>> {
-  const { data, error } = await supabase
+  // Paged: a custom period can cover years of outcomes, past the 1000 rows one call returns.
+  const data = await fetchAllRows<Row>((a, b) => supabase
     .from("policy_renewals")
     .select("client_id, due_date, status, updated_at")
     .eq("agent_id", agentId)
     .gte("due_date", ymd(from))
-    .lte("due_date", ymd(to));
-  if (error) throw new Error(error.message);
+    .lte("due_date", ymd(to))
+    .order("due_date")
+    .order("client_id")
+    .range(a, b) as any);
   // Oldest first, so the newest write for a key wins (the demo store can hold two).
-  const rows = ((data ?? []) as Row[]).sort((a, b) => (a.updated_at ?? "").localeCompare(b.updated_at ?? ""));
+  const rows = data.sort((a, b) => (a.updated_at ?? "").localeCompare(b.updated_at ?? ""));
   const out = new Map<string, RenewalStatus>();
   for (const r of rows) out.set(`${r.client_id}|${String(r.due_date).slice(0, 10)}`, r.status);
   return out;

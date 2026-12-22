@@ -208,6 +208,13 @@ describe("the totals match the list", () => {
       assert.equal(now.toGet + older.toGet + undated.toGet, t.toGet, `run ${run} older dues`);
       assert.equal(now.owe + older.owe + undated.owe, t.owe);
       assert.equal(older.noStart, undated.policies);
+      // A custom period, any length or open on one side: money outside it is still told, before and after.
+      for (const c of [{ from: "2020-01-01", to: "2026-06-30" }, { from: null, to: "2026-06-30" }, { from: "2026-06-30", to: null }]) {
+        const inside = totals(pickPolicies(all, NO_FILTERS, c)), out = outsidePeriod(all, NO_FILTERS, c, true);
+        assert.equal(inside.toGet + out.toGet + undated.toGet, t.toGet, `run ${run} custom dues`);
+        assert.equal(inside.owe + out.owe + undated.owe, t.owe);
+        assert.equal(out.noStart, undated.policies);
+      }
     }
   });
   it("newest start first; a policy with no start date only under All time", () => {

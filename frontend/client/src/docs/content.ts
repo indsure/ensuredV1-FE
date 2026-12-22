@@ -278,8 +278,8 @@ export const DOC_SECTIONS: DocSection[] = [
       {
         slug: "renewals",
         title: "Renewals",
-        description: "See which of your customers' and leads' policies are due for renewal in IndSure, up to 90 days ahead, and reach out in time.",
-        lead: "Your customers' renewals for the next 30, 60 or 90 days, and your leads' policies beside them.",
+        description: "See which of your customers' and leads' policies are due for renewal in IndSure, in the next 90 days or any dates you pick, and reach out in time.",
+        lead: "Your customers' renewals for the next 30, 60 or 90 days, or any dates you pick, and your leads' policies beside them.",
         blocks: [
           { t: "img", name: "renewals", alt: "The Renewals screen with policies grouped into This week and This month, each with WhatsApp, Call and draft buttons.", caption: "People, then Renewals." },
           {
@@ -291,6 +291,7 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "list",
             items: [
               "Choose **30**, **60** or **90 days**, and a type of policy if you like. Dates that passed in the last 30 days come first.",
+              "Or press **Custom date** and pick a **From** date, a **To** date, or both. It can be any period, past or future.",
               "For life and term, the date is the next premium. If it has passed, check that it was paid.",
               "**WhatsApp**, the phone button and the message button reach the customer straight away.",
               "**Upload renewal** takes the new policy and links it to the old one, so the old one leaves your lists.",
@@ -301,7 +302,7 @@ export const DOC_SECTIONS: DocSection[] = [
           {
             t: "list",
             items: [
-              "Policies are grouped into **Overdue**, **This week**, **This month** and **Later**. Later is hidden until you press **Show all**.",
+              "Policies are grouped into **Overdue**, **This week**, **This month** and **Later**. Later is hidden until you press **Show all**. **Custom date** shows only the dates you pick.",
               "Each card shows the person, the type of policy, the insurer, the renewal date, how many days are left, and the premium.",
               "**WhatsApp** and the phone button reach them straight away. The **✍️** button drafts a message for you.",
               "Press **Mark as spoken to** once you have talked to them, so you know who is done.",
@@ -584,7 +585,7 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "**At the top**: how many policies you have checked, how many expire in the next 30 days, and how many should switch.",
               "**Type filters**: All types, Health, Motor, **LIC**, Travel, Property, Fire, Marine and more. **Life and term** opens the Life section. Policies from your LIC sheets show in this list too, and the **LIC** filter shows only them.",
-              "**Tabs**: All, **Expiring Soon**, **Should Switch** and **Healthy**.",
+              "**Tabs**: All, **Expiring Soon**, **Custom date**, **Should Switch** and **Healthy**. **Custom date** shows policies whose next premium date is between the two dates you pick. It can be any period.",
               "**Each row**: the customer, type, insurer, next premium date, score, a **Keep** or **Switch** recommendation, and whether the customer has viewed the shared report.",
               "The icons at the end of a row draft a WhatsApp message, open the policy, download the original, share it or delete it. On a phone, open the policy for these.",
               "**Search** finds a name, plan, phone, policy number or vehicle number.",

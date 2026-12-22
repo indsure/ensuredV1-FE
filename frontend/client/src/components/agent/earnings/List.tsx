@@ -9,10 +9,12 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 
+import { CustomDateFilter } from "@/components/agent/CustomDateFilter";
 import { box, btn, field, Figure, h1, input, link, Pill, Spin, sub } from "@/components/agent/earnings/bits";
 import { toast } from "@/hooks/use-toast";
 import { intlLocale } from "@/i18n";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { dayRange, type DayRange } from "@/lib/dateRange";
 import { cardHref, day, exportEarnings, nPolicies, rowView, rs, rupees, type EarnCtx } from "@/lib/earnings";
 import {
   brokerKey, MONEY_FILTERS, NO_FILTERS, outsidePeriod, PERIODS, periodRange, pickPolicies, totals,
@@ -22,12 +24,13 @@ import {
 const PAGE = 25;
 
 /** The filters as the address says; anything unknown is ignored. */
-function read(search: string): { period: PeriodKey; f: Filters } {
+function read(search: string): { period: PeriodKey; f: Filters; dates: DayRange } {
   const q = new URLSearchParams(search);
   const text = (k: string) => { const v = q.get(k); return v && v.length <= 64 ? v : null; };
   const period = text("period") as PeriodKey, money = text("money") as MoneyFilter;
   return {
     period: PERIODS.includes(period) ? period : "this_fy",
+    dates: dayRange(text("from"), text("to")),
     f: { broker: text("broker"), partner: text("partner"), money: MONEY_FILTERS.includes(money) ? money : null },
   };
 }
@@ -36,23 +39,26 @@ export default function EarningsList({ ctx }: { ctx: EarnCtx }) {
   const { t, locale } = useLanguage();
   const loc = intlLocale(locale);
   const [, go] = useLocation();
-  const { period, f } = read(useSearch());
+  const { period, f, dates } = read(useSearch());
+  const custom = period === "custom";
   const { all, book, brokerNames } = ctx;
-  const range = periodRange(period, book.today);
+  const range = custom && dates.ready ? { from: dates.from, to: dates.to } : periodRange(period, book.today);
   const [more, setMore] = useState({ key: "", n: PAGE });
   const [exporting, setExporting] = useState(false);
 
-  const key = `${period}|${f.broker}|${f.partner}|${f.money}`;
+  const key = `${period}|${f.broker}|${f.partner}|${f.money}${custom ? `|${range.from}|${range.to}` : ""}`;
   const list = useMemo(() => pickPolicies(all, f, range), [all, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const sum = useMemo(() => totals(list), [list]);
-  const older = useMemo(() => outsidePeriod(all, f, range), [all, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const older = useMemo(() => outsidePeriod(all, f, range, custom), [all, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = more.key === key ? more.n : PAGE;
   const changed = key !== "this_fy|null|null|null";
 
-  function set(next: Partial<Filters> & { period?: PeriodKey }) {
-    const v = { period, ...f, ...next };
+  function set(next: Partial<Filters> & { period?: PeriodKey; from?: string; to?: string }) {
+    const v = { period, from: dates.rawFrom, to: dates.rawTo, ...f, ...next };
     const q = new URLSearchParams();
     if (v.period !== "this_fy") q.set("period", v.period);
+    if (v.period === "custom" && v.from) q.set("from", v.from);
+    if (v.period === "custom" && v.to) q.set("to", v.to);
     if (v.broker) q.set("broker", v.broker);
     if (v.partner) q.set("partner", v.partner);
     if (v.money) q.set("money", v.money);
@@ -96,9 +102,10 @@ export default function EarningsList({ ctx }: { ctx: EarnCtx }) {
   );
   const rows = list.slice(0, shown).map((pc) => ({ pc, v: rowView(pc, ctx, t, loc), href: cardHref(pc.policy.id) }));
   const small = `${link} text-[15px]`;
+  const since = range.from ? day(range.from, loc) : "";
   const olderText = [
-    older.toGet > 0 ? t("earn.older_get", { amt: rupees(older.toGet), day: day(range.from, loc) }) : null,
-    older.owe > 0 ? t("earn.older_owe", { amt: rupees(older.owe), day: day(range.from, loc) }) : null,
+    older.toGet > 0 ? t(custom ? "dates.outside_get" : "earn.older_get", { amt: rupees(older.toGet), day: since }) : null,
+    older.owe > 0 ? t(custom ? "dates.outside_owe" : "earn.older_owe", { amt: rupees(older.owe), day: since }) : null,
   ].filter(Boolean).join(" ");
 
   return (
@@ -142,8 +149,14 @@ export default function EarningsList({ ctx }: { ctx: EarnCtx }) {
         {pick(t("earn.f_money"), f.money ?? "", (v) => set({ money: (v || null) as MoneyFilter | null }), [
           ["", t("earn.f_all")], ...MONEY_FILTERS.map((k) => [k, t(`earn.f_${k}`)] as const),
         ])}
-        {pick(t("earn.f_period"), period, (v) => set({ period: v as PeriodKey }), PERIODS.map((k) => [k, t(`earn.p_${k}`)] as const))}
+        {pick(t("earn.f_period"), period, (v) => set(v === "custom" ? { period: "custom", from: range.from ?? "", to: range.to ?? "" } : { period: v as PeriodKey }),
+          PERIODS.map((k) => [k, t(k === "custom" ? "dates.custom" : `earn.p_${k}`)] as const))}
       </div>
+      {custom && (
+        <div className={`${box} p-4`}>
+          <CustomDateFilter range={dates} onChange={(from, to) => set({ from, to })} label={t("dates.start")} />
+        </div>
+      )}
       {changed && <button type="button" className={`${btn} lg:self-start`} onClick={() => set({ ...NO_FILTERS, period: "this_fy" })}>{t("earn.clear")}</button>}
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">

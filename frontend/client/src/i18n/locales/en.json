@@ -5864,6 +5864,27 @@
     "no_due_term_over": "Premium paying term is over",
     "no_due_not_read": "Premium dates not read"
   },
+  "dates": {
+    "custom": "Custom date",
+    "from": "From",
+    "to": "To",
+    "clear": "Clear dates",
+    "hint": "Pick a From date, a To date, or both. It can be any period, past or future.",
+    "wrong": "The From date is after the To date. Please change one of them.",
+    "next_premium": "Next premium date",
+    "renewal": "Renewal or premium date",
+    "start": "Policy start date",
+    "which": "Which date",
+    "end": "Maturity or cover end date",
+    "no_date_note": "Policies with no date on record are left out.",
+    "once_note": "Each policy is shown once, on its first date in this period.",
+    "next_only_note": "Uses only the next premium date shown in the list, not the premiums after it.",
+    "none": "No policy has its date in this period.",
+    "past": "Date passed",
+    "later": "After 90 days",
+    "outside_get": "{{amt}} more is still to get from policies that started outside these dates.",
+    "outside_owe": "You still owe partners {{amt}} on policies that started outside these dates."
+  },
   "book": {
     "attach": "Attach the document",
     "attached": "Document attached",

@@ -24,6 +24,9 @@ import { toast } from "@/hooks/use-toast"
 import { useLanguage } from "@/i18n/LanguageContext"
 import { dateLocale, tOr } from "@/i18n"
 import { HasTypeFilter, HAS_TYPE_OFF, matchesHasType, type HasTypeValue } from "@/components/agent/HasTypeFilter"
+import { CustomDateFilter } from "@/components/agent/CustomDateFilter"
+import { useCustomDates } from "@/hooks/useCustomDates"
+import { inDays } from "@/lib/dateRange"
 import { PoliciesMobileList } from "@/components/agent/PoliciesMobileList"
 import { brokerName, fetchBrokerTags, useBrokerFeature, useBrokerList, type BrokerTag } from "@/lib/brokers"
 import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns"
@@ -211,8 +214,8 @@ function SwitchCell({ shouldSwitch, reportData: rawData }: { shouldSwitch: boole
   );
 }
 
-/** "expiring" reads the date in the Next Premium column. */
-type FilterTab = "all" | "expiring" | "switch" | "healthy";
+/** "expiring" and "custom" read the date in the Next Premium column. */
+type FilterTab = "all" | "expiring" | "custom" | "switch" | "healthy";
 /** "expiry" sorts by the Next Premium column's date. */
 type SortKey = "expiry" | "score" | "name" | "value" | "cover" | "count";
 
@@ -265,13 +268,19 @@ export default function PoliciesNew() {
   }, [toLife, setLocation]);
   /** Score, Recommendation and the Switch/Healthy tabs are a health verdict. */
   const healthVerdicts = typeFilter === "all" || typeFilter === "health";
+  /** Custom date: any From and To, on the Next Premium date. In the URL, see the hook. */
+  const dates = useCustomDates();
   /** Writing the filter to the URL rather than to state keeps the sidebar, the
    *  chips and the address bar from disagreeing with each other. */
   const setTypeFilter = useCallback(
-    (tk: TypeFilter) => setLocation(
-      LIFE_LANE.includes(tk) ? "/agent/life" : tk === "all" ? "/agent/policies" : `/agent/policies?type=${tk}`
-    ),
-    [setLocation]
+    (tk: TypeFilter) => {
+      const q = new URLSearchParams();
+      if (tk !== "all") q.set("type", tk);
+      dates.copyTo(q);
+      const qs = q.toString();
+      setLocation(LIFE_LANE.includes(tk) ? "/agent/life" : `/agent/policies${qs ? `?${qs}` : ""}`);
+    },
+    [setLocation, search_] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const [sort, setSort] = useState<SortKey>("expiry");
   /** About the policy's CUSTOMER: "Health policies whose customer has no Term". */
@@ -439,6 +448,12 @@ export default function PoliciesNew() {
     (r: ClientRow) => getDays(getNextPremiumDate(r.expiry_date, r.extracted_data, r.insurance_type)),
     []
   );
+  const inCustom = useCallback(
+    (r: ClientRow) => inDays(getNextPremiumDate(r.expiry_date, r.extracted_data, r.insurance_type), dates.range),
+    [dates.range]
+  );
+  /** A paid LIC premium has nothing due, as in Expiring Soon. */
+  const licInCustom = useCallback((r: LicRow) => r.status !== "paid" && inDays(r.dueDate, dates.range), [dates.range]);
   const within = (d: number | null, max: number) => d !== null && d >= 0 && d <= max;
 
   /** The rows of the selected type, before search and tabs. Stats and tab
@@ -471,13 +486,14 @@ export default function PoliciesNew() {
     // LIC rows count in All and in Expiring Soon (premium not paid and due within the window,
     // overdue included); they carry no health verdict, so never in Switch or Healthy.
     const licExpiring = licTyped.filter(r => licIsDueSoon(r, licToday)).length;
-    return { total: typed.length + licTyped.length + licSavedTyped.length, expiringSoon: expiringSoon + licExpiring, shouldSwitch, healthy };
-  }, [typed, nextDays, licTyped, licSavedTyped, licToday]);
+    const custom = dates.active ? typed.filter(inCustom).length + licTyped.filter(licInCustom).length : null;
+    return { total: typed.length + licTyped.length + licSavedTyped.length, expiringSoon: expiringSoon + licExpiring, custom, shouldSwitch, healthy };
+  }, [typed, nextDays, licTyped, licSavedTyped, licToday, dates.active, inCustom, licInCustom]);
 
   /* A tab or sort picked in one view may not exist in the next (Should Switch
      has no meaning on Motor). Fall back instead of showing an empty list. */
   const tabKeys: FilterTab[] = healthVerdicts ? ["all", "expiring", "switch", "healthy"] : ["all", "expiring"];
-  const activeTab: FilterTab = tabKeys.includes(tab) ? tab : "all";
+  const activeTab: FilterTab = dates.on ? "custom" : tabKeys.includes(tab) ? tab : "all";
   const activeSort: SortKey = !showScoreFor(typeFilter) && sort === "score" ? "expiry" : sort;
 
   /* Per policy: yearly premium and cover, by the same rules as the Customers
@@ -524,6 +540,7 @@ export default function PoliciesNew() {
         numbers.some(v => String(v ?? "").toLowerCase().includes(q) || (qs.length >= 3 && squash(v).includes(qs)));
     });
     if (activeTab === "expiring") list = list.filter(r => within(nextDays(r), PREMIUM_DUE_DAYS));
+    if (dates.active) list = list.filter(inCustom);
     // Same rule as the stats above: these two tabs are a health verdict.
     const isHealthRow = (r: ClientRow) => (r.insurance_type || "health") === "health";
     if (activeTab === "switch") list = list.filter(r => isHealthRow(r) && r.score !== null && r.score < 70);
@@ -544,7 +561,7 @@ export default function PoliciesNew() {
       if (activeSort === "count") return count(b) - count(a);
       return (a.policyholder_name || a.name || "").localeCompare(b.policyholder_name || b.name || "");
     });
-  }, [typed, search, activeTab, activeSort, nextDays, customersById, hasType, money, brokerFilter, brokerMatches]);
+  }, [typed, search, activeTab, activeSort, nextDays, customersById, hasType, money, brokerFilter, brokerMatches, dates.active, inCustom]);
 
   /* The same search, tab, customer filter and sort, applied to the LIC rows. */
   const licFiltered = useMemo(() => {
@@ -555,13 +572,14 @@ export default function PoliciesNew() {
       r.policyNo.includes(qs.length >= 3 ? qs : q)
     );
     if (activeTab === "expiring") list = list.filter(r => licIsDueSoon(r, licToday));
+    if (dates.active) list = list.filter(licInCustom);
     if (activeTab === "switch" || activeTab === "healthy") list = [];
     // An LIC policy is a life policy, held by a person not yet linked to a customer.
     if (hasType.type) list = list.filter(() => matchesHasType({ life: 1 }, hasType));
     // LIC sheet policies carry no broker: a "sold through" filter leaves them out.
     if (brokerFilter) list = [];
     return list;
-  }, [licTyped, search, activeTab, hasType, licToday, brokerFilter]);
+  }, [licTyped, search, activeTab, hasType, licToday, brokerFilter, dates.active, licInCustom]);
 
   /* Saved LIC policies: the same search and filters; never "expiring" (no due date, D2). */
   const licSavedFiltered = useMemo(() => {
@@ -571,11 +589,11 @@ export default function PoliciesNew() {
       [r.holderName, planLabel(r.planNo), "lic"].some(v => v.toLowerCase().includes(q)) ||
       r.policyNo.includes(qs.length >= 3 ? qs : q)
     );
-    if (activeTab === "expiring" || activeTab === "switch" || activeTab === "healthy") list = [];
+    if (dates.active || activeTab === "expiring" || activeTab === "switch" || activeTab === "healthy") list = [];
     if (hasType.type) list = list.filter(() => matchesHasType({ life: 1 }, hasType));
     if (brokerFilter) list = [];
     return list;
-  }, [licSavedTyped, search, activeTab, hasType, brokerFilter]);
+  }, [licSavedTyped, search, activeTab, hasType, brokerFilter, dates.active]);
 
   /* One list, one sort: checked policies and LIC policies interleave by the chosen key. */
   type Item = { k: "c"; c: ClientRow } | { k: "l"; l: LicRow } | { k: "s"; s: LicSavedItem };
@@ -625,9 +643,13 @@ export default function PoliciesNew() {
       .map(x => x.it);
   }, [filtered, licFiltered, licSavedFiltered, activeSort, nextDays, money, licToday]);
 
-  const tabs: { key: FilterTab; label: string; count: number }[] = [
+  const emptyText = search ? t("common.no_results_for", { query: search })
+    : (hasType.type || brokerFilter) ? t("policies.no_match_filter")
+    : dates.active ? t("dates.none") : t("policies.empty_category");
+  const tabs: { key: FilterTab; label: string; count: number | null }[] = [
     { key: "all", label: t("policies.tab_all"), count: stats.total },
     { key: "expiring", label: t("policies.tab_expiring"), count: stats.expiringSoon },
+    { key: "custom", label: t("dates.custom"), count: stats.custom },
     ...(healthVerdicts
       ? [
           { key: "switch" as FilterTab, label: t("policies.tab_switch"), count: stats.shouldSwitch },
@@ -763,20 +785,24 @@ export default function PoliciesNew() {
           </div>
 
           {/* TOOLBAR */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-6 pt-4 pb-4 border-b border-slate-50">
-            <div className="flex w-full sm:w-auto items-center gap-1 overflow-x-auto bg-slate-100 rounded-lg p-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-3 px-6 pt-4 pb-4 border-b border-slate-50">
+            <div className="flex w-full sm:w-auto max-w-full items-center gap-1 overflow-x-auto bg-slate-100 rounded-lg p-1">
               {tabs.map(tb => (
                 <button
                   key={tb.key}
-                  onClick={() => setTab(tb.key)}
+                  onClick={() => {
+                    if (tb.key === "custom") { if (!dates.on) dates.open(); return; }
+                    if (dates.on) dates.close();
+                    setTab(tb.key);
+                  }}
                   className={`flex flex-none min-h-10 sm:min-h-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
                     activeTab === tb.key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
                   }`}
                 >
                   {tb.label}
-                  <span className={`rounded-full px-1.5 py-0.5 text-xs font-black ${activeTab === tb.key ? "bg-slate-100 text-slate-600" : "text-slate-400"}`}>
+                  {tb.count !== null && <span className={`rounded-full px-1.5 py-0.5 text-xs font-black ${activeTab === tb.key ? "bg-slate-100 text-slate-600" : "text-slate-400"}`}>
                     {tb.count}
-                  </span>
+                  </span>}
                 </button>
               ))}
             </div>
@@ -803,6 +829,12 @@ export default function PoliciesNew() {
             </div>
           </div>
 
+          {dates.on && (
+            <div className="px-6 py-4 border-b border-slate-50">
+              <CustomDateFilter range={dates.range} onChange={dates.set} label={t("dates.next_premium")} note={t("dates.no_date_note")} />
+            </div>
+          )}
+
           {/* CUSTOMER HAS / DOES NOT HAVE */}
           <div className="px-6 py-3 border-b border-slate-50">
             <HasTypeFilter value={hasType} onChange={setHasType} label={t("policies.filter_customer")} />
@@ -827,7 +859,7 @@ export default function PoliciesNew() {
               {(loading || filtered.length > 0 || (licFiltered.length === 0 && licSavedFiltered.length === 0)) && <PoliciesMobileList
                 rows={filtered}
                 loading={loading}
-                emptyText={search ? t("common.no_results_for", { query: search }) : (hasType.type || brokerFilter) ? t("policies.no_match_filter") : t("policies.empty_category")}
+                emptyText={emptyText}
                 onOpen={(id) => setLocation(`/agent/policies/${id}`)}
                 soldThrough={brokersOn && brokerTags ? (id) => brokerName(brokerTags.get(id), brokerList, t) : undefined}
               />}
@@ -871,7 +903,7 @@ export default function PoliciesNew() {
                 {!loading && items.length === 0 && (
                   <tr>
                     <td colSpan={colCount} className="px-6 py-16 text-center text-slate-400 italic">
-                      {search ? t("common.no_results_for", { query: search }) : (hasType.type || brokerFilter) ? t("policies.no_match_filter") : t("policies.empty_category")}
+                      {emptyText}
                     </td>
                   </tr>
                 )}
