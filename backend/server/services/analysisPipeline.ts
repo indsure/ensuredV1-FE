@@ -1,6 +1,4 @@
-import fs from "fs";
 import { currentPeriodStart, takeHolderFromHealthIdentity, type HolderDetails } from "../../../shared/holderDetails";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import { MASTER_AUDIT_PROMPT, PROMPT_VERSION } from "../promptTemplate";
 import { AIService } from "./aiService";
 import {

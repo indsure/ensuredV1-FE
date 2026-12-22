@@ -207,16 +207,6 @@ function groupItems(items: TextItem[]): { y: number; h: number; its: TextItem[] 
   return rows;
 }
 
-function groupRows(items: TextItem[]): { text: string; y: number; h: number }[] {
-  const rows: { y: number; h: number; its: TextItem[] }[] = [];
-  for (const it of [...items].sort((a, b) => b.y - a.y)) {
-    const r = rows.find((x) => Math.abs(x.y - it.y) <= Math.max(2, it.h * 0.45));
-    if (r) r.its.push(it);
-    else rows.push({ y: it.y, h: it.h, its: [it] });
-  }
-  return rows.map((r) => ({ y: r.y, h: r.h, text: r.its.sort((a, b) => a.x - b.x).map((i) => i.s).join(" ") }));
-}
-
 export function sourceOf(
   loc: { page: PageText; region: Region }, excerpt: string | null, clause: string | null,
   ctx: { sha256: string; parser: string; parserVersion: string }

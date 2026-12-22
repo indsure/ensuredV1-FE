@@ -37,8 +37,6 @@ The platform is built as a modern full-stack web application with a clear separa
 ### 4. Data Layer & Optimization
 - **Static Assets**: Large-scale hospital network data stored in JSON format (`backend/server/data/insurance_networks/`).
 - **Optimization Engine**: A high-performance filtering engine that utilizes:
-    - **Indexes**: `indexes.json` for rapid record lookup.
-    - **Aggregates**: `aggregates.json` for $O(1)$ statistical lookups.
     - **Caching**: In-memory caching of heavy data structures for sub-millisecond API responses.
 
 ## 🔄 Data Flow

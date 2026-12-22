@@ -30,12 +30,10 @@ All calls default to model `GEMINI_MODEL` env or `gemini-3.5-flash`
 |---|---|---|---|
 | `POST /api/analyze` (public analyzer) | **None** (rate-limited) | none | 1–2: OCR if image + 1× `policy_audit` (`routes.ts:503`) |
 | `POST /api/agent/analyze` | JWT | **health lane: checked & decremented** (`routes.ts:2243`, `:2434`); OCR lane free (`:2369`) | 1–2: OCR if image + audit **or** `data_entry` branch (`:2420` / `:2371`) |
-| `POST /api/agent/trigger-batch-process` | JWT | **NOT checked — bypass hole** | 1× `policy_audit` per atomically-claimed client (`routes.ts:1305`; double-processing fixed 2026-07-02) |
 | `POST /api/agent/clients/:id/rerun` | JWT | checked & decremented (`routes.ts:2724`, `:2827`) | 1–2: OCR if image (`:2773`) + audit/extraction branch (`:2818` / `:2781`) |
 | `POST /api/agent/leads/:leadId/policy` | JWT | free (OCR-optional lane) | 1–2: OCR if image (`:1529`) + `data_entry` (`:1534`) |
 | `POST /api/agent/compare` (PDF upload) | JWT | **not charged** (pricing page says 1 credit — gap) | 2× `wording_extract`, parallel (`routes.ts:2066-2067`); hash-memoised |
 | `POST /api/compare/from-catalog` | JWT | none | **0** — pre-extracted catalog profiles, no Gemini |
-| `POST /api/agent/switch-recommendation` | JWT | none | 1× `switch_reco` (`routes.ts:1438`) |
 | `GET /api/agent/summary/:agentId` | JWT (self only) | none | 0–1× `portfolio_insights` (`routes.ts:1739`) — cached 30 days in `agent_summaries` |
 | `POST /api/sach-ai` | Bearer required | none | 1× `sach_ai` per message (`index.ts:452`) |
 

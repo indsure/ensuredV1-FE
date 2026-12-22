@@ -2,7 +2,7 @@
 
 **AI-Powered Health Insurance Policy Analysis Platform**
 
-Decision-first insurance review. No chatbots. No upsell. No storage after analysis.
+Decision-first insurance review.
 
 ## 🚀 Features
 
@@ -115,13 +115,6 @@ Analyze a health insurance policy PDF.
 
 **Response**: Policy analysis with sufficiency verdict, gaps, and recommendations
 
-### POST `/api/extract-policy`
-Extract policy data from PDF for comparison.
-
-**Request**: Multipart form data with `policy_pdf` field
-
-**Response**: Structured policy data
-
 ## 🧪 Testing
 
 Run TypeScript type checking:
@@ -145,18 +138,9 @@ npm run check
 - Most TypeScript errors are type-checking only and won't prevent runtime
 - The application uses React 19 which may have some type compatibility issues with older type definitions
 
-## 📝 Notes
-
-- Files uploaded are automatically deleted after processing
-- No data is stored permanently - all analysis is done in real-time
-- The application uses Gemini 3 Pro Preview for AI analysis
-- Deterministic verdict logic ensures consistent results
-
 ## 🔒 Privacy
 
-- All file uploads are processed and immediately deleted
-- No user data is stored on the server
-- Analysis is performed in real-time without persistence
+See `DATA_PROTECTION.md` for what is stored and how it is protected.
 
 ## 📄 License
 

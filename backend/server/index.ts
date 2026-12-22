@@ -15,7 +15,7 @@ globalThis.Request = NodeFetchRequest as any;
 globalThis.Response = NodeFetchResponse as any;
 
 import { registerCorporateRoutes } from "./corporateRoutes";
-import { registerRoutes, analysisJobs, getUserIdFromToken, sweepInterruptedJobs } from "./routes";
+import { registerRoutes, getUserIdFromToken, sweepInterruptedJobs } from "./routes";
 import { serveStatic } from "./static";
 import { pool } from "./lib/db";
 import { log } from "./lib/logger";

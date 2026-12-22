@@ -7,7 +7,7 @@ import { log } from '../../lib/logger';
  * Cashless hospital networks, served from hospitals.json.
  *
  * hospitals.json is built by backend/scripts/build-hospital-networks.mjs from
- * the insurer lists in raw_text/. One row is one hospital, with every insurer
+ * the insurers' own list text (see that script). One row is one hospital, with every insurer
  * whose list includes it, so a count here is a count of hospitals, never a sum
  * of insurer rows (the old data counted a hospital on ten networks ten times).
  */
@@ -443,63 +443,3 @@ export function nearestPincode(lat: number, lng: number) {
     };
 }
 
-/* ── Kept for the old /find-provider page on main (indsure.in) ─────────── */
-
-/**
- * Up to `limit` hospital names for a city or pincode, the shape the old
- * InsurerCard reads. The EC2 backend serves both beta (new page) and prod
- * (old page), so this stays until main ships the new page.
- */
-export function getHospitalSamples(params: { city?: string; pincode?: string; limit?: number }) {
-    const d = ensureLoaded();
-    if (!d) return [];
-    const limit = Math.min(Math.max(params.limit || 10, 1), 20);
-    const pool = params.pincode ? byPin.get(params.pincode) : params.city ? byCity.get(cityKey(params.city)) : undefined;
-    if (!pool) return [];
-    return [...pool]
-        .sort((a, b) => d.hospitals[b][5].length - d.hospitals[a][5].length)
-        .slice(0, limit)
-        .map((i) => ({ hospital_name: d.hospitals[i][0], address: d.hospitals[i][1], insurer_slug: d.insurers[d.hospitals[i][5][0]].slug }));
-}
-
-/* ── Area summary, kept for the policy report ─────────────────────────── */
-
-interface FilterParams {
-    state?: string;
-    city?: string;
-    pincode?: string;
-}
-
-/**
- * Shape kept from the old engine because PolicyAuditReport reads it:
- * cityLevel / pincodeLevel rows with per-insurer counts. unique_hospital_count
- * is now real; before it was missing and callers added the insurer counts up.
- */
-export function filterHospitalNetwork(params: FilterParams) {
-    const d = ensureLoaded();
-    const empty = { cityLevel: [] as any[], pincodeLevel: [] as any[] };
-    if (!d) return empty;
-
-    let pool: number[];
-    if (params.pincode) pool = byPin.get(params.pincode) ?? [];
-    else if (params.city) pool = byCity.get(cityKey(params.city)) ?? [];
-    else if (params.state) pool = byState.get(params.state.trim().toLowerCase()) ?? [];
-    else return empty;
-
-    const group = (keyOf: (h: Row) => string | null) => {
-        const groups = new Map<string, number[]>();
-        for (const i of pool) {
-            const k = keyOf(d.hospitals[i]);
-            if (k) push(groups, k, i);
-        }
-        return [...groups.entries()]
-            .map(([k, rows]) => ({ key: k, unique_hospital_count: rows.length, insurers: countByInsurer(d, rows) }))
-            .sort((a, b) => b.unique_hospital_count - a.unique_hospital_count);
-    };
-
-    const cityLevel = params.pincode ? [] : group((h) => h[2]).map(({ key, ...r }) => ({ city: key, ...r }));
-    const pincodeLevel = params.state && !params.city && !params.pincode
-        ? []
-        : group((h) => h[4]).map(({ key, ...r }) => ({ pincode: key, ...r }));
-    return { cityLevel, pincodeLevel };
-}
