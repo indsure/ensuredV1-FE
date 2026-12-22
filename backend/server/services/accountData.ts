@@ -56,6 +56,8 @@ export const AGENT_TABLES: OwnedTable[] = [
   { table: "lic_uploads",         key: "agent_id", exportable: true,  label: "LIC sheets uploaded" },
   // LIC policy -> customer links (migration 045): before customers, which they reference.
   { table: "lic_policy_customers", key: "agent_id", exportable: true, label: "LIC policy customers" },
+  // Links to a client's LIC page (migration 055): before the policy details they point at.
+  { table: "lic_share_links",     key: "agent_id", exportable: false, label: "Shared LIC pages" },
   // LIC policy details, typed or from Excel (migration 047), before the imports they point at (052).
   { table: "lic_policy_bonds",    key: "agent_id", exportable: true,  label: "LIC policy details" },
   { table: "lic_bond_imports",    key: "agent_id", exportable: true,  label: "LIC Excel imports" },

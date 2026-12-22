@@ -42,13 +42,13 @@ function savedPension(today: string) {
   const on = (year: number) => `${year}${start.slice(4).replace("-02-29", "-02-28")}`;
   const next = Number(start.slice(0, 4));
   return {
-    id: "demo-pension-1", policyNo: "515027746", holderName: "VIKRAM SINGH", planNo: 858,
+    id: "demo-pension-1", policyNo: "515027746", holderName: "VIKRAM SINGH", planNo: 857,
     term: null, payingTerm: null, sumAssured: null, mode: "S" as LicMode, premium: 1000000,
-    commencement: on(next - 4), maturity: null, dob: "1968-01-25", nomineeName: "RITU SINGH", nomineeRelation: "Wife",
+    commencement: on(next - 3), maturity: null, dob: "1968-01-25", nomineeName: "RITU SINGH", nomineeRelation: "Wife",
     source: "typed" as const, confirmedAt: `${dayAdd(today, -20)}T10:30:00.000Z`,
-    benefitKind: "pension" as const, annuityOption: null, defermentYears: 1, payoutAmount: 65000, payoutEveryMonths: 12,
+    benefitKind: "pension" as const, annuityOption: null, defermentYears: 0, payoutAmount: 65000, payoutEveryMonths: 12,
     payoutStart: on(next - 2), payoutUntil: "life" as const, payoutEnd: null, guaranteedYears: null, yearlyIncreasePct: null,
-    secondName: null, secondShare: null, deathKind: "at_least" as const, deathAmount: 1000000,
+    secondName: null, secondShare: null, deathKind: "exact" as const, deathAmount: 1000000,
     maturityKind: null, maturityAmount: null, accruedKind: null, accruedAmount: null, accruedAsOf: null,
     policyState: null, stateDate: null,
   };

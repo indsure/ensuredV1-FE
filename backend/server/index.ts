@@ -137,6 +137,13 @@ async function cleanupDpdpRetention() {
     } catch (e) {
       if ((e as any)?.code !== "42P01") console.warn("[dpdp] lic_policy_bonds cleanup skipped:", (e as any)?.message ?? e);
     }
+
+    // Links to a client's LIC page (migration 055) that have run out: they hold a name.
+    try {
+      await pool.query(`DELETE FROM lic_share_links WHERE expires_at < NOW()`);
+    } catch (e) {
+      if ((e as any)?.code !== "42P01") console.warn("[dpdp] lic_share_links cleanup skipped:", (e as any)?.message ?? e);
+    }
   } catch (err) {
     console.error("Failed to cleanup DPDP retention tables:", err);
   }

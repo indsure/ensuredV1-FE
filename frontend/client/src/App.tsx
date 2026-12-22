@@ -54,6 +54,7 @@ import {
   LicPlanDirectory,
   LicPolicies,
   LicPolicyDetail,
+  LicPolicySheet,
   LicBondCheck,
   AddPolicy,
   SetBrokers,
@@ -89,6 +90,7 @@ const AdvisorPage = lazy(() => import("@/pages/advisor-page"));
 // --- Public Report ---
 const PublicReport = lazy(() => import("@/pages/report/PublicReport"));
 const SharedReport = lazy(() => import("@/pages/SharedReport"));
+const SharedLicSheet = lazy(() => import("@/pages/SharedLicSheet"));
 
 // --- Admin ---
 const AdminPanel = lazy(() => import("@/pages/admin/AdminPanel"));
@@ -219,6 +221,11 @@ function App() {
                           This is the client-facing shared report view. */}
                       <Route path="/shared/report/:token">
                         {(params) => <SharedReport token={params.token} />}
+                      </Route>
+
+                      {/* PUBLIC: one LIC policy, from the link an advisor sent (migration 055). */}
+                      <Route path="/shared/lic/:id">
+                        {(params) => <SharedLicSheet id={params.id} />}
                       </Route>
 
                       {/* --- PolicyChecker --- */}
@@ -373,6 +380,9 @@ function App() {
                       </Route>
                       <Route path="/agent/lic/policy/:policyNo">
                         {() => <AgentProtectedRoute><LicPolicyDetail /></AgentProtectedRoute>}
+                      </Route>
+                      <Route path="/agent/lic/policy/:policyNo/statement">
+                        {() => <AgentProtectedRoute><PaidOnly featureKey="paywall.f_lic_sheet"><LicPolicySheet /></PaidOnly></AgentProtectedRoute>}
                       </Route>
                       <Route path="/agent/lic/check/:id">
                         {() => <AgentProtectedRoute><LicBondCheck /></AgentProtectedRoute>}

@@ -28,7 +28,7 @@ import {
 
 describe("the table map covers what the database actually holds", () => {
   it("carries all 40 advisor tables (agent_preferred_plans from 034, LIC sheets from 043, families from 044, LIC links from 045, LIC policy details from 047, broker tagging from 050, commission from 051, LIC Excel imports from 052, own brokers from 053)", () => {
-    assert.equal(AGENT_TABLES.length, 40);
+    assert.equal(AGENT_TABLES.length, 41);
   });
 
   it("carries all four consumer tables (individual_check_log from 030, calculator_reports.user_id from 033)", () => {

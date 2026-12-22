@@ -389,3 +389,19 @@ EC2 or beta.
   sheets AND uses `licView`; LIC's LP and MT marks mean nothing more to pay.
 - 1,223 tests passed, 1 skipped (sample sheets not on this PC); build and guard passed; demo pages read.
 - Order: server, 054, pages. Each works without the others.
+
+## 17. Build log: Phase 2 (2026-12-22)
+
+Built: `shared/licIllustration.ts` (figures), `backend/server/licShareRoutes.ts` + migration 055 (links),
+`pages/agent/LicPolicySheet.tsx`, `pages/SharedLicSheet.tsx`, `components/LicSheetView.tsx`,
+`components/LicSheetPDF.tsx`, `lib/licSheet.ts`, words in English and Hindi, docs and privacy.
+
+- One link per saved policy, 90 days. Stop, remove, replace or a new policy number ends it for good.
+  Sharing again after it has run out makes a new address. A daily job deletes links that have run out.
+- Paid plan for the advisor's page and for making a link. The client needs no account.
+- Analytics, the chat bubble and the site menu are off on `/shared/lic/`.
+- The PDF is English only and one page in the longest case tried (11 rows, three extra notes).
+  It does not use the serif: that font has no rupee sign.
+- Phones leave out the "Family gets on death" column (the same in every row, shown just above).
+- The demo pension is now plan 857 with an exact amount on death, so the demo shows the full page.
+- Not built: Phase 3 (new leads), still waiting for the LIC branch.

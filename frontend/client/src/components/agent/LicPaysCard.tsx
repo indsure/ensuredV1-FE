@@ -4,6 +4,7 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import type { LicSavedBond } from "@/lib/lic";
 import { licPaysWords } from "@/lib/licPays";
 import { licStatement, relevant, type LicFactKey } from "@shared/licBenefits";
+import { licSheet } from "@shared/licIllustration";
 
 // "What this policy pays" on one LIC policy's page: paid in, received so far, next payment, on
 // death (docs/plans/2026-12-21-lic-pension-illustrator.md, 4.4). Every figure is worked out in
@@ -101,6 +102,12 @@ export default function LicPaysCard({ bond, today }: { bond: LicSavedBond; today
           {t("lic_pays.missing", { list: s.missing.map((k) => t(boxLabel(k, bond))).join(", ") })}{" "}
           <Link href={edit} className="inline-flex min-h-[44px] items-center font-bold text-[#0F766E] underline">{t("lic_add.add_details_button")}</Link>
         </p>
+      )}
+      {bond.policyNo && licSheet(bond, today, { name: "" }).sheet && (
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-teal-50 p-4">
+          <Link href={`/agent/lic/policy/${bond.policyNo}/statement`} className="inline-flex min-h-12 items-center rounded-xl bg-[#0F766E] px-5 text-base font-bold text-white hover:bg-[#0B5F59]">{t("lic_sheet.open")}</Link>
+          <p className="min-w-[14rem] flex-1 text-base text-slate-800">{t("lic_sheet.open_sub")}</p>
+        </div>
       )}
       <p className="mt-5 text-sm text-slate-600">{t("lic_pays.card_sub")}</p>
     </section>

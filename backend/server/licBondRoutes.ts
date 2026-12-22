@@ -8,6 +8,7 @@
 import type { Express } from "express";
 
 import { pool } from "./lib/db";
+import { endShareLink, registerLicShareRoutes } from "./licShareRoutes";
 import { checkBond, type BondValues } from "./services/lic/bondFields";
 import { benefitProbe, bondCols } from "./services/lic/bondColumns";
 import {
@@ -57,6 +58,9 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
     }
     return userId;
   }
+
+  // The client's page for one policy (055). Registered here so routes.ts is not touched.
+  registerLicShareRoutes(app, requireAgent);
 
   /** Drop this agent's unsaved entries older than 7 days. */
   async function tidy(agentId: string) {
@@ -414,6 +418,12 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
       if (needs054 && !(await benefits.has())) {
         res.status(503).json({ error: "LIC_PAYS_NOT_READY", message: "Saving what a policy pays is not switched on yet. Please try again later." });
         return;
+      }
+      // Another policy number means another policy: a page already shared must not start showing it.
+      // Ended before the change, so a failure in between never leaves the wrong policy on show.
+      if (own(body, "policyNo")) {
+        const old = await pool.query(`SELECT policy_no AS "policyNo" FROM lic_policy_bonds WHERE id = $1 AND agent_id = $2`, [id, agentId]);
+        if (old.rows.length && old.rows[0].policyNo !== String(body.policyNo ?? "")) await endShareLink(agentId, id);
       }
       // A changed field is now the agent's own value: its mark says so.
       args.push(typed);

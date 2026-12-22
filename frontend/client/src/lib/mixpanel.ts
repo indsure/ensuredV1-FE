@@ -92,7 +92,14 @@ function safe<T>(fn: () => T): T | undefined {
 // Init
 // ---------------------------------------------------------------------------
 
+/**
+ * A client's LIC page (/shared/lic/<id>): the address is the key to the page and its figures are
+ * theirs, so nothing about it is recorded or sent.
+ */
+const isPrivatePage = () => typeof window !== "undefined" && window.location.pathname.startsWith("/shared/lic/");
+
 export function initMixpanel(): void {
+  if (isPrivatePage()) return;
   if (started || loading || !ENABLED) return;
   loading = true;
   import("mixpanel-browser")
@@ -329,6 +336,7 @@ export function pageTagFor(pathname: string): string {
 }
 
 export function trackPageView(pathname: string): void {
+  if (pathname.startsWith("/shared/lic/")) return;
   safe(() =>
     mixpanel.track(MpEvent.PageView, {
       page: pageTagFor(pathname),

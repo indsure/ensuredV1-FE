@@ -685,6 +685,27 @@ export const DOC_SECTIONS: DocSection[] = [
             text: "The policy's page then shows what was paid in, what has been received so far going by the dates, the next payment, and what the family gets on death. If the policy is linked to a customer, their page and their family report show **Money coming in from LIC**.",
           },
           { t: "note", tone: "note", text: "IndSure only adds up what you typed. It never fills in a bonus, a return or a pension rate, and it does not check with LIC that a payment was made. LIC's own statement is final. A pension bought with one payment is not counted in your yearly premium." },
+          { t: "h2", text: "Show a client their policy on one page", id: "client-page" },
+          {
+            t: "p",
+            text: "For a pension or yearly income that has started, the policy's page has a **Show this to the client** button. It opens one simple page: what was paid in, what has been received so far, what the family gets on death, and the net benefit if the claim came today. This page is on the paid plan.",
+          },
+          {
+            t: "steps",
+            items: [
+              "Move the slider to an age, for example 85. The page shows what will have been received by then, with a row for every five years.",
+              "Press **Download PDF** for a one-page copy with your name on top.",
+              "To send it, check the **Name to show**, pick English or Hindi, and press **Make a link**. Then press **Share on WhatsApp** or **Copy link**.",
+            ],
+          },
+          {
+            t: "list",
+            items: [
+              "Your client opens the link without signing in. It never shows the policy number, date of birth, nominee or the second person's name.",
+              "The link works for 90 days. If you change the policy's details, the page changes too. **Stop sharing** ends it at once, and so does removing or replacing the policy's details.",
+              "If the bond says **at least** an amount on death, the page shows today's figures only, because the later amounts are not certain.",
+            ],
+          },
           { t: "h2", text: "Import from Excel", id: "excel" },
           {
             t: "steps",
@@ -1022,7 +1043,7 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "Sharing a report with your client is free on every plan.",
               "Comparing plans from our list is free on every plan.",
-              "LIC premium due and the LIC Plan Directory are free on every plan, including Free. Linking an LIC policy to a customer needs the paid plan, like Customers.",
+              "LIC premium due and the LIC Plan Directory are free on every plan, including Free. Linking an LIC policy to a customer, and the one-page view you can share with a client, need the paid plan.",
               "Customers, leads, renewals, the Cover Calculator, WhatsApp drafts and every other tool are on the paid plan.",
             ],
           },
@@ -1109,7 +1130,7 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "faq",
             items: [
               { q: "I am an LIC agent. How does IndSure help?", a: "Upload the Premium due list and Commission sheet LIC gives you, and IndSure shows which customers have not paid yet, who is past the grace period, and lets you remind them on WhatsApp. See [LIC premium due](/docs/lic)." },
-              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks. Linking an LIC policy to a customer needs the paid plan, because Customers is on the paid plan." },
+              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks. Linking an LIC policy to a customer, and the one-page view you can share with a client, need the paid plan." },
               { q: "Does reading LIC sheets use a policy check?", a: "No. LIC sheets do not use a policy check." },
               { q: "Can I upload a photo of the sheet?", a: "No. Upload the PDF from the LIC agent portal. A photo or a scan cannot be read, and the sheet is not saved." },
               { q: "A customer paid, but shows as not paid. Why?", a: "LIC sends commission sheets in batches. Upload the next batch and the payment shows. See [LIC premium due](/docs/lic#provisional)." },

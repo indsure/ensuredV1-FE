@@ -504,6 +504,7 @@ export default function LicBondCheck() {
           <p id="replace-q" className="text-base font-bold text-amber-950">
             {confirmReplace ? t("lic_photo.replace_q", { date: dayText(confirmReplace, locale) }) : t("lic_add.replace_q_nodate")}
           </p>
+          <p className="mt-2 text-base text-amber-950">{t("lic_sheet.ends_link")}</p>
           <div className="mt-3 flex flex-wrap gap-3">
             <button type="button" onClick={() => { setConfirmReplace(null); void save(true); }} disabled={busy}
               className="min-h-[44px] rounded-xl bg-amber-700 px-5 text-sm font-bold text-white">{t("lic_photo.replace_yes")}</button>
@@ -536,7 +537,7 @@ export default function LicBondCheck() {
           )}
           {confirmDiscard ? (
             <>
-              <span className="text-sm text-slate-800">{!isSaved ? t("lic_photo.discard_q") : sheet ? t("lic_photo.remove_saved_q") : t("lic_add.remove_saved_nosheet_q")}</span>
+              <span className="text-sm text-slate-800">{!isSaved ? t("lic_photo.discard_q") : sheet ? t("lic_photo.remove_saved_q") : t("lic_add.remove_saved_nosheet_q")}{isSaved ? ` ${t("lic_sheet.ends_link")}` : ""}</span>
               <button type="button" onClick={discard} disabled={busy} className="min-h-[44px] rounded-xl bg-red-600 px-4 text-sm font-bold text-white">{t("lic_photo.yes_remove")}</button>
               <button type="button" onClick={() => setConfirmDiscard(false)} className="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700">{t("common.cancel")}</button>
             </>

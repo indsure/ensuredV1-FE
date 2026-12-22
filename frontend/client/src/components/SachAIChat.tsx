@@ -343,7 +343,7 @@ export default function SachAIChat() {
   // An advisor's own page (/a/...) and /start are single-purpose pages with the menu
   // hidden on purpose; the bubble was a way off them.
   // The corporate portal holds broker records Sach knows nothing about.
-  if (location.startsWith("/admin") || location.startsWith("/docs") || location.startsWith("/a/") || location === "/start" || (limitedAdvisor && location.startsWith("/agent")) || location.startsWith("/corporate")) {
+  if (location.startsWith("/admin") || location.startsWith("/docs") || location.startsWith("/a/") || location === "/start" || location.startsWith("/shared/lic/") || (limitedAdvisor && location.startsWith("/agent")) || location.startsWith("/corporate")) {
     return null;
   }
 
