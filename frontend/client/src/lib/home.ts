@@ -66,6 +66,9 @@ export type HomeRow = BusinessRow & {
 
 export type Frequency = number | null;
 
+/** Any period, both days included; null = open on that side. */
+export type DueRange = { from: Date | null; to: Date | null };
+
 export type Due = {
   row: HomeRow;
   type: string;
@@ -106,14 +109,17 @@ export function familyKey(r: HomeRow): string | null {
 /**
  * The next date this policy needs the advisor, inside [today - 30, today + 30],
  * or null when it is outside that window, has no date, or never renews.
+ * `range` (Renewals, Custom date) replaces that window with any From and To. A
+ * life premium is then the first instalment inside it, from today on: we hold no
+ * receipts, so older instalments are never listed as if they were missed.
  */
-export function dueOf(r: HomeRow, today: Date, ahead: number = MONTH_DAYS): Due | null {
+export function dueOf(r: HomeRow, today: Date, ahead: number = MONTH_DAYS, range?: DueRange): Due | null {
   const type = r.insurance_type || "health";
   if (ONE_TIME_TYPES.has(type)) return null;
   const t0 = startOfDay(today);
-  const earliest = addDays(t0, -LATE_WINDOW_DAYS);
-  const latest = addDays(t0, ahead);
-  const inWindow = (d: Date) => d.getTime() >= earliest.getTime() && d.getTime() <= latest.getTime();
+  const earliest = range ? range.from?.getTime() ?? -Infinity : addDays(t0, -LATE_WINDOW_DAYS).getTime();
+  const latest = range ? range.to?.getTime() ?? Infinity : addDays(t0, ahead).getTime();
+  const inWindow = (d: Date) => d.getTime() >= earliest && d.getTime() <= latest;
   const make = (date: Date, amount: number | null, perYear: Frequency, premiumDate: boolean): Due =>
     ({ row: r, type, date, days: daysBetween(t0, date), amount, perYear, premiumDate });
 
@@ -122,7 +128,14 @@ export function dueOf(r: HomeRow, today: Date, ahead: number = MONTH_DAYS): Due 
     // A yearly or half-yearly date that passed in the last 30 days comes back as
     // "passed", so the advisor checks it was paid. Monthly and quarterly roll
     // straight to the next instalment: that is the one worth a call.
-    const due = nextLifePremium({ next: r.x_next, start: r.x_start, freq: r.x_freq, ppt: r.x_ppt }, t0);
+    const asOf = range?.from && range.from.getTime() > t0.getTime() ? range.from : t0;
+    const x = { next: r.x_next as unknown, start: r.x_start, freq: r.x_freq, ppt: r.x_ppt };
+    let due = nextLifePremium(x, asOf);
+    // The date just before the period is not in it; the instalment after that one may be.
+    if (range && due?.kind === "passed" && !inWindow(due.date)) {
+      const d = due.date;
+      due = nextLifePremium({ ...x, next: new Date(d.getFullYear(), d.getMonth() + 12 / (due.perYear ?? 1), d.getDate()) }, asOf);
+    }
     if (!due) return null;
     const perYear: Frequency = due.perYear;
     const printed = parseAmount(r.x_premium);
@@ -167,7 +180,7 @@ export function dueList(
   rows: HomeRow[],
   today: Date,
   /** `ahead`: days forward (Home uses 30). `replaced`: policies with a newer one linked to them. */
-  opts: { ahead?: number; replaced?: Set<string> } = {},
+  opts: { ahead?: number; replaced?: Set<string>; range?: DueRange } = {},
 ): Due[] {
   // Expiry dates per renewal key, to spot a row whose renewal is already on file:
   // another copy of the same policy expiring about a year after this one.
@@ -191,7 +204,7 @@ export function dueList(
   const out: Due[] = [];
   for (const r of rows) {
     if (opts.replaced?.has(r.id)) continue;
-    const d = dueOf(r, today, opts.ahead);
+    const d = dueOf(r, today, opts.ahead, opts.range);
     if (!d) continue;
     if (!d.premiumDate && renewedAlready(d)) continue;
     out.push(d);

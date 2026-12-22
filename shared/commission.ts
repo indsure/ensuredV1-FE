@@ -274,8 +274,9 @@ export function wholeRupees(total: number, partnerPart: number, theySold = false
 
 /* ── The list: filters, order, totals ───────────────────────────────────── */
 
-export type PeriodKey = "this_fy" | "this_month" | "last_month" | "last_fy" | "all";
-export const PERIODS: PeriodKey[] = ["this_fy", "this_month", "last_month", "last_fy", "all"];
+export type PeriodKey = "this_fy" | "this_month" | "last_month" | "last_fy" | "all" | "custom";
+/** "custom" is any From and To the advisor picks, so its dates come from the page, not from periodRange. */
+export const PERIODS: PeriodKey[] = ["this_fy", "this_month", "last_month", "last_fy", "all", "custom"];
 export interface DateRange { from: string | null; to: string | null }
 
 export function periodRange(key: PeriodKey, today: string): DateRange {
@@ -365,14 +366,17 @@ export function totals(list: PolicyCommission[]): Totals {
   return t;
 }
 
-/** Money the period hides: still open on policies that started before it, and policies with no start date. */
-export function outsidePeriod(all: PolicyCommission[], f: Filters, range: DateRange): { toGet: number; owe: number; noStart: number } {
+/**
+ * Money the period hides: still open on policies that started before it, and policies with no start date.
+ * `later` (a custom period) counts policies that started after it too.
+ */
+export function outsidePeriod(all: PolicyCommission[], f: Filters, range: DateRange, later = false): { toGet: number; owe: number; noStart: number } {
   const out = { toGet: 0, owe: 0, noStart: 0 };
-  if (!range.from) return out;
+  if (!range.from && !(later && range.to)) return out;
   for (const pc of all) {
     if (!matches(pc, f)) continue;
     if (!pc.start) out.noStart++;
-    else if (pc.start < range.from) { out.toGet += pc.toGet; out.owe += pc.owe; }
+    else if ((range.from && pc.start < range.from) || (later && range.to && pc.start > range.to)) { out.toGet += pc.toGet; out.owe += pc.owe; }
   }
   return out;
 }

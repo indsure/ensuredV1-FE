@@ -10,7 +10,10 @@ import { CalendarClock, Check, MessageCircle, Phone } from "lucide-react";
 
 import { useAgent } from "@/context/AgentContext";
 import OwnRenewals from "@/components/agent/OwnRenewals";
+import { CustomDateFilter } from "@/components/agent/CustomDateFilter";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
+import { useCustomDates } from "@/hooks/useCustomDates";
+import { inDays } from "@/lib/dateRange";
 import { toast } from "@/hooks/use-toast";
 import { formatAmount } from "@/lib/customers";
 import { telHref, waHref } from "@/lib/leads";
@@ -35,6 +38,14 @@ export default function Renewals() {
   const { t } = useLanguage();
   const [, setLocation] = useLocation();
   const leads = new URLSearchParams(useSearch()).get("tab") === "leads";
+  const dates = useCustomDates();
+  const goTab = (k: string) => {
+    const q = new URLSearchParams();
+    if (k) q.set("tab", k);
+    dates.copyTo(q); // the picked dates stay when changing tab
+    const qs = q.toString();
+    setLocation(qs ? `/agent/renewals?${qs}` : "/agent/renewals", { replace: true });
+  };
   return (
     <div className="space-y-6 pb-8">
       <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-800">
@@ -43,7 +54,7 @@ export default function Renewals() {
       <div role="tablist" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
         {([["", "book.tab_own"], ["leads", "book.tab_leads"]] as const).map(([k, label]) => (
           <button key={k} role="tab" type="button" aria-selected={leads === (k === "leads")}
-            onClick={() => setLocation(k ? "/agent/renewals?tab=leads" : "/agent/renewals", { replace: true })}
+            onClick={() => goTab(k)}
             className={`min-h-11 shrink-0 rounded-lg px-4 text-sm font-bold ${leads === (k === "leads") ? "bg-slate-900 text-white" : "text-slate-600"}`}>{t(label)}</button>
         ))}
       </div>
@@ -60,6 +71,7 @@ export function LeadRenewals({ embedded = false }: { embedded?: boolean }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const dates = useCustomDates();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [draftTarget, setDraftTarget] = useState<DraftTarget | null>(null);
 
@@ -85,7 +97,7 @@ export function LeadRenewals({ embedded = false }: { embedded?: boolean }) {
     const later: LeadPolicyWithLead[] = [];
     for (const r of rows) {
       const d = daysUntilDue(r.due_date);
-      if (d === null) continue;
+      if (d === null || (dates.active && !inDays(r.due_date, dates.range))) continue;
       if (d < 0) overdue.push(r);
       else if (d <= 7) week.push(r);
       else if (d <= 30) month.push(r);
@@ -96,9 +108,9 @@ export function LeadRenewals({ embedded = false }: { embedded?: boolean }) {
       { key: "week", label: t("renewals.b_week"), rows: week, tone: "text-amber-600" },
       { key: "month", label: t("renewals.b_month"), rows: month, tone: "text-slate-700" },
     ];
-    if (showAll) base.push({ key: "later", label: t("renewals.b_later"), rows: later, tone: "text-slate-500" });
+    if (showAll || dates.active) base.push({ key: "later", label: t("renewals.b_later"), rows: later, tone: "text-slate-500" });
     return base.filter((b) => b.rows.length > 0);
-  }, [rows, showAll, t]);
+  }, [rows, showAll, t, dates.active, dates.range]);
 
   const within30 = useMemo(
     () => rows.filter((r) => { const d = daysUntilDue(r.due_date); return d !== null && d <= 30; }).length,
@@ -135,22 +147,37 @@ export function LeadRenewals({ embedded = false }: { embedded?: boolean }) {
               : t("renewals.none_30")}
           </p>
         </div>
-        {laterCount > 0 && (
+        <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => setShowAll((v) => !v)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:border-slate-300"
+            type="button"
+            aria-pressed={dates.on}
+            onClick={() => (dates.on ? dates.close() : dates.open())}
+            className={`min-h-11 rounded-lg border px-4 text-sm font-bold ${dates.on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"}`}
           >
-            {showAll ? t("renewals.hide_later") : t("renewals.show_all", { count: laterCount })}
+            {t("dates.custom")}
           </button>
-        )}
+          {laterCount > 0 && !dates.active && (
+            <button
+              onClick={() => setShowAll((v) => !v)}
+              className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:border-slate-300"
+            >
+              {showAll ? t("renewals.hide_later") : t("renewals.show_all", { count: laterCount })}
+            </button>
+          )}
+        </div>
       </div>
+      {dates.on && (
+        <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+          <CustomDateFilter range={dates.range} onChange={dates.set} label={t("dates.renewal")} />
+        </div>
+      )}
 
       {loading ? (
         <div className="space-y-3">{[1, 2, 3].map((i) => <div key={i} className="h-24 rounded-2xl bg-slate-100 animate-pulse" />)}</div>
       ) : buckets.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm py-16 text-center text-slate-400">
           <CalendarClock className="mx-auto mb-3 h-9 w-9 text-slate-200" />
-          <span className="italic">{t("renewals.empty")}</span>
+          <span className="italic">{dates.active ? t("dates.none") : t("renewals.empty")}</span>
         </div>
       ) : (
         buckets.map((b) => (

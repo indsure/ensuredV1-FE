@@ -19,6 +19,9 @@ import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { dateLocale } from "@/i18n";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
+import { CustomDateFilter } from "@/components/agent/CustomDateFilter";
+import { useCustomDates } from "@/hooks/useCustomDates";
+import { inDays } from "@/lib/dateRange";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -83,15 +86,23 @@ export default function LifePolicies() {
   const viewParam = params.get("view");
   const view: View = viewParam === "premium_due" || viewParam === "maturing" ? viewParam : "all";
 
-  const setFilters = useCallback((next: { type?: TypeChip; view?: View }) => {
+  /* Custom date: any From and To, on the next premium or on the maturity / cover end date. */
+  const dates = useCustomDates();
+  const byEnd = dates.on && params.get("by") === "end";
+  const setFilters = useCallback((next: { type?: TypeChip; view?: View; byEnd?: boolean }) => {
     const q = new URLSearchParams();
     const ty = next.type ?? typeChip;
     const vw = next.view ?? view;
     if (ty !== "all") q.set("type", ty);
     if (vw !== "all") q.set("view", vw);
+    // Changing the type keeps the dates; picking another view leaves them.
+    if (next.view === undefined) {
+      dates.copyTo(q);
+      if (next.byEnd ?? byEnd) q.set("by", "end");
+    }
     const qs = q.toString();
     setLocation(qs ? `/agent/life?${qs}` : "/agent/life", { replace: true });
-  }, [setLocation, typeChip, view]);
+  }, [setLocation, search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [source, setSource] = useState<SourceRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -150,16 +161,17 @@ export default function LifePolicies() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = typed
-      .filter((r) => (view === "premium_due" ? premiumDueSoon(r, today) : view === "maturing" ? maturingSoon(r, today) : true))
+      .filter((r) => (dates.on ? !dates.active || inDays(byEnd ? r.endDate : r.due && isoDay(r.due.date), dates.range)
+        : view === "premium_due" ? premiumDueSoon(r, today) : view === "maturing" ? maturingSoon(r, today) : true))
       .filter((r) =>
         !q || r.clientName.toLowerCase().includes(q) || (r.planName ?? "").toLowerCase().includes(q) ||
         (r.insurer ?? "").toLowerCase().includes(q) || (r.policyNumber ?? "").toLowerCase().includes(q));
     const byDate = (a: string | null, b: string | null) =>
       a && b ? a.localeCompare(b) : a ? -1 : b ? 1 : 0;
-    if (view === "premium_due") return [...list].sort((a, b) => byDate(a.due ? isoDay(a.due.date) : null, b.due ? isoDay(b.due.date) : null));
-    if (view === "maturing") return [...list].sort((a, b) => byDate(a.endDate, b.endDate));
+    if (dates.active ? !byEnd : !dates.on && view === "premium_due") return [...list].sort((a, b) => byDate(a.due ? isoDay(a.due.date) : null, b.due ? isoDay(b.due.date) : null));
+    if (dates.active ? byEnd : !dates.on && view === "maturing") return [...list].sort((a, b) => byDate(a.endDate, b.endDate));
     return [...list].sort((a, b) => a.clientName.localeCompare(b.clientName));
-  }, [typed, view, query, today]);
+  }, [typed, view, query, today, dates.on, dates.active, dates.range, byEnd]);
 
   const changeType = async (r: LifeListRow, to: LifeType) => {
     setBusyId(r.id);
@@ -293,13 +305,22 @@ export default function LifePolicies() {
                 key={vw}
                 type="button"
                 role="tab"
-                aria-selected={view === vw}
+                aria-selected={!dates.on && view === vw}
                 onClick={() => setFilters({ view: vw })}
-                className={"min-h-10 rounded-lg px-3 text-sm font-semibold " + (view === vw ? "bg-white text-slate-900 shadow-sm" : "text-slate-600")}
+                className={"min-h-10 rounded-lg px-3 text-sm font-semibold " + (!dates.on && view === vw ? "bg-white text-slate-900 shadow-sm" : "text-slate-600")}
               >
                 {vw === "maturing" && typeChip === "term" ? t("life.view_cover_ending") : t(`life.view_${vw}`)}
               </button>
             ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dates.on}
+              onClick={() => { if (!dates.on) dates.open(); }}
+              className={"min-h-10 rounded-lg px-3 text-sm font-semibold " + (dates.on ? "bg-white text-slate-900 shadow-sm" : "text-slate-600")}
+            >
+              {t("dates.custom")}
+            </button>
           </div>
           <Input
             value={query}
@@ -309,6 +330,21 @@ export default function LifePolicies() {
             className="h-11 max-w-xs border-slate-200 bg-white"
           />
         </div>
+        {dates.on && (
+          <div className="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+            <CustomDateFilter range={dates.range} onChange={dates.set} label={t("dates.which")} note={t(byEnd ? "dates.no_date_note" : "dates.next_only_note")}>
+              <select
+                aria-label={t("dates.which")}
+                value={byEnd ? "end" : "premium"}
+                onChange={(e) => setFilters({ byEnd: e.target.value === "end" })}
+                className="h-12 w-full rounded-lg border border-slate-400 bg-white px-3 text-base text-slate-900 sm:w-auto"
+              >
+                <option value="premium">{t("dates.next_premium")}</option>
+                <option value="end">{t("dates.end")}</option>
+              </select>
+            </CustomDateFilter>
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -318,7 +354,7 @@ export default function LifePolicies() {
       ) : visible.length === 0 ? (
         <Card className="border-slate-100 shadow-sm">
           <CardContent className="p-8 text-center text-sm text-slate-600">
-            {rows.length === 0 ? t("life.empty_all") : t("life.empty_view")}
+            {rows.length === 0 ? t("life.empty_all") : dates.active && !query.trim() ? t("dates.none") : t("life.empty_view")}
           </CardContent>
         </Card>
       ) : (
