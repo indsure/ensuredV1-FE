@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { ExternalLink, MessageCircle } from "lucide-react";
 
 import { useLanguage } from "@/i18n/LanguageContext";
+import { licPaysWords } from "@/lib/licPays";
 import { dayText, inr, niceName, planLabel, reminderHref, monthText, type LicRow, type LicSavedItem } from "@/lib/lic";
 
 // LIC policies inside the My Policies list (founder, 2026-11-28). They come from LIC's own
@@ -133,11 +134,13 @@ export function LicMobileCards({ rows, advisor, onOpen }: { rows: LicRow[]; advi
 /** What the "Next premium" cell says for a saved policy: never a due date (D2). */
 function useSavedText() {
   const { t, locale } = useLanguage();
+  const w = licPaysWords(t, locale);
   return (r: LicSavedItem) => ({
-    note: r.matured && r.maturity ? t("lic_add.list_matured", { date: dayText(r.maturity, locale) })
-      : r.lastSheet ? t(`lic.last_on_${r.lastSheet.kind}`, { month: monthText(r.lastSheet.period, locale), batch: r.lastSheet.batch ?? 1 })
-      : t("lic_add.list_not_on_due"),
+    note: w.stateNote(r.view)
+      ?? (r.lastSheet ? t(`lic.last_on_${r.lastSheet.kind}`, { month: monthText(r.lastSheet.period, locale), batch: r.lastSheet.batch ?? 1 })
+        : t("lic_add.list_not_on_due")),
     premium: r.premium != null && (r.mode || r.lastSheet) ? `${inr(r.premium, locale)}${r.mode ? ` · ${t(`lic.mode_${r.mode}`)}` : ""}` : null,
+    tag: w.tag(r.view.kind),
   });
 }
 
@@ -163,6 +166,7 @@ export function LicSavedTableRow({ r, showScore, showRecommendation, onOpen }: {
           <td className="px-6 py-4 text-slate-600" data-label={t("policies.col_insurer")}>
             <div>LIC</div>
             {r.planNo != null && <div className="text-xs text-slate-500">{planLabel(r.planNo)}</div>}
+            {text.tag && <div className="text-sm font-semibold text-teal-800">{text.tag}</div>}
           </td>
           <td className="px-6 py-4" data-label={t("policies.col_next_premium")}>
             {text.premium && <div className="text-sm font-semibold tabular-nums text-slate-800">{text.premium}</div>}
@@ -205,6 +209,7 @@ export function LicSavedMobileCards({ rows, onOpen }: { rows: LicSavedItem[]; on
               <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold uppercase text-slate-600">{t("layout.type_lic")}</span>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
+              {text.tag && <span className="text-sm font-semibold text-teal-800">{text.tag}</span>}
               {text.premium && <span className="text-sm font-bold tabular-nums text-slate-900">{text.premium}</span>}
               <span className="text-sm text-slate-600">{text.note}</span>
             </div>

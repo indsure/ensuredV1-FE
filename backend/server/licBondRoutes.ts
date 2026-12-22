@@ -9,9 +9,12 @@ import type { Express } from "express";
 
 import { pool } from "./lib/db";
 import { checkBond, type BondValues } from "./services/lic/bondFields";
+import { benefitProbe, bondCols } from "./services/lic/bondColumns";
 import {
-  EDITABLE, MAX_IMPORT_ROWS, planImport, countStatuses, excelMarks, type ImportRowIn,
+  BENEFIT_EDITABLE, EDITABLE, MAX_IMPORT_ROWS, planImport, countStatuses, excelMarks, type ImportRowIn,
 } from "./services/lic/bondValues";
+import { todayIST } from "./services/lic/match";
+import { checkBenefits, type BenefitField } from "../../shared/licBenefits";
 
 type VerifyJwt = (req: any, res: any) => Promise<string | null>;
 
@@ -19,13 +22,6 @@ const DRAFT_DAYS = 7;
 const IMPORTS_PER_HOUR = 10;
 const CHECKS_PER_HOUR = 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const COLS = `id, status, source, photo_count AS "photoCount", policy_no AS "policyNo", holder_name AS "holderName",
-  plan_no AS "planNo", term, paying_term AS "payingTerm", sum_assured::float8 AS "sumAssured", mode,
-  premium::float8 AS premium, to_char(commencement, 'YYYY-MM-DD') AS commencement,
-  to_char(maturity, 'YYYY-MM-DD') AS maturity, to_char(dob, 'YYYY-MM-DD') AS dob,
-  nominee_name AS "nomineeName", nominee_relation AS "nomineeRelation", marks,
-  error, created_at AS "createdAt", updated_at AS "updatedAt", confirmed_at AS "confirmedAt"`;
 
 /** Calls per agent in the last hour, per kind. In memory: a restart only forgives a little. */
 const hits = new Map<string, number[]>();
@@ -41,12 +37,16 @@ function overLimit(kind: string, agentId: string, max: number): boolean {
 /** One import at a time per agent, in this process. */
 const importing = new Set<string>();
 
+const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const notReady = (res: any) =>
   res.status(503).json({ error: "LIC_ADD_NOT_READY", message: "Adding LIC policies is not switched on yet. Please try again later." });
 /** 42P01 = table missing (047 or 052 not run), 42703 = column missing (052 not run). */
 const missing = (e: any) => e?.code === "42P01" || e?.code === "42703";
 
 export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void {
+  /** Is 054 (what the policy pays) on the database? Everything else here works without it. */
+  const benefits = benefitProbe(pool);
+
   async function requireAgent(req: any, res: any): Promise<string | null> {
     const userId = await verifyJwt(req, res);
     if (!userId) return null;
@@ -85,12 +85,13 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
     return p.rows[0] ?? null;
   }
 
-  async function withSheet(agentId: string, bond: any) {
+  /** `benefitsReady`: the form asks what the policy pays only when the answer can be saved. */
+  async function withSheet(agentId: string, bond: any, has054: boolean) {
     const sheet = bond.policyNo ? await sheetFacts(agentId, bond.policyNo) : null;
     const saved = bond.policyNo && bond.status !== "saved"
       ? (await pool.query(`SELECT to_char(confirmed_at, 'YYYY-MM-DD') AS "confirmedAt" FROM lic_policy_bonds WHERE agent_id = $1 AND policy_no = $2 AND status = 'saved'`, [agentId, bond.policyNo])).rows[0] ?? null
       : null;
-    return { ...bond, sheet, alreadySaved: saved, problems: checkBond(bond as BondValues) };
+    return { ...bond, sheet, alreadySaved: saved, benefitsReady: has054, problems: { ...checkBond(bond as BondValues), ...checkBenefits(bond, todayIST()) } };
   }
 
   /** Remove the customer link of policy numbers that are now on no sheet and have no saved details. */
@@ -120,24 +121,24 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
     const expected = /^\d{6,12}$/.test(String(req.body?.policyNo ?? "")) ? String(req.body.policyNo) : null;
     try {
       await tidy(agentId);
-      // An empty form opened earlier and never typed in is reused, so opening the form again
-      // does not pile up blank entries.
-      const again = await pool.query(
-        `SELECT ${COLS} FROM lic_policy_bonds
-          WHERE agent_id = $1 AND status = 'draft' AND source = 'typed' AND updated_at = created_at
-            AND policy_no IS NOT DISTINCT FROM $2
-          ORDER BY created_at DESC LIMIT 1`,
-        [agentId, expected],
-      );
-      if (again.rows.length) {
-        res.json({ bond: await withSheet(agentId, again.rows[0]) });
-        return;
-      }
-      const r = await pool.query(
-        `INSERT INTO lic_policy_bonds (agent_id, status, source, policy_no) VALUES ($1, 'draft', 'typed', $2) RETURNING ${COLS}`,
-        [agentId, expected],
-      );
-      res.status(201).json({ bond: await withSheet(agentId, r.rows[0]) });
+      const { row, isNew, has054 } = await benefits.run(async (has054) => {
+        // An empty form opened earlier and never typed in is reused, so opening the form again
+        // does not pile up blank entries.
+        const again = await pool.query(
+          `SELECT ${bondCols(has054)} FROM lic_policy_bonds
+            WHERE agent_id = $1 AND status = 'draft' AND source = 'typed' AND updated_at = created_at
+              AND policy_no IS NOT DISTINCT FROM $2
+            ORDER BY created_at DESC LIMIT 1`,
+          [agentId, expected],
+        );
+        if (again.rows.length) return { row: again.rows[0], isNew: false, has054 };
+        const r = await pool.query(
+          `INSERT INTO lic_policy_bonds (agent_id, status, source, policy_no) VALUES ($1, 'draft', 'typed', $2) RETURNING ${bondCols(has054)}`,
+          [agentId, expected],
+        );
+        return { row: r.rows[0], isNew: true, has054 };
+      });
+      res.status(isNew ? 201 : 200).json({ bond: await withSheet(agentId, row, has054) });
     } catch (e: any) {
       if (missing(e)) return notReady(res);
       console.error("[lic-bond] create failed:", e?.message);
@@ -361,9 +362,11 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
     if (!UUID.test(id)) { res.status(404).json({ error: "NOT_FOUND" }); return; }
     try {
       await tidy(agentId);
-      const r = await pool.query(`SELECT ${COLS} FROM lic_policy_bonds WHERE id = $1 AND agent_id = $2`, [id, agentId]);
+      const { r, has054 } = await benefits.run(async (has054) => ({
+        r: await pool.query(`SELECT ${bondCols(has054)} FROM lic_policy_bonds WHERE id = $1 AND agent_id = $2`, [id, agentId]), has054,
+      }));
       if (!r.rows.length) { res.status(404).json({ error: "NOT_FOUND", message: "These details are no longer here. Unsaved entries are removed after 7 days." }); return; }
-      res.json({ bond: await withSheet(agentId, r.rows[0]), keepDays: DRAFT_DAYS });
+      res.json({ bond: await withSheet(agentId, r.rows[0], has054), keepDays: DRAFT_DAYS });
     } catch (e: any) {
       if (missing(e)) return notReady(res);
       console.error("[lic-bond] read failed:", e?.message);
@@ -384,9 +387,12 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
     const badFields: string[] = [];
     const cleared: string[] = [];
     const typed: string[] = [];
+    let needs054 = false;
     for (const [k, v] of Object.entries(body)) {
-      const ed = EDITABLE[k];
+      const isBenefit = own(BENEFIT_EDITABLE, k);
+      const ed = isBenefit ? BENEFIT_EDITABLE[k as BenefitField] : own(EDITABLE, k) ? EDITABLE[k] : null;
       if (!ed) continue;
+      if (isBenefit) needs054 = true;
       if (v === null || v === "") { sets.push(`${ed.col} = NULL`); cleared.push(k); typed.push(k); continue; }
       try { args.push(ed.parse(v)); sets.push(`${ed.col} = $${args.length}`); typed.push(k); } catch { badFields.push(k); }
     }
@@ -405,17 +411,21 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
           return;
         }
       }
+      if (needs054 && !(await benefits.has())) {
+        res.status(503).json({ error: "LIC_PAYS_NOT_READY", message: "Saving what a policy pays is not switched on yet. Please try again later." });
+        return;
+      }
       // A changed field is now the agent's own value: its mark says so.
       args.push(typed);
-      const r = await pool.query(
+      const { r, has054 } = await benefits.run(async (has054) => ({ has054, r: await pool.query(
         `UPDATE lic_policy_bonds SET ${sets.join(", ")},
                 marks = marks || (SELECT coalesce(jsonb_object_agg(k, jsonb_build_object('from', 'agent')), '{}'::jsonb) FROM unnest($${args.length}::text[]) k),
                 updated_at = now()
-          WHERE id = $1 AND agent_id = $2 AND status IN ('draft', 'saved') RETURNING ${COLS}`,
+          WHERE id = $1 AND agent_id = $2 AND status IN ('draft', 'saved') RETURNING ${bondCols(has054)}`,
         args,
-      );
+      ) }));
       if (!r.rows.length) { res.status(404).json({ error: "NOT_FOUND", message: "These details are no longer here." }); return; }
-      res.json({ bond: await withSheet(agentId, r.rows[0]) });
+      res.json({ bond: await withSheet(agentId, r.rows[0], has054) });
     } catch (e: any) {
       if (missing(e)) return notReady(res);
       if (e?.code === "23505") { res.status(409).json({ error: "ALREADY_SAVED", message: "Details for this policy number are already saved." }); return; }
@@ -436,7 +446,8 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const r = await client.query(`SELECT ${COLS} FROM lic_policy_bonds WHERE id = $1 AND agent_id = $2 AND status = 'draft' FOR UPDATE`, [id, agentId]);
+      // The columns 047 and 052 made are all this needs, so it never depends on 054.
+      const r = await client.query(`SELECT ${bondCols(false)} FROM lic_policy_bonds WHERE id = $1 AND agent_id = $2 AND status = 'draft' FOR UPDATE`, [id, agentId]);
       const b = r.rows[0];
       if (!b) { await client.query("ROLLBACK"); res.status(404).json({ error: "NOT_FOUND", message: "These details are no longer here." }); return; }
       if (!b.policyNo) { await client.query("ROLLBACK"); res.status(400).json({ error: "NEED_POLICY_NO", message: "Type the policy number before saving." }); return; }
@@ -466,7 +477,7 @@ export function registerLicBondRoutes(app: Express, verifyJwt: VerifyJwt): void 
       if (prev.rows.length) await client.query(`DELETE FROM lic_policy_bonds WHERE id = $1 AND agent_id = $2`, [prev.rows[0].id, agentId]);
       const s = await client.query(
         `UPDATE lic_policy_bonds SET status = 'saved', crops = NULL, read_raw = NULL, confirmed_at = now(), updated_at = now()
-          WHERE id = $1 AND agent_id = $2 RETURNING ${COLS}`,
+          WHERE id = $1 AND agent_id = $2 RETURNING ${bondCols(false)}`,
         [id, agentId],
       );
       await client.query("COMMIT");

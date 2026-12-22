@@ -297,3 +297,21 @@ export function licPlanFamily(no: number): LicPlan[] {
 export const LIC_PLAN_CATEGORIES: LicPlanCategory[] = [
   "Endowment", "Money Back", "Whole Life", "Term", "Pension", "Child", "Health", "Market linked", "Other",
 ];
+
+/**
+ * What a policy of this plan usually pays, offered as a suggestion on the entry form ("please
+ * check"), never saved unless the agent taps it. Only plans whose answer is plain; the rest (ULIPs,
+ * plans that return premiums, plans that build a fund for a later pension) suggest nothing.
+ */
+const PAYS: Record<"pension" | "income" | "money_back" | "lump_sum" | "cover_only", number[]> = {
+  pension: [147, 148, 189, 758, 828, 842, 850, 856, 857, 858, 862, 872, 879, 892],
+  income: [178, 745, 771, 845, 871, 883, 945],
+  money_back: [75, 93, 720, 721, 732, 820, 821, 832, 920, 921, 932],
+  lump_sum: [14, 149, 714, 715, 733, 736, 814, 815, 833, 836, 914, 915, 933, 936],
+  cover_only: [164, 190, 822, 823, 825, 854, 875, 876, 954],
+};
+export function suggestBenefitKind(planNo: number | null | undefined): keyof typeof PAYS | null {
+  if (planNo == null) return null;
+  for (const k of Object.keys(PAYS) as (keyof typeof PAYS)[]) if (PAYS[k].includes(planNo)) return k;
+  return null;
+}

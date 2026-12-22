@@ -33,8 +33,11 @@ import {
   type Customer,
   type PortfolioPolicy,
 } from "@/lib/customers";
+import LicMoneyComingIn from "@/components/agent/LicMoneyComingIn";
+import { licPaysWords } from "@/lib/licPays";
+import { licIncoming, relevant } from "@shared/licBenefits";
 import {
-  dayText, fetchLicPolicyIndex, inr, licWithoutCover, mergeLicStats, niceName, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
+  dayText, fetchLicPolicyIndex, inr, licMoneyComingIn, licRefFigures, licWithoutCover, mergeLicStats, niceName, payerName, planLabel, setLicPolicyCustomer, todayLocalIso,
   type LicPolicyRef,
 } from "@/lib/lic";
 
@@ -46,6 +49,7 @@ export default function CustomerDetail() {
   const [, setLocation] = useLocation();
   const { agent } = useAgent();
   const { t, locale } = useLanguage();
+  const licWords = licPaysWords(t, locale);
   const dl = { locale: dateLocale(locale) };
   const tl = (ty: string | null | undefined) => tOr(t, `common.type_${ty || "health"}`, typeLabel(ty));
 
@@ -395,6 +399,15 @@ export default function CustomerDetail() {
             </div>
           </div>
 
+          {/* PENSIONS AND INCOME FROM LIC (only when a linked policy has some) */}
+          {licMoneyComingIn(linkedLic, licToday).length > 0 && (
+            <Card className="border-slate-100 shadow-sm">
+              <CardContent className="p-6">
+                <LicMoneyComingIn lic={linkedLic} today={licToday} note="coming_note_mine" titleClass="text-lg font-bold text-slate-900" />
+              </CardContent>
+            </Card>
+          )}
+
           {/* COVER NEED (CALCULATOR) */}
           <Card className="border-slate-100 shadow-sm">
             <CardContent className="p-6">
@@ -563,6 +576,10 @@ export default function CustomerDetail() {
                     })}
                     {linkedLic.map(p => {
                       const key = `${LIC_PICK}${p.policyNo}`;
+                      const { view, cover } = licRefFigures(p, licToday);
+                      const saved = p.saved ? relevant(p.saved) : null;
+                      const pays = p.saved ? licIncoming(p.saved, licToday) : null;
+                      const state = view && !p.current ? licWords.stateNote(view) : null;
                       return (
                         <tr
                           key={key}
@@ -572,6 +589,7 @@ export default function CustomerDetail() {
                           <td className="px-6 py-4" data-label={t("customer_detail.col_policy")} data-cell="title">
                             <div className="font-semibold text-slate-800">{planLabel(p.planNo)}</div>
                             <div className="text-[11px] text-slate-400 font-medium mt-0.5">{t("lic.policy_no", { no: p.policyNo })} · {payerName(p.holderName)}</div>
+                            {pays && <div className="mt-0.5 text-sm font-semibold text-teal-800">{licWords.line(pays)}</div>}
                           </td>
                           <td className="px-6 py-4" data-label={t("customer_detail.col_type")}>
                             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">
@@ -579,15 +597,20 @@ export default function CustomerDetail() {
                             </span>
                           </td>
                           <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_insurer")}>LIC</td>
-                          {p.saved?.sumAssured != null && p.saved.sumAssured > 0 ? (
-                            <td className="px-6 py-4 font-semibold text-slate-700" data-label={t("customer_detail.col_cover")}>{inr(p.saved.sumAssured, locale)}</td>
+                          {view?.state === "paid_up" ? (
+                            <td className="px-6 py-4 text-slate-600 text-sm" data-label={t("customer_detail.col_cover")}>{t("lic_pays.ask_lic_short")}</td>
+                          ) : cover != null && cover > 0 ? (
+                            <td className="px-6 py-4 font-semibold text-slate-700" data-label={t("customer_detail.col_cover")}>{inr(cover, locale)}</td>
+                          ) : view?.closed ? (
+                            <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_cover")}>—</td>
                           ) : (
-                            <td className="px-6 py-4 text-slate-400 text-xs" data-label={t("customer_detail.col_cover")}>{t("customer_detail.lic_no_cover")}</td>
+                            <td className="px-6 py-4 text-slate-600 text-sm" data-label={t("customer_detail.col_cover")}>{view?.noCoverToShow ? t("lic_pays.pension_no_cover") : t("customer_detail.lic_no_cover")}</td>
                           )}
                           <td className="px-6 py-4 text-slate-500" data-label={t("customer_detail.col_next_premium")}>
                             {!p.current ? (
-                              p.saved?.premium != null && p.saved.mode ? (
-                                <div className="text-[11px] text-slate-400 font-medium">{inr(p.saved.premium, locale)} · {t(`lic.mode_${p.saved.mode}`)}</div>
+                              state ? <div className="text-sm text-slate-600 font-medium">{state}</div>
+                              : saved?.premium != null && saved.mode ? (
+                                <div className="text-sm text-slate-600 font-medium">{inr(saved.premium, locale)} · {t(`lic.mode_${saved.mode}`)}</div>
                               ) : <span className="text-slate-300">—</span>
                             ) : (
                               <>

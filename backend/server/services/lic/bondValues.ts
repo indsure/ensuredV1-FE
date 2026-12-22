@@ -4,13 +4,14 @@
 // One set of value rules for both: a value the hand-entry form would refuse is refused in an
 // import too. Pure code, no database, so the import check can be tested without one.
 
+import { BENEFIT_KINDS, PAYOUT_GAPS, type BenefitField } from "../../../../shared/licBenefits";
 import { checkBond, type BondCheck, type BondFieldKey, type BondValues } from "./bondFields";
 
 export class BadValue extends Error {}
 function bad(): never { throw new BadValue(); }
 const text = (v: unknown, max: number) => { const s = String(v).trim().replace(/\s+/g, " "); return s.length <= max ? s : bad(); };
 const int = (v: unknown, lo: number, hi: number) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : bad(); };
-const money = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n < 1e12 ? Math.round(n * 100) / 100 : bad(); };
+const money = (v: unknown) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && n >= 0 && n < 1e12 ? n : bad(); };
 const date = (v: unknown) => {
   const s = String(v);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) bad();
@@ -35,6 +36,40 @@ export const EDITABLE: Record<string, { col: string; parse: (v: unknown) => unkn
   nomineeRelation: { col: "nominee_relation", parse: (v) => text(v, 40) },
 };
 export const FIELD_KEYS = Object.keys(EDITABLE);
+
+const oneOf = (v: unknown, allowed: readonly string[]) => (allowed.includes(String(v)) ? String(v) : bad());
+const oneOfInt = (v: unknown, allowed: readonly number[]) => (allowed.includes(Number(v)) ? Number(v) : bad());
+/** A percent with up to two decimals. */
+const percent = (v: unknown, hi: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= hi ? Math.round(n * 100) / 100 : bad(); };
+
+/**
+ * What the policy pays (migration 054). Kept apart from EDITABLE because the Excel import does not
+ * take these, and because they can only be saved once 054 has been run. Each rule is at least as
+ * strict as its column's CHECK: a refused CHECK would be reported as "type the name".
+ */
+export const BENEFIT_EDITABLE: Record<BenefitField, { col: string; parse: (v: unknown) => unknown }> = {
+  benefitKind: { col: "benefit_kind", parse: (v) => oneOf(v, BENEFIT_KINDS) },
+  annuityOption: { col: "annuity_option", parse: (v) => text(v, 60) },
+  defermentYears: { col: "deferment_years", parse: (v) => int(v, 0, 40) },
+  payoutAmount: { col: "payout_amount", parse: (v) => money(v) },
+  payoutEveryMonths: { col: "payout_every_months", parse: (v) => oneOfInt(v, PAYOUT_GAPS) },
+  payoutStart: { col: "payout_start", parse: (v) => date(v) },
+  payoutUntil: { col: "payout_until", parse: (v) => oneOf(v, ["life", "date"]) },
+  payoutEnd: { col: "payout_end", parse: (v) => date(v) },
+  guaranteedYears: { col: "guaranteed_years", parse: (v) => int(v, 0, 40) },
+  yearlyIncreasePct: { col: "yearly_increase_pct", parse: (v) => percent(v, 20) },
+  secondName: { col: "second_name", parse: (v) => text(v, 120) },
+  secondShare: { col: "second_share", parse: (v) => oneOfInt(v, [50, 100]) },
+  deathKind: { col: "death_kind", parse: (v) => oneOf(v, ["none", "exact", "at_least"]) },
+  deathAmount: { col: "death_amount", parse: (v) => money(v) },
+  maturityKind: { col: "maturity_kind", parse: (v) => oneOf(v, ["exact", "at_least"]) },
+  maturityAmount: { col: "maturity_amount", parse: (v) => money(v) },
+  accruedKind: { col: "accrued_kind", parse: (v) => oneOf(v, ["additions", "bonus", "income_left"]) },
+  accruedAmount: { col: "accrued_amount", parse: (v) => money(v) },
+  accruedAsOf: { col: "accrued_as_of", parse: (v) => date(v) },
+  policyState: { col: "policy_state", parse: (v) => oneOf(v, ["paid_up", "surrendered", "claimed"]) },
+  stateDate: { col: "state_date", parse: (v) => date(v) },
+};
 
 export const MAX_IMPORT_ROWS = 2000;
 

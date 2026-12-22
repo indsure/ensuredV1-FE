@@ -8,12 +8,14 @@ import { BackLink } from "@/components/agent/BackLink";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { OlderFacts } from "@/components/agent/LicOlderFacts";
 import CustomerTagCard from "@/components/agent/CustomerTagCard";
+import LicPaysCard from "@/components/agent/LicPaysCard";
 import { toast } from "@/hooks/use-toast";
 import { licErrorText, startTypedBond } from "@/lib/licBonds";
 import {
   dayText, fetchLicPolicy, inr, monthText, niceName, payerName, reminderHref, setLicPolicyCustomer,
   type LicPolicyDetail as Detail,
 } from "@/lib/lic";
+import { fieldApplies, relevant } from "@shared/licBenefits";
 import { getLicPlan } from "@shared/licPlans";
 
 // One LIC policy, opened from My Policies or Policies > LIC (founder, 2026-11-28). Laid out like
@@ -131,6 +133,8 @@ export default function LicPolicyDetail() {
             />
           )}
 
+          {bond && <LicPaysCard bond={bond} today={data.today} />}
+
           <BondDetails bond={bond} policyNo={policyNo} />
 
           {(p || old || pay.length > 0) && (<>
@@ -223,6 +227,12 @@ function BondDetails({ bond, policyNo }: { bond: NonNullable<Detail["bond"]> | n
   const money = (n: number | null) => (n != null ? inr(n, locale) : null);
   const day = (d: string | null) => (d ? dayText(d, locale) : null);
   const date = bond.confirmedAt ? dayText(bond.confirmedAt, locale) : "";
+  // Only the boxes this kind of policy has: a pension has no sum assured, term or maturity date.
+  const b = relevant(bond);
+  const kind = b.benefitKind ?? null;
+  const once = b.mode === "S" && !!kind;
+  const premiumLabel = once ? (kind === "pension" ? "lic_pays.f_purchasePrice" : "lic_pays.f_singlePremium") : "lic_photo.f_premium";
+  const years = (n: number | null | undefined) => (n != null ? t("lic.term_years", { count: n }) : null);
   return (
     <section aria-labelledby="lic-bond" className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-4">
@@ -237,13 +247,15 @@ function BondDetails({ bond, policyNo }: { bond: NonNullable<Detail["bond"]> | n
           : t("lic_photo.bond_source_typed", { date })}
       </p>
       <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
-        <Field label={t("lic_photo.f_sumAssured")} value={money(bond.sumAssured)} empty={t("lic_photo.not_given")} />
-        <Field label={t("lic_photo.f_maturity")} value={day(bond.maturity)} empty={t("lic_photo.not_given")} />
+        {fieldApplies(kind, "sumAssured") && <Field label={t("lic_photo.f_sumAssured")} value={money(bond.sumAssured)} empty={t("lic_photo.not_given")} />}
+        {fieldApplies(kind, "maturity") && <Field label={t(kind === "cover_only" ? "lic_pays.f_coverEnds" : "lic_photo.f_maturity")} value={day(bond.maturity)} empty={t("lic_photo.not_given")} />}
         <Field label={t("lic_photo.f_commencement")} value={day(bond.commencement)} empty={t("lic_photo.not_given")} />
-        <Field label={t("lic_photo.f_premium")} value={money(bond.premium)} empty={t("lic_photo.not_given")} />
+        <Field label={t(premiumLabel)} value={money(bond.premium)} empty={t("lic_photo.not_given")} />
         <Field label={t("lic_photo.f_mode")} value={bond.mode ? t(`lic.mode_${bond.mode}`) : null} empty={t("lic_photo.not_given")} />
-        <Field label={t("lic_photo.f_term")} value={bond.term != null ? t("lic.term_years", { count: bond.term }) : null} empty={t("lic_photo.not_given")} />
-        <Field label={t("lic_photo.f_payingTerm")} value={bond.payingTerm != null ? t("lic.term_years", { count: bond.payingTerm }) : null} empty={t("lic_photo.not_given")} />
+        {fieldApplies(kind, "term") && <Field label={t("lic_photo.f_term")} value={years(bond.term)} empty={t("lic_photo.not_given")} />}
+        {!once && <Field label={t("lic_photo.f_payingTerm")} value={years(bond.payingTerm)} empty={t("lic_photo.not_given")} />}
+        {kind === "pension" && <Field label={t("lic_pays.f_defermentYears")} value={years(b.defermentYears)} empty={t("lic_photo.not_given")} />}
+        {b.annuityOption && <Field label={t("lic_pays.f_annuityOption")} value={b.annuityOption} />}
         <Field label={t("lic_photo.f_dob")} value={day(bond.dob)} empty={t("lic_photo.not_given")} />
         <Field label={t("lic_photo.f_nomineeName")} value={bond.nomineeName ? [bond.nomineeName, bond.nomineeRelation].filter(Boolean).join(", ") : null} empty={t("lic_photo.not_given")} />
       </dl>

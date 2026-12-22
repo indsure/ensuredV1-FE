@@ -382,6 +382,8 @@ export default function DashboardNew() {
                   ? t("ahome.t_premium_hint_missing", { count: s.missingPremium })
                   : s.paidUp > 0
                     ? t("ahome.t_premium_hint_paidup", { count: s.paidUp })
+                    : s.licNoPremium > 0
+                      ? t(s.licNoPremium === 1 ? "ahome.t_premium_hint_no_more_one" : "ahome.t_premium_hint_no_more", { count: s.licNoPremium })
                     : t("ahome.t_premium_hint_all", { total: s.inForce })}
               />
             )}
@@ -760,6 +762,7 @@ export default function DashboardNew() {
             <b className="text-slate-600">{t("ahome.note_title")}</b> {t(licOnly ? "ahome.note_body_lic" : "ahome.note_body", { priced: s.priced, total: s.inForce })}
             {s.missingPremium > 0 && <> {t(licOnly ? "ahome.note_missing_lic" : "ahome.note_missing", { count: s.missingPremium })}</>}
             {s.paidUp > 0 && <> {t("ahome.note_paidup", { count: s.paidUp })}</>}
+            {s.licNoPremium > 0 && <> {t("ahome.note_lic_no_premium", { count: s.licNoPremium })}</>}
             {s.noFamily > 0 && <> {t("ahome.note_nofamily", { count: s.noFamily })}</>}
             {s.noDate > 0 && <> {t("ahome.note_nodate", { count: s.noDate })}</>}
             {!licOnly && <> {t("ahome.note_rules")}</>}

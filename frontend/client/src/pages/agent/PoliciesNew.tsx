@@ -617,8 +617,8 @@ export default function PoliciesNew() {
         const r = it.s;
         if (activeSort === "expiry") return 99999;
         if (activeSort === "score") return 999;
-        if (activeSort === "value") return r.yearly;
-        if (activeSort === "cover") return r.cover;
+        if (activeSort === "value") return r.view.yearly;
+        if (activeSort === "cover") return r.view.cover;
         if (activeSort === "count") return 1;
         return r.holderName.toLowerCase();
       }

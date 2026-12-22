@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 
-const LAST_UPDATED = "21 December 2026";
+const LAST_UPDATED = "22 December 2026";
 const EFFECTIVE_DATE = "27 October 2026";
 
 const sections = [
@@ -41,6 +41,12 @@ We use them for two things: to file the policy under the right customer in the a
 When you check your own policy on IndSure, these details are read in the same way but are not kept.
 
 Advisors can also group their customers into families. IndSure may suggest that two customers are related, for example from a shared surname and middle name, a shared phone number, or a nominee. It is only a suggestion inside the advisor's own records, and nothing is grouped unless the advisor does it.`,
+      },
+      {
+        title: "2.1b LIC policy details an advisor types in",
+        body: `An advisor can type in or import the details of their customers' LIC policies. These can include the policyholder's name and date of birth, the nominee's name and relation, the policy number and amounts, and what the policy pays. For a joint life pension they can also include the name of the second person who receives the pension.
+
+We use these details to show the policy in the advisor's own account, to work out payments and totals, and to print them in a family report the advisor makes for that customer. That report may name the second person of a joint life pension. The date of birth and the nominee typed in for an LIC policy are not.`,
       },
       {
         title: "2.2 Health and personal information",
@@ -151,6 +157,7 @@ You can cancel the request at any time from your account. If the advisor has not
       { type: "Uploaded policy documents", period: "Until the policy is deleted", notes: "Deleted by you in your account, or by your advisor in their client records. Deleting a policy deletes its document." },
       { type: "Files uploaded before signing up", period: "24 hours", notes: "If you upload a policy and do not finish creating an account, the file is deleted automatically after 24 hours." },
       { type: "Contact details and birthdays read from a policy", period: "Until the policy is deleted", notes: "Deleted with the policy. A detail the advisor saved to a customer's record stays until that customer is deleted. Family groups and \"not family\" choices are deleted with the customers they link." },
+      { type: "LIC policy details typed in or imported (advisors)", period: "Until the advisor removes them", notes: "An entry the advisor starts but does not save is deleted after 7 days. All of it is deleted with the advisor's account." },
       { type: "Policy reports", period: "Until the policy is deleted", notes: "A report from a check that was never saved to an account is deleted after 90 days. Share links stop working when the policy is deleted." },
       { type: "Cover calculations made by an advisor", period: "While the client they belong to exists", notes: "A calculation not linked to a client, or whose client has been deleted, is deleted after 90 days." },
       { type: "Cover calculations you make yourself", period: "90 days", notes: "While you are filling it in, your answers are saved only in your own browser. When you finish, the report is saved with us so you can open or share its link, and it is deleted after 90 days." },

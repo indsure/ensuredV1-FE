@@ -221,7 +221,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "**WhatsApp**, **Call** and **Draft WhatsApp message** reach them from here. **Upload policy**, **Add by hand** and **Open a claim** start those for this person.",
               "**Policies**, **Total Cover**, **Next Premium** and **Health Score** at a glance. **View policy** jumps to the policy that renews next.",
               "**Calculate Cover Need** runs the Cover Calculator for this person and keeps the result on their page.",
-              "**Portfolio** lists every policy they hold, including LIC policies you have linked to them. To link one, press **Link policy** and pick it from the list. LIC sheets do not show the sum assured. Once you add it to an LIC policy ([Add LIC policies](/docs/lic#add)), it counts in **Total Cover**.",
+              "**Portfolio** lists every policy they hold, including LIC policies you have linked to them. To link one, press **Link policy** and pick it from the list. LIC sheets do not show the sum assured. Once you add it to an LIC policy ([Add LIC policies](/docs/lic#add)), it counts in **Total Cover**. A pension has no life cover, so its page shows the money coming in instead.",
               "**Claims** shows any claim you are running for them.",
               "**Edit** changes their details, including the date of birth, so their birthday shows on Home.",
             ],
@@ -663,7 +663,27 @@ export const DOC_SECTIONS: DocSection[] = [
               "For a policy already on your LIC sheets, open it and press **Add details** instead. The policy number is filled in for you.",
             ],
           },
+          { t: "p", text: "To change a policy you already saved, open it and press **Edit**. Nothing changes until you press **Save changes**. If you leave the page first, your changes wait for you until you close or reload the browser tab." },
           { t: "note", tone: "tip", text: "If a value looks odd, such as a sum assured that is not a round amount or a maturity date before the start date, a note shows under the box. It is a reminder to check, and you can still save." },
+          { t: "h2", text: "Pensions, yearly income and money back", id: "pays" },
+          {
+            t: "p",
+            text: "After the plan number, **What does this policy pay?** asks what the policy gives: a pension, yearly income, money back, a lump sum at the end, or money only on death. Pick one and the form shows only the boxes that kind of policy needs. You can leave it out and fill in the form as before.",
+          },
+          {
+            t: "list",
+            items: [
+              "**How was it paid for?** Once, for some years only, or for the whole policy term.",
+              "**What it pays**: the amount paid each time, how often, the first payment date, and whether it is for life or until a date.",
+              "**On death** and, for plans that have one, **Cover and maturity**: type the amounts printed on the bond or told to you by LIC.",
+              "**Is the policy still running?** Mark it paid-up, surrendered or claim paid, and it stops counting where it should.",
+            ],
+          },
+          {
+            t: "p",
+            text: "The policy's page then shows what was paid in, what has been received so far going by the dates, the next payment, and what the family gets on death. If the policy is linked to a customer, their page and their family report show **Money coming in from LIC**.",
+          },
+          { t: "note", tone: "note", text: "IndSure only adds up what you typed. It never fills in a bonus, a return or a pension rate, and it does not check with LIC that a payment was made. LIC's own statement is final. A pension bought with one payment is not counted in your yearly premium." },
           { t: "h2", text: "Import from Excel", id: "excel" },
           {
             t: "steps",

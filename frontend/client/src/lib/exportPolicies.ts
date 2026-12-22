@@ -4,7 +4,9 @@ import { scoreMotorPolicy } from "@shared/motorScore";
 import { isoDay } from "./lifePremium";
 import type { LifeListRow } from "./lifeList";
 import { niceName, planLabel, type LicRow, type LicSavedDetails, type LicSavedItem } from "./lic";
-import { LIC_EXPORT as H, LIC_MODE_WORDS } from "./licColumns";
+import { LIC_EXPORT as H, LIC_EXPORT_PAYS as HP, LIC_MODE_WORDS } from "./licColumns";
+import { getTranslator } from "@/i18n";
+import { relevant } from "@shared/licBenefits";
 
 /** Minimal shape the exporter needs from a policy row. */
 export interface ExportablePolicy {
@@ -85,15 +87,32 @@ const SOURCE_WORDS: Record<LicSavedDetails["source"], string> = { typed: "Typed 
 const lastSheetWords = (r: LicSavedItem) =>
   r.lastSheet ? `Last on ${r.lastSheet.kind === "due" ? "Premium due list" : "Commission sheet"} of ${r.lastSheet.period}` : "";
 
-/** Saved columns, shared by both kinds of LIC row. Header names are the importer's (licColumns). */
-function savedCols(d: LicSavedDetails | undefined) {
+/** This sheet has always been in English, whatever language the portal is in. */
+const en = getTranslator("en");
+
+/**
+ * Saved columns, shared by both kinds of LIC row. Header names are the importer's (licColumns).
+ * `relevant` drops what does not belong to the kind of policy: a pension has no sum assured.
+ */
+function savedCols(saved: LicSavedDetails | undefined) {
+  const d = saved && relevant(saved);
+  const once = (kind: string | null | undefined, amount: number | null | undefined) =>
+    kind === "none" ? "Nothing" : amount == null ? "" : kind === "at_least" ? `At least ${amount}` : amount;
   return {
     [H.sumAssured]: d?.sumAssured ?? "",
     [H.maturity]: d?.maturity ?? "",
-    [H.dob]: d?.dob ?? "",
-    [H.nominee]: d?.nomineeName ?? "",
-    [H.nomineeRelation]: d?.nomineeRelation ?? "",
+    [H.dob]: saved?.dob ?? "",
+    [H.nominee]: saved?.nomineeName ?? "",
+    [H.nomineeRelation]: saved?.nomineeRelation ?? "",
     [H.payingTerm]: d?.payingTerm ?? "",
+    [HP.kind]: d?.benefitKind ? en(`lic_pays.kind_${d.benefitKind}`) : "",
+    [HP.amount]: d?.payoutAmount ?? "",
+    [HP.every]: d?.payoutEveryMonths ? en(`lic_pays.every_${d.payoutEveryMonths}`) : "",
+    [HP.start]: d?.payoutStart ?? "",
+    [HP.until]: d?.payoutUntil === "life" ? en("lic_pays.until_life") : d?.payoutEnd ?? "",
+    [HP.death]: once(d?.deathKind, d?.deathAmount),
+    [HP.atMaturity]: once(d?.maturityKind, d?.maturityAmount),
+    [HP.state]: d?.policyState ? en(`lic_pays.state_${d.policyState}`) : "",
   };
 }
 
@@ -116,7 +135,7 @@ function licFullRow(r: LicRow, d?: LicSavedDetails): Record<string, any> {
     "Unpaid since": unpaid ? r.fup : "",
     "Due date": unpaid ? r.dueDate : "",
     "Grace ends": unpaid ? r.graceEnds : "",
-    [H.term]: r.chosenTerm ?? d?.term ?? "",
+    [H.term]: r.chosenTerm ?? (d ? relevant(d).term : null) ?? "",
     [H.commencement]: r.doc,
     Note: r.flag ? LIC_FLAG[r.flag] ?? r.flag : "",
     "Estimated commission": r.estComm,
@@ -127,6 +146,7 @@ function licFullRow(r: LicRow, d?: LicSavedDetails): Record<string, any> {
 
 /** A saved policy that is not on this month's due list: same columns, no due or payment figures. */
 function licSavedFullRow(r: LicSavedItem, d?: LicSavedDetails): Record<string, any> {
+  const state = { running: "Not on this month's due list", paid_up: "Paid-up", ended: "Matured", surrendered: "Surrendered", claimed: "Claim paid" };
   return {
     [H.name]: niceName(r.holderName),
     [H.policyNo]: r.policyNo,
@@ -134,13 +154,13 @@ function licSavedFullRow(r: LicSavedItem, d?: LicSavedDetails): Record<string, a
     [H.mode]: r.mode ? LIC_MODE[r.mode] ?? r.mode : "",
     [H.premium]: r.premium ?? "",
     "Premiums owed": "",
-    Status: r.matured ? "Matured" : "Not on this month's due list",
+    Status: r.view.state === "ended" && r.view.kind === "pension" ? "Pension ended" : r.view.state === "ended" && r.view.kind === "cover_only" ? "Cover ended" : state[r.view.state],
     "Still due": "",
     "Paid so far": "",
     "Unpaid since": "",
     "Due date": "",
     "Grace ends": "",
-    [H.term]: d?.term ?? r.term ?? "",
+    [H.term]: relevant(d ?? r).term ?? "",
     [H.commencement]: d?.commencement ?? "",
     Note: lastSheetWords(r),
     "Estimated commission": "",
@@ -157,8 +177,8 @@ function licSavedBaseRow(r: LicSavedItem): Record<string, any> {
     Insurer: "LIC",
     "Plan / Policy": r.planNo != null ? planLabel(r.planNo) : "",
     "Policy ID": r.policyNo,
-    "Expiry": r.maturity ?? "",
-    "Sum Insured": r.sumAssured ?? "",
+    "Expiry": relevant(r).maturity ?? "",
+    "Sum Insured": relevant(r).sumAssured ?? "",
     Score: "",
     Created: "",
   };
@@ -207,7 +227,8 @@ export async function exportPoliciesToExcel(
     ...data,
     ...licRows.map((r) => {
       const row = licBaseRow(r);
-      const sum = detail.get(r.policyNo)?.sumAssured;
+      const saved = detail.get(r.policyNo);
+      const sum = saved && relevant(saved).sumAssured;
       return sum != null ? { ...row, "Sum Insured": sum } : row;
     }),
     ...licSaved.map(licSavedBaseRow),

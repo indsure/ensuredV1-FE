@@ -5,6 +5,7 @@
 import { apiFetch, apiJson } from "@/lib/api";
 import { isPlaygroundMode } from "@/lib/playground/mode";
 import type { LicMode } from "@/lib/lic";
+import type { BenefitField, LicFacts } from "@shared/licBenefits";
 
 export type BondStatus = "reading" | "draft" | "failed" | "saved";
 export type BondSource = "photo" | "typed" | "excel";
@@ -15,7 +16,7 @@ export const BOND_FIELDS = [
 ] as const;
 export type BondField = (typeof BOND_FIELDS)[number];
 
-/** Codes from backend/server/services/lic/bondFields.ts checkBond, plus the import-only one. */
+/** Codes from shared/licChecks.ts checkBond, plus the import-only one. */
 export type BondCheck =
   | "not_9_digits" | "unknown_plan" | "odd_sum" | "bad_mode" | "dob_after_start"
   | "maturity_before_start" | "maturity_term_mismatch" | "paying_term_too_long" | "round_number";
@@ -25,7 +26,7 @@ export interface BondMark {
   from?: "photo" | "photo-crop-only" | "suggested" | "agent" | "excel" | "sheet";
 }
 
-export interface LicBond {
+export interface LicBond extends LicFacts {
   id: string;
   status: BondStatus;
   source: BondSource;
@@ -42,13 +43,14 @@ export interface LicBond {
   dob: string | null;
   nomineeName: string | null;
   nomineeRelation: string | null;
-  marks: Partial<Record<BondField, BondMark>>;
+  marks: Partial<Record<BondField | BenefitField, BondMark>>;
   createdAt: string;
   confirmedAt: string | null;
   /** What the agent's own LIC sheets say about this policy number (null when not on any). */
   sheet?: { holderName: string; planNo: number; mode?: LicMode; premium: number; commencement?: string } | null;
   alreadySaved?: { confirmedAt: string } | null;
-  problems?: Partial<Record<BondField, BondCheck>>;
+  /** The server can save what the policy pays (migration 054). Until then those questions are hidden. */
+  benefitsReady?: boolean;
 }
 
 export interface BondDraftRef {
@@ -103,7 +105,7 @@ export async function fetchBond(id: string): Promise<LicBond> {
   return (await call<{ bond: LicBond }>(`/api/lic/bonds/${encodeURIComponent(id)}`)).bond;
 }
 
-export async function patchBond(id: string, values: Partial<Record<BondField, string | number | null>>): Promise<LicBond> {
+export async function patchBond(id: string, values: Partial<Record<BondField | BenefitField, string | number | null>>): Promise<LicBond> {
   return (await call<{ bond: LicBond }>(`/api/lic/bonds/${encodeURIComponent(id)}`, json("PATCH", { values }))).bond;
 }
 

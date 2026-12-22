@@ -10,8 +10,10 @@ import { OlderFacts } from "@/components/agent/LicOlderFacts";
 import { LicUploadPanel } from "@/components/agent/LicUploadPanel";
 import { LicAddPanel } from "@/components/agent/LicAddPanel";
 import { fetchBondDrafts, fetchImports, licErrorText, removeImport, type BondDraftRef, type LicImport } from "@/lib/licBonds";
+import { licPaysWords } from "@/lib/licPays";
+import { licIncoming, licView, relevant } from "@shared/licBenefits";
 import {
-  dayText, fetchLicOverview, fetchSavedPolicies, inr, monthText, niceName, planLabel, reminderHref, removeLicUpload,
+  dayText, fetchLicOverview, fetchSavedPolicies, inr, monthText, niceName, planLabel, reminderHref, removeLicUpload, todayLocalIso,
   type LicMode, type LicOlderPolicy, type LicOverview, type LicRow, type LicSavedPolicy, type LicStatus,
 } from "@/lib/lic";
 
@@ -41,6 +43,7 @@ export default function LicPolicies() {
   const [showAdd, setShowAdd] = useState(() => new URLSearchParams(search).get("add") === "1");
   const [drafts, setDrafts] = useState<BondDraftRef[]>([]);
   const [saved, setSaved] = useState<LicSavedPolicy[]>([]);
+  const [savedToday, setSavedToday] = useState(todayLocalIso());
   const [imports, setImports] = useState<LicImport[]>([]);
   const [status, setStatus] = useState<StatusFilter>("unpaid");
   const [mode, setMode] = useState<ModeFilter>("all");
@@ -54,14 +57,15 @@ export default function LicPolicies() {
       const [d, dr, sv, im] = await Promise.all([
         fetchLicOverview(),
         fetchBondDrafts().catch(() => [] as BondDraftRef[]),
-        fetchSavedPolicies().then((x) => x.policies).catch(() => [] as LicSavedPolicy[]),
+        fetchSavedPolicies().catch(() => ({ policies: [] as LicSavedPolicy[], today: todayLocalIso() })),
         fetchImports().catch(() => [] as LicImport[]),
       ]);
       setData(d);
       setDrafts(dr);
-      setSaved(sv);
+      setSaved(sv.policies);
+      setSavedToday(sv.today);
       setImports(im);
-      if (!d.dueList && !sv.length) setShowUpload(true);
+      if (!d.dueList && !sv.policies.length) setShowUpload(true);
     } catch (e: any) {
       setError(e?.message || t("lic.load_failed"));
     } finally {
@@ -249,7 +253,7 @@ export default function LicPolicies() {
 
       {older.length > 0 && <OlderList policies={older} month={data?.dueList?.period ?? null} />}
 
-      {savedOnly.length > 0 && <SavedList policies={savedOnly} />}
+      {savedOnly.length > 0 && <SavedList policies={savedOnly} today={savedToday} />}
 
       {data && (data.uploads.length > 0 || imports.length > 0) && <History uploads={data.uploads} imports={imports} onRemoved={load} />}
     </div>
@@ -405,8 +409,12 @@ function OlderList({ policies, month }: { policies: LicOlderPolicy[]; month: str
 
 const PAGE = 50;
 
-function SavedList({ policies }: { policies: LicSavedPolicy[] }) {
+/** Emptied first, so a detail that does not belong to the kind stays empty after `relevant`. */
+const LIST_BLANK = { sumAssured: null, maturity: null, premium: null, mode: null } as Pick<LicSavedPolicy, "sumAssured" | "maturity" | "premium" | "mode">;
+
+function SavedList({ policies, today }: { policies: LicSavedPolicy[]; today: string }) {
   const { t, locale } = useLanguage();
+  const w = licPaysWords(t, locale);
   const [q, setQ] = useState("");
   const [shownCount, setShownCount] = useState(PAGE);
   const found = useMemo(() => {
@@ -435,7 +443,14 @@ function SavedList({ policies }: { policies: LicSavedPolicy[] }) {
         <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">{t("lic_add.saved_none")}</div>
       ) : (
         <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          {found.slice(0, shownCount).map((b) => (
+          {found.slice(0, shownCount).map((raw) => {
+            // Only what belongs to this kind of policy: a pension has no sum assured or maturity.
+            const b = { ...raw, ...LIST_BLANK, ...relevant(raw) };
+            const view = licView(raw, today);
+            const pays = licIncoming(raw, today);
+            const state = view.state === "running" ? null : w.stateNote(view);
+            const tag = w.tag(view.kind);
+            return (
             <li key={b.policyNo} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
               <Link href={`/agent/lic/policy/${b.policyNo}`} className="text-base font-bold text-slate-900 underline-offset-2 hover:text-[#0F766E] hover:underline">
                 {niceName(b.holderName) || t("lic.policy_no", { no: b.policyNo })}
@@ -443,13 +458,19 @@ function SavedList({ policies }: { policies: LicSavedPolicy[] }) {
               <div className="mt-0.5 text-sm text-slate-600">{t("lic.policy_no", { no: b.policyNo })}</div>
               <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
                 {b.planNo != null && <div className="col-span-2"><dt className="sr-only">{t("lic.plan")}</dt><dd className="text-slate-800">{planLabel(b.planNo)}</dd></div>}
-                {b.sumAssured != null && <div><dt className="sr-only">{t("lic_photo.f_sumAssured")}</dt><dd className="text-slate-700">{t("lic_photo.sum_short", { amount: inr(b.sumAssured, locale) })}</dd></div>}
-                {b.maturity && <div><dt className="sr-only">{t("lic_photo.f_maturity")}</dt><dd className="text-slate-700">{t("lic_photo.matures_on", { date: dayText(b.maturity, locale) })}</dd></div>}
+                {b.sumAssured != null && view.state !== "paid_up" && <div><dt className="sr-only">{t("lic_photo.f_sumAssured")}</dt><dd className="text-slate-700">{t("lic_photo.sum_short", { amount: inr(b.sumAssured, locale) })}</dd></div>}
+                {b.maturity && <div><dt className="sr-only">{t(view.kind === "cover_only" ? "lic_pays.f_coverEnds" : "lic_photo.f_maturity")}</dt><dd className="text-slate-700">{t(view.kind === "cover_only" ? "lic_pays.cover_ends_on" : "lic_photo.matures_on", { date: dayText(b.maturity, locale) })}</dd></div>}
                 {b.premium != null && b.mode && <div className="col-span-2"><dt className="sr-only">{t("lic_photo.f_premium")}</dt><dd className="text-slate-700">{inr(b.premium, locale)} · {t(`lic.mode_${b.mode}`)}</dd></div>}
+                {pays && <div className="col-span-2"><dt className="sr-only">{t("lic_pays.card_title")}</dt><dd className="font-semibold text-slate-800">{w.line(pays)}</dd></div>}
               </dl>
-              <span className="mt-2 inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-semibold text-slate-700">{chip(b)}</span>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {tag && <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-sm font-semibold text-teal-800">{tag}</span>}
+                <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-semibold text-slate-700">{chip(raw)}</span>
+                {state && <span className="text-sm font-semibold text-slate-700">{state}</span>}
+              </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {found.length > shownCount && (
