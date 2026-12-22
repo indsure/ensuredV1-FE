@@ -15,7 +15,7 @@ import { sameName } from "@shared/personNames";
 import { FreePlanBanner } from "@/components/agent/PaidOnly";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { LicDueCard } from "@/components/agent/LicDueCard";
-import { fetchLicOverview, type LicOverview } from "@/lib/lic";
+import { fetchLicOverview, licOlderItems, type LicOlderItem, type LicOverview } from "@/lib/lic";
 import { typeLabel } from "@/lib/insuranceTypes";
 import { fullInr, renewalBuckets, shortInr as shortInrFor } from "@/lib/business";
 import {
@@ -76,6 +76,8 @@ export default function DashboardNew() {
   const [failed, setFailed] = useState<Failed[]>([]);
   // LIC sheets (null = none uploaded, or the read failed: the tiles then count checked policies only).
   const [lic, setLic] = useState<LicOverview | null>(null);
+  // LIC policies on an older sheet only (counted even with no due list).
+  const [licOlder, setLicOlder] = useState<LicOlderItem[]>([]);
   // null until loaded, and stays null if the table is not there yet (migration 039).
   const [replaced, setReplaced] = useState<Set<string>>(new Set());
   const [statuses, setStatuses] = useState<Map<string, RenewalStatus> | null>(null);
@@ -134,6 +136,7 @@ export default function DashboardNew() {
         fetchLicOverview(),
       ]);
       setLic(licRes.status === "fulfilled" && licRes.value.dueList ? licRes.value : null);
+      setLicOlder(licRes.status === "fulfilled" ? licOlderItems(licRes.value.older) : []);
       setReplaced(rep.status === "fulfilled" ? rep.value : new Set());
       setStatuses(st.status === "fulfilled" ? st.value : null);
       setPeople(cust.status === "fulfilled" ? new Map(cust.value.map((p) => [p.id, p])) : new Map());
@@ -201,7 +204,7 @@ export default function DashboardNew() {
 
   const today = useMemo(() => startOfDay(new Date()), [rows]);
   // LIC policies count in the tiles and the by-type list; s.money (renewal chart) stays checked-only.
-  const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? []), [rows, today, lic]);
+  const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? [], licOlder), [rows, today, lic, licOlder]);
   const due = useMemo(() => dueList(rows, today, { replaced }), [rows, today, replaced]);
   const { late, week, month } = useMemo(() => splitDue(due), [due]);
   const byType = (list: Due[]) => (typeFilter === "all" ? list : list.filter((d) => d.type === typeFilter));

@@ -7,6 +7,7 @@
 // never goes stale.
 
 import { matchDueList, todayIST, type LicMode, type MatchDueRow, type MatchPaidRow } from "../../../../../backend/server/services/lic/match";
+import { olderPolicies, previousDuePeriods } from "../../../../../backend/server/services/lic/allPolicies";
 
 type Ym = string; // YYYY-MM
 
@@ -54,10 +55,14 @@ interface DemoPolicy {
   customerId?: string;
 }
 
+/** Last month's Premium due list. */
+const OLDER_DUE_ID = 9200;
+
 const STATE = {
   built: false,
   period: "" as Ym,
   dueRows: [] as MatchDueRow[],
+  olderDue: [] as MatchDueRow[],
   paidRows: [] as (MatchPaidRow & { holderName: string; cbo: string; uploadId: number })[],
   uploads: [] as any[],
   links: new Map<string, string>(),
@@ -145,6 +150,24 @@ function build(): void {
       createdAt: created(Math.min(dToday - 1, 20) > 0 ? Math.min(dToday - 1, 20) : 0),
     },
   ];
+  // Last month's due list: most of the same policies, and three that are not on this month's list.
+  const lastYm = ymAdd(P, -1);
+  const lastMonth: MatchDueRow[] = [
+    ...STATE.dueRows.filter((r) => r.fup <= lastYm).map((r) => ({ ...r, dueCount: Math.max(1, r.dueCount - 1), totalPrem: r.instPrem * Math.max(1, r.dueCount - 1) })),
+    ...([
+      ["912340071", "SURESH NAIR", 936, 25, "Y", 24500, "12"],
+      ["912340072", "KAVITA DESHMUKH", 945, 68, "H", 9850, "08"],
+      ["912340073", "IMRAN QURESHI", 914, 20, "Q", 5120, "21"],
+    ] as const).map(([policyNo, holderName, planNo, licTerm, mode, instPrem, day]) => ({
+      policyNo, holderName, planNo, licTerm, mode, instPrem, doc: `2019-${lastYm.slice(5, 7)}-${day}`, fup: lastYm, flag: null,
+      dueCount: 1, totalPrem: instPrem, estComm: Math.round(instPrem * 0.05 * 100) / 100,
+    })),
+  ];
+  STATE.olderDue = lastMonth;
+  STATE.uploads.push({
+    id: OLDER_DUE_ID, kind: "due", period: lastYm, batch: null, agentCode: "0012345X", rowCount: lastMonth.length,
+    totals: { grandTotal: lastMonth.reduce((n, r) => n + r.totalPrem, 0) }, createdAt: `${onDay(lastYm, 3)}T10:30:00.000Z`,
+  });
   const backs = [...new Set(policies.flatMap((p) => p.history ?? []))].sort((a, b) => a - b);
   for (const back of backs) {
     const ym = ymAdd(P, -back);
@@ -165,8 +188,25 @@ function dueListMeta() {
 function matched() {
   const live = new Set(STATE.uploads.map((u) => u.id));
   const paid = STATE.paidRows.filter((r) => live.has(r.uploadId));
-  const due = dueListMeta() ? STATE.dueRows : [];
-  return matchDueList(due, STATE.period, paid, todayIST());
+  const meta = dueListMeta();
+  const due = !meta ? [] : meta.id === OLDER_DUE_ID ? STATE.olderDue : STATE.dueRows;
+  return matchDueList(due, meta?.period ?? STATE.period, paid, todayIST());
+}
+
+/** Every row with the sheet it is on, for the same "older sheets" rules the server uses. */
+function sheetRows() {
+  const on = (id: number) => STATE.uploads.find((u) => u.id === id);
+  const ref = (u: { id: number; period: string; batch: number | null; createdAt: string }) => ({ uploadId: u.id, period: u.period, batch: u.batch, createdAt: u.createdAt });
+  const newest = STATE.uploads.find((u) => u.kind === "due" && u.id !== OLDER_DUE_ID);
+  const old = on(OLDER_DUE_ID);
+  return {
+    due: [...(newest ? STATE.dueRows.map((r) => ({ ...r, ...ref(newest) })) : []), ...(old ? STATE.olderDue.map((r) => ({ ...r, ...ref(old) })) : [])],
+    paid: STATE.paidRows.flatMap((r) => { const u = on(r.uploadId); return u ? [{ ...r, ...ref(u) }] : []; }),
+  };
+}
+function olderList() {
+  const s = sheetRows();
+  return olderPolicies(s.due, s.paid, dueListMeta()?.id ?? null).map((p) => ({ ...p, customerId: STATE.links.get(p.policyNo) ?? null }));
 }
 
 function json(body: unknown, status = 200): Response {
@@ -185,16 +225,17 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
   if (path === "/api/lic/overview") {
     const due = dueListMeta();
     const latestCommission = STATE.uploads.find((u) => u.kind === "commission") ?? null;
-    if (!due) return json({ dueList: null, latestCommission, uploads: STATE.uploads, rows: [], totals: null, today });
+    if (!due) return json({ dueList: null, latestCommission, uploads: STATE.uploads, rows: [], totals: null, older: olderList(), today });
     const m = matched();
-    const rows = m.rows.map((r) => ({ ...r, customerId: STATE.links.get(r.policyNo) ?? null }));
-    return json({ dueList: due, latestCommission, uploads: STATE.uploads, rows, totals: m.totals, today });
+    const before = previousDuePeriods(sheetRows().due, due.id);
+    const rows = m.rows.map((r) => ({ ...r, customerId: STATE.links.get(r.policyNo) ?? null, previousPeriod: before.get(r.policyNo) ?? null }));
+    return json({ dueList: due, latestCommission, uploads: STATE.uploads, rows, totals: m.totals, older: olderList(), today });
   }
 
   if (path === "/api/lic/policy-index") {
     const current = new Map(matched().rows.map((r) => [r.policyNo, r]));
     const seen = new Map<string, { policyNo: string; holderName: string; planNo: number }>();
-    for (const r of [...STATE.dueRows, ...STATE.paidRows.filter((p) => live.has(p.uploadId))]) {
+    for (const r of [...STATE.dueRows, ...(live.has(OLDER_DUE_ID) ? STATE.olderDue : []), ...STATE.paidRows.filter((p) => live.has(p.uploadId))]) {
       if (!seen.has(r.policyNo)) seen.set(r.policyNo, { policyNo: r.policyNo, holderName: r.holderName, planNo: r.planNo });
     }
     return json({
@@ -226,8 +267,9 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
         return { ...rest, period: u?.period ?? STATE.period, batch: u?.batch ?? null };
       })
       .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
-    if (!policy && payments.length === 0) return json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." }, 404);
-    return json({ policy, dueList: dueListMeta(), payments, customerId: STATE.links.get(no) ?? null, today });
+    const older = policy ? null : olderList().find((p) => p.policyNo === no) ?? null;
+    if (!policy && !older && payments.length === 0) return json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." }, 404);
+    return json({ policy, dueList: dueListMeta(), payments, customerId: STATE.links.get(no) ?? null, older, today });
   }
 
   const del = path.match(/^\/api\/lic\/uploads\/(\d+)$/);

@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { pool } from "./lib/db";
 import { parseLicSheet, LicParseError, type LicSheet } from "./services/lic/parseSheets";
 import { matchDueList, todayIST, type MatchDueRow, type MatchPaidRow } from "./services/lic/match";
+import { olderPolicies, previousDuePeriods, uploadChanges, type DueWithSheet, type PaidWithSheet } from "./services/lic/allPolicies";
 
 type VerifyJwt = (req: any, res: any) => Promise<string | null>;
 
@@ -67,6 +68,17 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
     return r.rows;
   }
 
+  /** Every due and commission row the agent has (or one policy's), each with the sheet it is on. */
+  async function allSheetRows(agentId: string, policyNo?: string): Promise<{ due: DueWithSheet[]; paid: PaidWithSheet[] }> {
+    const sheet = `r.upload_id AS "uploadId", u.period, u.batch, u.created_at AS "createdAt"`;
+    const where = `WHERE r.agent_id = $1 AND ($2::text IS NULL OR r.policy_no = $2)`;
+    const [due, paid] = await Promise.all([
+      pool.query(`SELECT ${DUE_COLS}, ${sheet} FROM lic_due_rows r JOIN lic_uploads u ON u.id = r.upload_id ${where}`, [agentId, policyNo ?? null]),
+      pool.query(`SELECT ${PAID_COLS}, holder_name AS "holderName", ${sheet} FROM lic_paid_rows r JOIN lic_uploads u ON u.id = r.upload_id ${where}`, [agentId, policyNo ?? null]),
+    ]);
+    return { due: due.rows, paid: paid.rows };
+  }
+
   /* ── Read: the current list ─────────────────────────────────────────── */
 
   app.get("/api/lic/overview", async (req, res) => {
@@ -83,18 +95,22 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
         ),
       ]);
       const latestCommission = uploads.rows.find((u: any) => u.kind === "commission") ?? null;
+      const [sheets, links] = await Promise.all([allSheetRows(agentId), customerLinks(agentId)]);
+      // Policies on an older sheet only, each once from its newest sheet (founder, 2026-12-22). They
+      // are kept out of `rows` and `totals`: Home's due card and the WhatsApp bot read those as
+      // "on this month's list", and an older sheet does not say whether the policy is paid now.
+      const older = olderPolicies(sheets.due, sheets.paid, due?.id ?? null).map((p) => ({ ...p, customerId: links.get(p.policyNo) ?? null }));
       if (!due) {
-        res.json({ dueList: null, latestCommission, uploads: uploads.rows, rows: [], totals: null });
+        res.json({ dueList: null, latestCommission, uploads: uploads.rows, rows: [], totals: null, older, today: todayIST() });
         return;
       }
-      const [dueRows, paid, links] = await Promise.all([
-        pool.query(`SELECT ${DUE_COLS} FROM lic_due_rows WHERE upload_id = $1 AND agent_id = $2`, [due.id, agentId]),
-        allPaid(agentId),
-        customerLinks(agentId),
-      ]);
-      const m = matchDueList(dueRows.rows as MatchDueRow[], due.period, paid, todayIST());
-      const rows = m.rows.map((r) => ({ ...r, customerId: links.get(r.policyNo) ?? null }));
-      res.json({ dueList: due, latestCommission, uploads: uploads.rows, rows, totals: m.totals, today: todayIST() });
+      const onList = sheets.due
+        .filter((d) => String(d.uploadId) === String(due.id))
+        .map(({ uploadId: _u, period: _p, batch: _b, createdAt: _c, ...d }) => d);
+      const before = previousDuePeriods(sheets.due, due.id);
+      const m = matchDueList(onList, due.period, sheets.paid.map(({ uploadId: _u, period: _p, batch: _b, createdAt: _c, holderName: _h, ...p }) => p), todayIST());
+      const rows = m.rows.map((r) => ({ ...r, customerId: links.get(r.policyNo) ?? null, previousPeriod: before.get(r.policyNo) ?? null }));
+      res.json({ dueList: due, latestCommission, uploads: uploads.rows, rows, totals: m.totals, older, today: todayIST() });
     } catch (e: any) {
       console.error("[lic] overview failed:", e?.message);
       res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load your LIC list. Please try again." });
@@ -134,12 +150,18 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
           row = m.rows[0];
         }
       }
-      if (!row && payments.rows.length === 0) {
+      // Not on the newest due list: what its newest older sheet says, with no paid / unpaid status.
+      let older = null;
+      if (!row) {
+        const sheets = await allSheetRows(agentId, policyNo);
+        older = olderPolicies(sheets.due, sheets.paid, due?.id ?? null)[0] ?? null;
+      }
+      if (!row && !older && payments.rows.length === 0) {
         res.status(404).json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." });
         return;
       }
       const customerId = (await customerLinks(agentId)).get(policyNo) ?? null;
-      res.json({ policy: row, dueList: due, payments: payments.rows, customerId, today: todayIST() });
+      res.json({ policy: row, dueList: due, payments: payments.rows, customerId, today: todayIST(), older });
     } catch (e: any) {
       console.error("[lic] policy read failed:", e?.message);
       res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load this policy. Please try again." });
@@ -293,11 +315,19 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
 
       const sha = crypto.createHash("sha256").update(file.buffer).digest("hex");
       const dup = await pool.query(
-        `SELECT kind, period, batch, created_at AS "createdAt" FROM lic_uploads WHERE agent_id = $1 AND file_sha256 = $2`,
+        `SELECT kind, period, batch, created_at AS "createdAt", to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'FMDD Mon YYYY') AS "savedOn",
+                to_char(to_date(period, 'YYYY-MM'), 'FMMonth YYYY') AS "monthName"
+           FROM lic_uploads WHERE agent_id = $1 AND file_sha256 = $2`,
         [agentId, sha],
       );
       if (dup.rows.length) {
-        res.status(409).json({ error: "ALREADY_UPLOADED", message: "You have already uploaded this sheet.", upload: dup.rows[0] });
+        const { savedOn, monthName, ...upload } = dup.rows[0];
+        const what = upload.kind === "due" ? "Premium due list" : `Commission sheet, batch ${upload.batch ?? 1}`;
+        res.status(409).json({
+          error: "ALREADY_UPLOADED",
+          message: `This sheet is already here: ${what}, ${monthName}, uploaded on ${savedOn}. Nothing was changed.`,
+          upload,
+        });
         return;
       }
 
@@ -404,6 +434,14 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
         }
       } catch (e: any) {
         console.warn("[lic] result summary failed:", e?.message);
+      }
+      // Which of its policies were already here, and whether this sheet is the newer one.
+      try {
+        const sheets = await allSheetRows(agentId);
+        const other = <T extends { uploadId: number | string }>(x: T) => String(x.uploadId) !== String(uploadId);
+        result.changes = uploadChanges(sheet, sheets.due.filter(other), sheets.paid.filter(other), new Set());
+      } catch (e: any) {
+        console.warn("[lic] upload changes failed:", e?.message);
       }
       res.status(201).json(result);
     },

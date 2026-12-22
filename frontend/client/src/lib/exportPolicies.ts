@@ -3,7 +3,7 @@ import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
 import { scoreMotorPolicy } from "@shared/motorScore";
 import { isoDay } from "./lifePremium";
 import type { LifeListRow } from "./lifeList";
-import { niceName, planLabel, type LicRow } from "./lic";
+import { niceName, planLabel, type LicOlderItem, type LicRow } from "./lic";
 
 /** Minimal shape the exporter needs from a policy row. */
 export interface ExportablePolicy {
@@ -62,7 +62,7 @@ const LIC_STATUS: Record<LicRow["status"], string> = {
 const LIC_FLAG: Record<string, string> = { LP: "Last premium", MT: "Matures after this premium", FY: "First year", ST: "2nd or 3rd year" };
 
 /** LIC policies in the Policies sheet: the same columns as every other row. */
-function licBaseRow(r: LicRow): Record<string, any> {
+function licBaseRow(r: LicRow | LicOlderItem): Record<string, any> {
   return {
     Customer: niceName(r.holderName),
     Type: "LIC",
@@ -99,6 +99,28 @@ function licFullRow(r: LicRow): Record<string, any> {
   };
 }
 
+/** A policy on an older sheet only: same columns, no due or payment figures for today. */
+function licOlderFullRow(r: LicOlderItem): Record<string, any> {
+  return {
+    Customer: niceName(r.holderName),
+    "Policy number": r.policyNo,
+    Plan: planLabel(r.planNo),
+    Pays: r.mode ? LIC_MODE[r.mode] ?? r.mode : "",
+    "Premium (each instalment)": r.instPrem,
+    "Premiums owed": "",
+    Status: "Not on the newest due list",
+    "Still due": "",
+    "Paid so far": "",
+    "Unpaid since": "",
+    "Due date": "",
+    "Grace ends": "",
+    "Policy term (years)": r.term ?? "",
+    "Commencement date": r.commenced,
+    Note: `Last on ${r.lastSheet.kind === "due" ? "Premium due list" : "Commission sheet"} of ${r.lastSheet.period}`,
+    "Estimated commission": "",
+  };
+}
+
 /**
  * Export the given (already-filtered) policy rows to an .xlsx file.
  * When the active filter is a single data-entry type, its extracted fields
@@ -111,7 +133,8 @@ export async function exportPoliciesToExcel(
   // "others" is the sidebar's catch-all filter, not an insurance type. It has no
   // single field set, so it falls through to the base columns below.
   typeFilter: "all" | "others" | "lic" | InsuranceType,
-  licRows: LicRow[] = []
+  licRows: LicRow[] = [],
+  licOlder: LicOlderItem[] = []
 ): Promise<void> {
   // xlsx is ~280 kB and only ever runs on this one click, so it is pulled in
   // here rather than at the top of the file. Statically imported it rode along
@@ -133,12 +156,13 @@ export async function exportPoliciesToExcel(
   } else {
     data = rows.map(baseRow);
   }
-  data = [...data, ...licRows.map(licBaseRow)];
+  data = [...data, ...licRows.map(licBaseRow), ...licOlder.map(licBaseRow)];
 
   const wb = XLSX.utils.book_new();
   // Under the LIC chip the Policies sheet would only repeat the LIC one, so it is left out.
   if (typeFilter !== "lic") XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "Policies");
-  if (licRows.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(licRows.map(licFullRow)), "LIC");
+  const licSheet = [...licRows.map(licFullRow), ...licOlder.map(licOlderFullRow)];
+  if (licSheet.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(licSheet), "LIC");
 
   const stamp = new Date().toISOString().slice(0, 10);
   const suffix = typeFilter === "all" ? "" : `-${typeFilter}`;

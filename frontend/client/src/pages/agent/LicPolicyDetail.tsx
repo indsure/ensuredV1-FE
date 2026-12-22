@@ -6,6 +6,7 @@ import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { BackLink } from "@/components/agent/BackLink";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
+import { OlderFacts } from "@/components/agent/LicOlderFacts";
 import CustomerTagCard from "@/components/agent/CustomerTagCard";
 import {
   dayText, fetchLicPolicy, inr, monthText, niceName, payerName, reminderHref, setLicPolicyCustomer,
@@ -44,11 +45,13 @@ export default function LicPolicyDetail() {
 
   const p = data?.policy ?? null;
   const pay = data?.payments ?? [];
-  const holder = p?.holderName ?? pay[0]?.holderName ?? "";
-  const planNo = p?.planNo ?? pay[0]?.planNo ?? null;
+  // Not on the newest due list: its newest older sheet, with no paid / unpaid status.
+  const old = data?.older ?? null;
+  const holder = p?.holderName ?? old?.holderName ?? pay[0]?.holderName ?? "";
+  const planNo = p?.planNo ?? old?.planNo ?? pay[0]?.planNo ?? null;
   const plan = planNo != null ? getLicPlan(planNo) : undefined;
   const chosenTerm = p?.chosenTerm ?? pay[0]?.term ?? null;
-  const commenced = p?.doc ?? pay[0]?.riskDate ?? null;
+  const commenced = p?.doc ?? old?.commenced ?? pay[0]?.riskDate ?? null;
   // "(LA)" is the life assured, "(PR)" the proposer who pays: LIC's own markers for a child's policy.
   const la = holder.match(/^(.+?)\s*\(LA\)/i)?.[1];
   const proposer = /\(PR?\)?\s*$/i.test(holder) ? payerName(holder) : niceName(holder.replace(/\((LA|PR?)\)/gi, " "));
@@ -103,6 +106,16 @@ export default function LicPolicyDetail() {
             </section>
           )}
 
+          {!p && old && (
+            <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+              <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-sm font-bold text-slate-700">
+                {t(`lic.last_on_${old.lastSheet.kind}`, { month: monthText(old.lastSheet.period, locale), batch: old.lastSheet.batch ?? 1 })}
+              </span>
+              <OlderFacts b={old} />
+              <p className="mt-2 text-sm text-slate-600">{t("lic.older_one")}</p>
+            </section>
+          )}
+
           {/* Linking to a customer writes Customers, which is paid (limited Free plan), as on PolicyDetail. */}
           {!agent?.limitedFree && (
             <CustomerTagCard
@@ -127,8 +140,8 @@ export default function LicPolicyDetail() {
               <Field label={t("lic.d_policy_no")} value={policyNo} />
               <Field label={t("lic.d_plan")} value={planNo != null ? (plan ? `${plan.name} (${planNo})` : `LIC plan ${planNo}`) : null} />
               <Field label={t("lic.d_plan_type")} value={plan ? t(`lic_plans.cat.${plan.category}`) : null} />
-              <Field label={t("lic.d_premium")} value={p ? inr(p.instPrem, locale) : pay[0] ? inr(pay[0].premium, locale) : null} />
-              <Field label={t("lic.d_frequency")} value={p ? t(`lic.mode_${p.mode}`) : null} />
+              <Field label={t("lic.d_premium")} value={p ? inr(p.instPrem, locale) : old ? inr(old.instPrem, locale) : pay[0] ? inr(pay[0].premium, locale) : null} />
+              <Field label={t("lic.d_frequency")} value={p ? t(`lic.mode_${p.mode}`) : old?.mode ? t(`lic.mode_${old.mode}`) : null} />
               <Field label={t("lic.d_term")} value={chosenTerm != null ? t("lic.term_years", { count: chosenTerm }) : null} empty={t("lic.d_term_unknown")} />
               <Field label={t("lic.d_commenced")} value={commenced ? dayText(commenced, locale) : null} />
               <Field label={t("lic.d_next_due")} value={p && p.status !== "paid" ? dayText(p.dueDate, locale) : null} />

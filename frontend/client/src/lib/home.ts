@@ -29,7 +29,7 @@ import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
 import { readFrequency } from "@/lib/policyValue";
 import { LATE_WINDOW_DAYS, nextLifePremium } from "@/lib/lifePremium";
 import { ONE_TIME_TYPES, inForce, parseAmount, toMoney, type BusinessRow, type PolicyMoney } from "@/lib/business";
-import { licYearlyPremium, type LicRow } from "@/lib/lic";
+import { licYearlyPremium, type LicOlderItem, type LicRow } from "@/lib/lic";
 
 const DAY = 86_400_000;
 const LIFE_TYPES = new Set(["life", "term"]);
@@ -329,9 +329,15 @@ export function summarise(rows: HomeRow[], today: Date) {
  *  - NOT top insurers or top families: those stay about checked policies.
  * `s.money` is left as it was, because the renewal chart reads it.
  */
-export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[]) {
-  const seen = new Map<string, LicRow>();
-  for (const r of licRows) if (!seen.has(r.policyNo)) seen.set(r.policyNo, r);
+export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[], older: LicOlderItem[] = []) {
+  const seen = new Map<string, { customerId: string | null; book: number | null }>();
+  for (const r of licRows) {
+    if (!seen.has(r.policyNo)) seen.set(r.policyNo, { customerId: r.customerId ?? null, book: licYearlyPremium(r) ?? (r.instPrem > 0 ? r.instPrem : null) });
+  }
+  // Policies on an older sheet only (founder, 2026-12-22), each once.
+  for (const o of older) {
+    if (!seen.has(o.policyNo)) seen.set(o.policyNo, { customerId: o.customerId ?? null, book: o.yearly ?? (o.mode === "S" && o.instPrem ? o.instPrem : null) });
+  }
   const lic = Array.from(seen.values());
   if (lic.length === 0) return { ...s, licCount: 0, checkedInForce: s.inForce };
 
@@ -349,7 +355,7 @@ export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[]) {
   let missingPremium = s.missingPremium;
   let licPremium = 0;
   for (const r of lic) {
-    const book = licYearlyPremium(r) ?? (r.instPrem > 0 ? r.instPrem : null);
+    const book = r.book;
     if (r.customerId) familyIds.add(r.customerId);
     if (book == null) { missingPremium++; continue; }
     totalPremium += book;

@@ -2,7 +2,7 @@ import { Link } from "wouter";
 import { ExternalLink, MessageCircle } from "lucide-react";
 
 import { useLanguage } from "@/i18n/LanguageContext";
-import { dayText, inr, niceName, planLabel, reminderHref, type LicRow } from "@/lib/lic";
+import { dayText, inr, niceName, planLabel, reminderHref, monthText, type LicRow, type LicOlderItem } from "@/lib/lic";
 
 // LIC policies inside the My Policies list (founder, 2026-11-28). They come from LIC's own
 // sheets, not from a policy check, so they have no score, report, views or delete: the actions
@@ -124,6 +124,94 @@ export function LicMobileCards({ rows, advisor, onOpen }: { rows: LicRow[]; advi
           </div>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/** What the "Next premium" cell says for a policy on an older sheet only: never a due date. */
+function useOlderText() {
+  const { t, locale } = useLanguage();
+  return (r: LicOlderItem) => ({
+    note: t(`lic.last_on_${r.lastSheet.kind}`, { month: monthText(r.lastSheet.period, locale), batch: r.lastSheet.batch ?? 1 }),
+    premium: `${inr(r.instPrem, locale)}${r.mode ? ` · ${t(`lic.mode_${r.mode}`)}` : ""}`,
+  });
+}
+
+export function LicOlderTableRow({ r, showScore, showRecommendation, onOpen }: {
+  r: LicOlderItem;
+  showScore: boolean;
+  showRecommendation: boolean;
+  onOpen: () => void;
+}) {
+  const { t } = useLanguage();
+  const text = useOlderText()(r);
+  return (
+        <tr className="hover:bg-slate-50/60 transition-colors cursor-pointer" onClick={onOpen}>
+          <td className="px-6 py-4" data-label={t("policies.col_customer")} data-cell="title">
+            <div className="font-semibold text-slate-800">{niceName(r.holderName)}</div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">{t("lic.policy_no", { no: r.policyNo })}</div>
+          </td>
+          <td className="px-6 py-4" data-label={t("policies.col_type")}>
+            <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">
+              {t("layout.type_lic")}
+            </span>
+          </td>
+          <td className="px-6 py-4 text-slate-600" data-label={t("policies.col_insurer")}>
+            <div>LIC</div>
+            <div className="text-xs text-slate-500">{planLabel(r.planNo)}</div>
+          </td>
+          <td className="px-6 py-4" data-label={t("policies.col_next_premium")}>
+            <div className="text-sm font-semibold tabular-nums text-slate-800">{text.premium}</div>
+            <div className="text-xs text-slate-500">{text.note}</div>
+          </td>
+          {showScore && <td className="px-6 py-4" data-label={t("policies.col_score")}><span className="text-slate-300 text-sm">—</span></td>}
+          {showRecommendation && <td className="px-6 py-4" data-label={t("policies.col_recommendation")}><span className="text-slate-300 text-sm">—</span></td>}
+          <td className="px-6 py-4" data-label={t("policies.col_views")}><span className="text-slate-300 text-sm">—</span></td>
+          <td className="px-6 py-4" data-label={t("policies.col_actions")} data-cell="actions" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-end gap-1 max-md:w-full max-md:justify-start">
+              <Link
+                href={`/agent/lic/policy/${r.policyNo}`}
+                title={t("lic.open_details")}
+                aria-label={t("lic.open_details")}
+                className="inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded text-slate-500 hover:text-[#0D9488] hover:bg-teal-50"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </Link>
+            </div>
+          </td>
+        </tr>
+  );
+}
+
+export function LicOlderMobileCards({ rows, onOpen }: { rows: LicOlderItem[]; onOpen: (policyNo: string) => void }) {
+  const { t } = useLanguage();
+  const textOf = useOlderText();
+  if (rows.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-3">
+      {rows.map((r) => {
+        const text = textOf(r);
+        return (
+          <li key={`lic-older-${r.policyNo}`} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-base font-bold text-slate-900">{niceName(r.holderName)}</div>
+                <div className="text-sm text-slate-600">{planLabel(r.planNo)}</div>
+              </div>
+              <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold uppercase text-slate-600">{t("layout.type_lic")}</span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold tabular-nums text-slate-900">{text.premium}</span>
+              <span className="text-sm text-slate-600">{text.note}</span>
+            </div>
+            <div className="mt-3">
+              <button type="button" onClick={() => onOpen(r.policyNo)} className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700">
+                {t("lic.open_details")}
+              </button>
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }

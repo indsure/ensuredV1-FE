@@ -620,6 +620,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "Start with the Premium due list. When the Commission sheet comes, upload it too, and paid policies are marked **Paid**.",
             ],
           },
+          { t: "p", text: "After each upload IndSure tells you how many policies are new, how many were already here and are now updated, and how many it left alone because you already have a newer list. The same file cannot be added twice." },
           { t: "note", tone: "note", text: "Nothing is guessed. If any row of a sheet cannot be read, or the rows do not add up to the sheet's Grand Total, the sheet is not saved and nothing changes. Reading LIC sheets does not use a policy check." },
           { t: "h2", text: "What the list shows", id: "list" },
           {
@@ -631,6 +632,8 @@ export const DOC_SECTIONS: DocSection[] = [
               "**Paid**: shown in the commission sheet.",
               "Filter by status, or by how often the customer pays (**Monthly**, **Quarterly**, **Half-yearly**, **Yearly**). Search finds a name or policy number.",
               "Each policy shows its plan, its premium, since when it is unpaid, and how many premiums are owed. **Remind on WhatsApp** drafts a reminder in your name.",
+              "A policy that is on several of your sheets shows once, with the details from the newest month. When a new list updates it, the card says so, for example **Updated from Nov 2026 to Dec 2026**.",
+              "**Not on the (month) list**: policies from your older sheets that are not on your newest Premium due list. They show what the older sheet said, and are not counted as paid or not paid. LIC leaves a policy off a list when it is paid, not due that month or closed, so check with LIC.",
               "Press **Open details** to see the policy's details and every payment found in your commission sheets.",
             ],
           },
