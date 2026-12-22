@@ -140,7 +140,7 @@ npm run check
 
 ## 🔒 Privacy
 
-See `DATA_PROTECTION.md` for what is stored and how it is protected.
+Uploaded policies and their results are stored, so the owner can open them again.
 
 ## 📄 License
 

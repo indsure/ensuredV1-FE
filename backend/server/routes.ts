@@ -2083,8 +2083,7 @@ export async function registerRoutes(
 
   /* ── Retired: the old batch pipeline and switch recommendation ─────────
      Any signed-in user could run health audits through these with no check charged. The
-     handlers were deleted 2026-12-22; an old copy of the app that still calls one is
-     told plainly. */
+     handlers are gone; an old copy of the app that still calls one is told plainly. */
   app.post(
     ["/api/agent/create-batch", "/api/agent/add-client", "/api/agent/trigger-batch-process", "/api/agent/switch-recommendation"],
     (_req, res) => { res.status(410).json({ error: "This feature has been retired." }); },

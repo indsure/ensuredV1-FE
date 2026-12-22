@@ -206,12 +206,18 @@ function isJunkName(name) {
   return false;
 }
 
+// A missing list would quietly drop that insurer from hospitals.json, so stop before writing.
+const missing = Object.keys(INSURERS).filter((slug) => !fs.existsSync(path.join(RAW_DIR, `${slug}.txt`)));
+if (missing.length) {
+  console.error(`No list for: ${missing.join(", ")}. Nothing was written.`);
+  process.exit(1);
+}
+
 // ── 1. Parse every list ─────────────────────────────────────────────────────
 const all = [];
 const insurerMeta = [];
 for (const [slug, label] of Object.entries(INSURERS)) {
   const file = path.join(RAW_DIR, `${slug}.txt`);
-  if (!fs.existsSync(file)) { console.warn(`missing ${file}`); continue; }
   const { rows, listDate } = parseFile(slug, fs.readFileSync(file, "utf8"));
   const kept = rows.filter((r) => !isJunkName(r.name));
   insurerMeta.push({ slug, label, listDate, parsed: rows.length, junk: rows.length - kept.length });

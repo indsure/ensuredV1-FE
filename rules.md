@@ -98,7 +98,7 @@ A rule nobody verifies is a preference.
 | `react-router-dom` is in package.json | But unused in frontend | It may be a transitive dependency or legacy. Do not use it. |
 | Multiple "old" page files without `New` suffix | New pages have `New` appended (DashboardNew, PoliciesNew, etc.) | Old files are kept but not routed. Never route to them. |
 | `sach_debug.log` file in root | Used for streaming error debugging | Do not delete it; the server appends to it. |
-| No real knowledge base files in `backend/server/knowledge_base/` | `fetchFromInternalKB()` returns null; fallback wording is used | Analysis still works but confidence is lower. The KB directory exists for future use. |
+| No real knowledge base files in `backend/server/knowledge_base/` | `fetchFromInternalKB()` returns null; fallback wording is used | Analysis still works but confidence is lower. Add real insurer wording only, never a sample: whatever is there is given to the audit as official. |
 | `nodemailer` SMTP not configured in dev | Grievance endpoint logs a warning and skips email | This is expected in development. |
 
 ---
