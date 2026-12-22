@@ -95,7 +95,6 @@ A rule nobody verifies is a preference.
 | `AuthProvider` in `App.tsx` is a no-op stub | `const AuthProvider = ({ children }) => <>{children}</>` | Public user auth was archived. Do not implement consumer auth without a clear spec. |
 | `shared/policy.ts` is the only shared module | It is the ForensicAuditReport contract, imported by both trees | It used to exist twice, hand-copied, and had drifted. Add shared shapes here rather than copying them. |
 | `analysisJobs` Map is in-memory | DB-backed via `analysis_jobs` table with `persistJob()` | In-memory is cache only; DB is source of truth. On server restart, in-flight jobs are lost. |
-| Two PDF-parsing libraries (pdfjs-dist + pdf-parse) | Primary = pdfjs; pdf-parse = fallback | Some PDFs fail pdfjs; the two-stage fallback is intentional. |
 | `react-router-dom` is in package.json | But unused in frontend | It may be a transitive dependency or legacy. Do not use it. |
 | Multiple "old" page files without `New` suffix | New pages have `New` appended (DashboardNew, PoliciesNew, etc.) | Old files are kept but not routed. Never route to them. |
 | `sach_debug.log` file in root | Used for streaming error debugging | Do not delete it; the server appends to it. |

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Rebuilds the hospital network data from the insurer list text in
- * backend/server/data/insurance_networks/raw_text/*.txt.
+ * Rebuilds the hospital network data from a folder of insurer list text files
+ * (one <insurer>.txt each). The lists are 25 MB and only this script reads them,
+ * so they live outside the repo:
  *
- *   node backend/scripts/build-hospital-networks.mjs
+ *   node backend/scripts/build-hospital-networks.mjs <folder with the .txt lists>
  *
  * Writes backend/server/data/insurance_networks/hospitals.json, which is what
  * filter_engine.ts serves. The older insurance_hospital_networks.json had
@@ -17,7 +18,7 @@
  *  3. A hospital on ten networks was ten rows, and the page added them up.
  *     Here a hospital is one row that lists every insurer it takes.
  *
- * Re-run after replacing a raw_text file with a newer list.
+ * Re-run after replacing one of the lists with a newer one.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -25,7 +26,12 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "server", "data", "insurance_networks");
-const RAW_DIR = path.join(DATA_DIR, "raw_text");
+const RAW_DIR = process.argv[2] && path.resolve(process.argv[2]);
+// Stop before writing: with no lists, every insurer is skipped and hospitals.json would come out empty.
+if (!RAW_DIR || !fs.existsSync(path.join(RAW_DIR, "star_health.txt"))) {
+  console.error("Give the folder that holds the insurer list .txt files, for example star_health.txt.");
+  process.exit(1);
+}
 const OUT = path.join(DATA_DIR, "hospitals.json");
 
 /** Display names. A slug missing here is skipped, so a new list must be added on purpose. */

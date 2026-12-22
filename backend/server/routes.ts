@@ -3,12 +3,10 @@ import type { Server } from "http";
 import multer from "multer";
 import fs from "fs";
 import crypto from "crypto";
-import dns from "dns";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import { MASTER_AUDIT_PROMPT, PROMPT_VERSION } from "./promptTemplate";
-import { POLICY_EXTRACTION_PROMPT } from "./policyExtractionPrompt";
+import { PROMPT_VERSION } from "./promptTemplate";
 import { AIService } from "./services/aiService";
 import { runAnalysisPipeline, type CompanionDoc, type CompanionKind } from "./services/analysisPipeline";
 import { extractStructuredData } from "./services/dataExtraction";
@@ -20,9 +18,9 @@ import {
 } from "./services/extractionFields";
 import { changeInsuranceType, loadPolicyValueRows, saveExtractedData } from "./services/policyValueStore";
 import { extractWordingProfile, hashText } from "./services/wordingCompare";
-import { logGeminiUsage, extractUsage, hashActor } from "./services/geminiUsage";
+import { logGeminiUsage, extractUsage } from "./services/geminiUsage";
 import { buildComparison, compareMany, type WordingProfile } from "./types/wordingProfile";
-import { filterHospitalNetwork, getHospital, getHospitalSamples, getNetworkMeta, HOSPITAL_KINDS, isKnownInsurer, isKnownPlace, nearestPincode, searchHospitals, type HospitalKind } from "./data/insurance_networks/filter_engine";
+import { getHospital, getNetworkMeta, HOSPITAL_KINDS, isKnownInsurer, isKnownPlace, nearestPincode, searchHospitals, type HospitalKind } from "./data/insurance_networks/filter_engine";
 import { saveHolderAndLink } from "./services/customerLink";
 import { shareDetails } from "../../shared/dataEntryShare";
 import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type OwnedTable } from "./services/accountData";
@@ -259,27 +257,7 @@ function stripInternal<T>(reportData: T): T {
   return rest as T;
 }
 
-/* ---------- PDF RENDER CONCURRENCY CAP ---------- */
-
-// Headless Chromium is heavy. This unauthenticated endpoint must never be able
-// to launch an unbounded number of browsers (memory/CPU DoS). We allow at most
-// MAX_CONCURRENT_PDF_RENDERS in flight at once; anything beyond that is rejected
-// with 429 BEFORE a browser is launched. The counter is decremented in a
-// `finally` on the render path so a thrown/hung render can't leak a slot.
-const MAX_CONCURRENT_PDF_RENDERS = 2;
-let activePdfRenders = 0;
-
 /* ---------- PER-ROUTE RATE LIMITERS ---------- */
-
-// Strict limiter for the unauthenticated headless-browser PDF endpoint: at most
-// 10 renders / 10 minutes / IP, on top of the global limiter.
-const pdfRateLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Too many PDF requests. Please wait a few minutes and try again." },
-});
 
 // Consumer uploads (/api/me/analyze). Runs AFTER the sign-in check, so it counts per
 // account: one IP is often shared by a whole family, an office, or every Jio phone
@@ -510,7 +488,6 @@ async function checksRunThisYear(userId: string, where: "type" | "not_health", i
 // The balance is refilled monthly by plan + billing cycle in refillOcrAllowance
 // (index.ts); here we only lazily seed it on first use and consume on success.
 const OCR_MONTHLY_ALLOWANCE: Record<string, number> = { free: 20, agent: 50, agency: 50 };
-const OCR_BANK_CAP = 600; // annual-billing carryover ceiling (used by the refill job)
 
 function ocrAllowanceFor(plan: string | null | undefined): number {
   return OCR_MONTHLY_ALLOWANCE[(plan || "free").toLowerCase()] ?? OCR_MONTHLY_ALLOWANCE.free;
@@ -1434,37 +1411,6 @@ export async function registerRoutes(
     });
   });
 
-  /* ── Public: Policy Extraction (archived) ────────────────────────────── */
-
-  app.post(
-    "/api/extract-policy",
-    (req, res, next) => {
-      upload.single("policy_pdf")(req, res, (err: any) => {
-        if (err) {
-          console.error("MULTER ERROR:", err);
-          return res
-            .status(400)
-            .json({ error: "File upload failed: " + (err.message || "Unknown error") });
-        }
-        next();
-      });
-    },
-    async (req, res) => {
-      // This extraction pipeline is archived. It previously ran a full (billed)
-      // OCR pass before returning an error — pure wasted spend. Return 410 Gone
-      // immediately without running any extraction. The multer middleware above
-      // still consumes the upload; clean up any temp file it wrote.
-      try {
-        if (req.file?.path && fs.existsSync(req.file.path)) {
-          fs.unlinkSync(req.file.path);
-        }
-      } catch (cleanupErr: any) {
-        console.warn("[extract-policy] temp file cleanup failed:", cleanupErr?.message);
-      }
-      return res.status(410).json({ error: "gone" });
-    }
-  );
-
   /* ── Public: Cashless hospital finder (/find-provider) ─────────────── */
 
   // Insurers, list dates, and the states and cities that have hospitals. Changes
@@ -1554,36 +1500,6 @@ export async function registerRoutes(
     res.json(found);
   });
 
-  // Old /find-provider page (still on main / indsure.in) loads sample names per
-  // card from here. Remove once main has the new page.
-  app.get("/api/hospitals/samples", (req, res) => {
-    const city = typeof req.query.city === "string" ? req.query.city.slice(0, 60) : undefined;
-    const pincode = typeof req.query.pincode === "string" && /^\d{6}$/.test(req.query.pincode) ? req.query.pincode : undefined;
-    const limit = Number.parseInt(String(req.query.limit ?? "10"), 10);
-    res.json(getHospitalSamples({ city, pincode, limit: Number.isFinite(limit) ? limit : 10 }));
-  });
-
-  /* ── Public: Hospital Network Filter ────────────────────────────────── */
-
-  app.get("/api/hospitals/filter", async (req, res) => {
-    try {
-      const { state, city, pincode } = req.query;
-
-      const result = filterHospitalNetwork({
-        state: state as string | undefined,
-        city: city as string | undefined,
-        pincode: pincode as string | undefined,
-      });
-
-      res.json(result);
-    } catch (error: any) {
-      console.error("[Hospital Filter] Error:", error);
-      res.status(500).json({
-        error: "Failed to filter hospital network data",
-      });
-    }
-  });
-
   /* ── Public: Get Shared Report ───────────────────────────────────────── */
 
   app.get("/api/public-report/:uuid", async (req, res) => {
@@ -1619,150 +1535,6 @@ export async function registerRoutes(
     } catch (err: any) {
       console.error("PUBLIC REPORT ERROR:", err.message, err.stack);
       res.status(500).json({ error: "Internal Server Error" });
-    }
-  });
-
-  /* ── Public: PDF Generation ──────────────────────────────────────────── */
-
-  app.get("/api/generate-pdf/test", (req, res) => {
-    res.json({ status: "PDF endpoint is registered and working" });
-  });
-
-  app.post("/api/generate-pdf", pdfRateLimiter, async (req, res) => {
-    // Bound total concurrent headless-browser renders. Reject early (before we
-    // ever launch Chromium) so a burst of requests can't exhaust memory/CPU.
-    if (activePdfRenders >= MAX_CONCURRENT_PDF_RENDERS) {
-      return res.status(429).json({
-        error: "PDF service is busy. Please try again in a moment.",
-      });
-    }
-
-    try {
-      let { url } = req.body;
-
-      if (!url) {
-        return res.status(400).json({ error: "URL is required" });
-      }
-
-      if (!url.startsWith("http://") && !url.startsWith("https://")) {
-        // Relative URL: expand against the request host purely to form an
-        // absolute URL. The Host header is attacker-controlled, so this does NOT
-        // grant trust — the resulting host must still pass the static allowlist
-        // below, which is built only from env/hardcoded values.
-        const protocol = req.protocol;
-        const host = req.get("host");
-        url = `${protocol}://${host}${url}`;
-      }
-
-      // SSRF guard: only render pages on our own / known hosts, and never reach
-      // internal addresses in production. The legitimate use is rendering our
-      // own report pages, which are always same-origin or a configured domain.
-      let parsedUrl: URL;
-      try {
-        parsedUrl = new URL(url);
-      } catch {
-        return res.status(400).json({ error: "Invalid URL" });
-      }
-      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-        return res.status(400).json({ error: "Invalid URL protocol" });
-      }
-
-      // Allowlist is built ONLY from static/env sources. The client-supplied
-      // Host header is deliberately NOT trusted here: trusting it would let any
-      // caller set Host to an arbitrary value and defeat the allowlist entirely.
-      const allowedHosts = new Set<string>();
-      [process.env.PUBLIC_URL, ...(process.env.CORS_ORIGIN || "").split(",")]
-        .filter(Boolean)
-        .forEach((u) => { try { allowedHosts.add(new URL(u!.trim()).host); } catch { /* ignore */ } });
-      ["indsure.in", "www.indsure.in", "beta.indsure.in"].forEach((h) => {
-        allowedHosts.add(h);
-        allowedHosts.add(`https://${h}`.replace("https://", ""));
-      });
-
-      // Reusable private-range test, applied to both the literal hostname and
-      // (below) the DNS-resolved IP to defeat DNS rebinding.
-      // Cloud metadata, link-local, loopback and RFC1918 ranges are ALWAYS
-      // blocked — never depend on NODE_ENV here (this box runs as "development").
-      const isPrivateHost = (h: string): boolean => {
-        const host = h.toLowerCase();
-        return (
-          /^(127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0)/.test(host) ||
-          /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-          /^(::1|fc00:|fd00:|fe80:)/.test(host) ||
-          host === "localhost" ||
-          host === "metadata.google.internal"
-        );
-      };
-
-      const hostname = parsedUrl.hostname.toLowerCase();
-
-      if (isPrivateHost(hostname)) {
-        return res.status(400).json({ error: "Target host not allowed" });
-      }
-      // Only render pages on our own / explicitly-allowed hosts.
-      if (!allowedHosts.has(parsedUrl.host)) {
-        return res.status(400).json({ error: "Target host not allowed" });
-      }
-
-      // Anti-rebinding: resolve the hostname and re-check the actual IP against
-      // the private ranges. An allowlisted name that resolves to an internal IP
-      // is rejected. Best-effort — DNS failures fall through to the launch (the
-      // navigation itself will then simply fail), so the happy path is intact.
-      try {
-        const resolved = await dns.promises.lookup(hostname, { all: true });
-        if (resolved.some((r) => isPrivateHost(r.address))) {
-          return res.status(400).json({ error: "Target host not allowed" });
-        }
-      } catch {
-        /* DNS lookup failed — do not block the happy path on resolver hiccups */
-      }
-
-      const { chromium } = await import("playwright");
-
-      activePdfRenders++;
-      let browser: import("playwright").Browser | null = null;
-      try {
-        browser = await chromium.launch({
-          headless: true,
-          args: ["--no-sandbox", "--disable-setuid-sandbox"],
-        });
-
-        const page = await browser.newPage();
-        await page.setViewportSize({ width: 1200, height: 1600 });
-        // Hard navigation timeout: never wait indefinitely on a hung/slow page.
-        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
-        await page.evaluate(() => document.fonts.ready);
-        await page.waitForLoadState("domcontentloaded");
-        await page.waitForTimeout(1000);
-
-        const pdfBuffer = await page.pdf({
-          format: "A4",
-          printBackground: true,
-          margin: { top: "1cm", right: "1cm", bottom: "1cm", left: "1cm" },
-          preferCSSPageSize: false,
-          scale: 0.8,
-          displayHeaderFooter: false,
-        });
-
-        res.setHeader("Content-Type", "application/pdf");
-        res.setHeader(
-          "Content-Disposition",
-          `attachment; filename="IndSure-report.pdf"`
-        );
-        res.send(pdfBuffer);
-      } finally {
-        // Bulletproof cleanup: the browser is ALWAYS closed and the concurrency
-        // slot ALWAYS released, even if navigation hung/threw above.
-        if (browser) await browser.close().catch(() => { });
-        activePdfRenders--;
-      }
-    } catch (error: any) {
-      console.error("[PDF] PDF generation error:", error);
-      res.status(500).json({
-        error: error.message || "PDF generation failed",
-        details:
-          process.env.NODE_ENV === "development" ? error.stack : undefined,
-      });
     }
   });
 
@@ -2308,356 +2080,14 @@ export async function registerRoutes(
     }
   });
 
-  /* ── Agent: Update Profile ───────────────────────────────────────────── */
-
-  app.patch("/api/agent/update-profile", async (req, res) => {
-    const agentId = await verifyJwt(req, res);
-    if (!agentId) return;
-
-    const { full_name, phone_number, city } = req.body;
-
-    try {
-      const result = await pool.query(
-        `UPDATE agents
-         SET full_name = COALESCE($1, full_name),
-             phone     = COALESCE($2, phone),
-             city      = COALESCE($3, city)
-         WHERE id = $4
-         RETURNING *`,
-        [full_name ?? null, phone_number ?? null, city ?? null, agentId]
-      );
-
-      if (result.rowCount === 0) {
-        return res.status(404).json({ error: "Agent not found" });
-      }
-
-      res.json(result.rows[0]);
-    } catch (error: any) {
-      console.error("Error updating agent profile:", error);
-      res.status(500).json({ error: "Internal server error" });
-    }
-  });
-
   /* ── Retired: the old batch pipeline and switch recommendation ─────────
-     No screen calls these any more, but they stayed live: any signed-in user could run
-     health audits with no check charged, and trigger-batch-process fetched whatever
-     pdf_url it was given from the server. Registered first, so the old handlers below
-     never run. Delete them for good once this has been live a while. */
+     Any signed-in user could run health audits through these with no check charged. The
+     handlers were deleted 2026-12-22; an old copy of the app that still calls one is
+     told plainly. */
   app.post(
     ["/api/agent/create-batch", "/api/agent/add-client", "/api/agent/trigger-batch-process", "/api/agent/switch-recommendation"],
     (_req, res) => { res.status(410).json({ error: "This feature has been retired." }); },
   );
-
-  /* ── Agent: Create Batch ─────────────────────────────────────────────── */
-
-  app.post("/api/agent/create-batch", async (req, res) => {
-    try {
-      const agentId = await verifyJwt(req, res);
-      if (!agentId) return;
-
-      const { total_count } = req.body;
-      if (!total_count) {
-        return res.status(400).json({ error: "Missing total_count" });
-      }
-
-      const result = await pool.query(
-        `INSERT INTO batch_uploads (agent_id, total, processed_count, status)
-         VALUES ($1, $2, 0, 'pending')
-         RETURNING id, agent_id, total, processed_count, status, created_at`,
-        [agentId, total_count]
-      );
-
-      return res.json(result.rows[0]);
-    } catch (err: any) {
-      console.error("Create batch error:", err);
-      res.status(500).json({ error: err.message || "Failed to create batch" });
-    }
-  });
-
-  /* ── Agent: Add Client ───────────────────────────────────────────────── */
-
-  app.post("/api/agent/add-client", async (req, res) => {
-    try {
-      const agentId = await verifyJwt(req, res);
-      if (!agentId) return;
-
-      const { batch_id, policy_name, pdf_url } = req.body;
-      if (!batch_id || !pdf_url) {
-        return res.status(400).json({ error: "Missing required fields" });
-      }
-
-      // Ensure the batch belongs to the caller before attaching a client to it.
-      const batchCheck = await pool.query(
-        "SELECT id FROM batch_uploads WHERE id = $1 AND agent_id = $2",
-        [batch_id, agentId]
-      );
-      if (batchCheck.rows.length === 0) {
-        return res.status(404).json({ error: "Batch not found" });
-      }
-
-      const result = await pool.query(
-        `INSERT INTO clients (agent_id, batch_id, policy_name, pdf_url, status)
-         VALUES ($1, $2, $3, $4, 'pending')
-         RETURNING id`,
-        [agentId, batch_id, policy_name || "Unknown Policy", pdf_url]
-      );
-
-      return res.json(result.rows[0]);
-    } catch (err: any) {
-      console.error("Add client error:", err);
-      res.status(500).json({ error: err.message || "Failed to add client" });
-    }
-  });
-
-  /* ── Agent: Trigger Batch Processing ────────────────────────────────── */
-
-  app.post("/api/agent/trigger-batch-process", async (req, res) => {
-    const agentId = await verifyJwt(req, res);
-    if (!agentId) return;
-
-    const { batchId } = req.body;
-    if (!batchId) return res.status(400).json({ error: "batchId is required" });
-
-    res.json({ status: "started", batchId });
-
-    (async () => {
-      try {
-
-        // ATOMIC CLAIM: flip pending -> processing in a single statement and take
-        // only the rows THIS call actually claimed. If trigger-batch-process is
-        // fired twice for the same batch (double-submit, client retry on the
-        // fire-and-forget request, remount), the second run's UPDATE matches no
-        // 'pending' rows and returns [], so nothing is audited twice. Scoped to
-        // the caller's agent_id so a batch id can't be processed cross-agent.
-        const clientsRes = await pool.query(
-          `UPDATE clients SET status = 'processing'
-             WHERE batch_id = $1 AND agent_id = $2 AND status = 'pending'
-           RETURNING *`,
-          [batchId, agentId]
-        );
-        const clients = clientsRes.rows;
-
-        for (const client of clients) {
-          try {
-            let downloadUrl = client.pdf_url;
-
-            if (
-              downloadUrl &&
-              downloadUrl.includes("/storage/v1/object/sign/")
-            ) {
-              try {
-                const urlParsed = new URL(downloadUrl);
-                const pathMatch = urlParsed.pathname.match(
-                  /\/object\/sign\/([^?]+)/
-                );
-                if (pathMatch) {
-                  const [bucket, ...rest] = pathMatch[1].split("/");
-                  const storagePath = rest.join("/");
-                  const { data: freshSign, error: signErr } =
-                    await supabaseAdmin.storage
-                      .from(bucket)
-                      .createSignedUrl(storagePath, 60 * 60);
-                  if (!signErr && freshSign?.signedUrl) {
-                    downloadUrl = freshSign.signedUrl;
-                  }
-                }
-              } catch (e) {
-                console.warn(
-                  `[Batch ${batchId}] Could not refresh signed URL, using original.`,
-                  e
-                );
-              }
-            }
-
-            const storageRes = await fetch(downloadUrl);
-            if (!storageRes.ok)
-              throw new Error(`Failed to download PDF: ${storageRes.statusText}`);
-            const buffer = await storageRes.arrayBuffer();
-
-            if (!fs.existsSync("uploads"))
-              fs.mkdirSync("uploads", { recursive: true });
-            const tempFilePath = `uploads/temp-${client.id}.pdf`;
-            fs.writeFileSync(tempFilePath, Buffer.from(buffer));
-            const batchSource: TextSource = { fromScan: false };
-            const policyText = await extractPolicyText({
-              path: tempFilePath,
-              mimetype: "application/pdf",
-            } as any, undefined, batchSource);
-            fs.unlinkSync(tempFilePath);
-
-            const analysisResult = await runAnalysisPipeline(policyText, "health", {
-              route: "/api/agent/trigger-batch-process",
-              sourceType: "agent",
-              actorId: agentId,
-              clientId: client.id,
-            });
-
-            if (analysisResult.status === "completed") {
-              const r = analysisResult.result;
-              const meta = analysisResult.metadata || {};
-              await pool.query(
-                `UPDATE clients SET
-                  status = 'done',
-                  score = $2,
-                  flaws = $3,
-                  report_data = $4,
-                  policyholder_name = $5,
-                  insurer = $6,
-                  sum_insured = $7,
-                  expiry_date = $8
-                 WHERE id = $1`,
-                [
-                  client.id,
-                  r.audit_score?.score || 0,
-                  JSON.stringify(r.final_verdict?.key_failure_points || []),
-                  JSON.stringify(batchSource.fromScan ? { ...r, [READ_FROM_SCAN_KEY]: true } : r),
-                  r.identity?.insured_names?.[0] || null,
-                  meta.insurer || null,
-                  r.coverage_structure?.base_sum_insured || null,
-                  r.policy_timeline?.policy_expiry_date || null,
-                ]
-              );
-              await saveHolderAndLink({
-                clientId: client.id,
-                agentId,
-                holder: analysisResult.holder,
-                holderName: r.identity?.insured_names?.[0] || null,
-              });
-            } else {
-              await pool.query(
-                "UPDATE clients SET status = 'error', error_message = $2 WHERE id = $1",
-                [client.id, analysisResult.error]
-              );
-            }
-
-            await pool.query(
-              "UPDATE batch_uploads SET processed_count = processed_count + 1 WHERE id = $1",
-              [batchId]
-            );
-          } catch (clientErr: any) {
-            console.error(
-              `[Batch ${batchId}] Error processing client ${client.id}:`,
-              clientErr
-            );
-            await pool.query(
-              "UPDATE clients SET status = 'error', error_message = $2 WHERE id = $1",
-              [client.id, clientErr.message]
-            );
-          }
-        }
-
-        await pool.query(
-          "UPDATE batch_uploads SET status = 'done' WHERE id = $1",
-          [batchId]
-        );
-
-        const batchInfo = await pool.query(
-          "SELECT agent_id, total FROM batch_uploads WHERE id = $1",
-          [batchId]
-        );
-        if (batchInfo.rows[0]) {
-          await pool.query(
-            "INSERT INTO notifications (agent_id, message, type, link) VALUES ($1, $2, $3, $4)",
-            [
-              batchInfo.rows[0].agent_id,
-              `Your ${batchInfo.rows[0].total} policies have been analyzed. View results →`,
-              "analysis_complete",
-              "/agent/dashboard",
-            ]
-          );
-        }
-
-      } catch (batchErr: any) {
-        console.error(`[Batch ${batchId}] Batch processing failed:`, batchErr);
-      }
-    })();
-  });
-
-  /* ── Agent: Switch Recommendation ───────────────────────────────────── */
-
-  app.post("/api/agent/switch-recommendation", async (req, res) => {
-    const agentId = await verifyJwt(req, res);
-    if (!agentId) return;
-
-    const { client_id } = req.body;
-    if (!client_id)
-      return res.status(400).json({ error: "client_id is required" });
-
-    try {
-      const clientRes = await pool.query(
-        "SELECT agent_id, insurer, flaws, score FROM clients WHERE id = $1 AND agent_id = $2",
-        [client_id, agentId]
-      );
-
-      if (clientRes.rows.length === 0) {
-        return res.status(404).json({ error: "Client not found" });
-      }
-
-      recordAccess(req, agentId, client_id, "view_client");
-      const client = clientRes.rows[0];
-
-      const empanelRes = await pool.query(
-        "SELECT insurer_name FROM empanelments WHERE agent_id = $1",
-        [client.agent_id]
-      );
-      const empanelledInsurers = empanelRes.rows.map((r) => r.insurer_name);
-
-      const flaws =
-        typeof client.flaws === "string"
-          ? JSON.parse(client.flaws)
-          : client.flaws || [];
-
-      const systemPrompt = `You are an expert health insurance advisor. Given a client's current policy flaws, recommend the single best alternative policy.
-Prioritize: no room rent cap, no co-payment, full restoration.
-Available empanelled insurers for this advisor: ${empanelledInsurers.join(", ") || "all major Indian insurers"}.
-If no empanelled insurer has a better option, broaden to all major Indian insurers (Star, Care, Niva Bupa, HDFC Ergo, ICICI Lombard).
-Return ONLY a JSON object:
-{
-  "recommended_insurer": string,
-  "recommended_plan": string,
-  "improvements": string[],
-  "premium_delta": string,
-  "confidence": "high" | "medium"
-}`;
-
-      const userContent = `Current Insurer: ${client.insurer || "Unknown"}
-Current Score: ${client.score || 0}/100
-Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
-
-      const aiResponse = await AIService.generateContent(
-        systemPrompt,
-        userContent,
-        undefined,
-        { feature: "switch_reco", route: "/api/agent/switch-recommendation", sourceType: "agent", actorId: agentId }
-      );
-
-      let recommendation: any;
-      try {
-        const cleaned = aiResponse.replace(/```json|```/g, "").trim();
-        recommendation = JSON.parse(cleaned);
-      } catch (parseErr) {
-        console.error("Failed to parse switch recommendation:", aiResponse);
-        return res
-          .status(500)
-          .json({ error: "Failed to generate recommendation" });
-      }
-
-      return res.json(recommendation);
-    } catch (err: any) {
-      console.error("Switch recommendation error:", err);
-      return res.json({
-        recommended_insurer: "Niva Bupa",
-        recommended_plan: "ReAssure 2.0",
-        improvements: [
-          "No room rent capping",
-          "Unlimited restoration",
-          "Zero co-payment",
-        ],
-        premium_delta: "~₹2,000/yr more",
-        confidence: "medium",
-      });
-    }
-  });
 
   /* ── Agent: Upload a policy onto a LEAD (light, OCR-optional) ─────────────
    * Stores a prospect's existing policy file against an agent_leads row and,
@@ -3751,70 +3181,6 @@ Current Flaws: ${JSON.stringify(flaws.slice(0, 5))}`;
     } catch (err: any) {
       console.error("claim extend error:", err);
       return res.status(500).json({ error: "Could not extend" });
-    }
-  });
-
-  /* ── Agent: Create Public Report ─────────────────────────────────────── */
-
-  app.post("/api/agent/public-report", async (req, res) => {
-    const callerId = await verifyJwt(req, res);
-    if (!callerId) return;
-
-    const { client_id, recommendation_data } = req.body;
-    if (!client_id || !recommendation_data) {
-      return res
-        .status(400)
-        .json({ error: "client_id and recommendation_data are required" });
-    }
-
-    try {
-      const clientRes = await pool.query(
-        "SELECT agent_id FROM clients WHERE id = $1 AND agent_id = $2",
-        [client_id, callerId]
-      );
-      if (clientRes.rows.length === 0)
-        return res.status(404).json({ error: "Client not found" });
-      const agentId = clientRes.rows[0].agent_id;
-
-      const insertRes = await pool.query(
-        "INSERT INTO public_reports (client_id, agent_id, report_data, report_type, is_active) VALUES ($1, $2, $3, 'switch', true) RETURNING id",
-        [client_id, agentId, JSON.stringify(recommendation_data)]
-      );
-
-      return res.json({ uuid: insertRes.rows[0].id });
-    } catch (err: any) {
-      console.error("ERROR in public-report creation:", err);
-      res.status(500).json({ error: "Internal Server Error" });
-    }
-  });
-
-  /* ── Agent: Delete Client ────────────────────────────────────────────── */
-
-  app.delete("/api/agent/delete-client/:id", async (req, res) => {
-    try {
-      const agentId = await verifyJwt(req, res);
-      if (!agentId) return;
-
-      const { id } = req.params;
-      // No page calls this any more, but while it exists it must not leave the
-      // policy's files behind. See DELETE /api/agent/policies/:id.
-      const keys = await policyFileKeys(agentId, id);
-      if (keys.length > 0) {
-        const { error } = await supabaseAdmin.storage.from(PDF_BUCKET).remove(keys);
-        if (error) return res.status(502).json({ error: "FILE_DELETE_FAILED" });
-      }
-      const result = await pool.query(
-        "DELETE FROM clients WHERE id = $1 AND agent_id = $2",
-        [id, agentId]
-      );
-      if (result.rowCount === 0) {
-        return res.status(404).json({ error: "Client not found" });
-      }
-      recordAccess(req, agentId, id, "delete_client");
-      return res.json({ success: true });
-    } catch (err: any) {
-      console.error("Delete client error:", err);
-      res.status(500).json({ error: "Failed to delete client" });
     }
   });
 
