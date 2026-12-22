@@ -24,7 +24,7 @@ import { toast } from "@/hooks/use-toast"
 import { useLanguage } from "@/i18n/LanguageContext"
 import { dateLocale, tOr } from "@/i18n"
 import { HasTypeFilter, HAS_TYPE_OFF, matchesHasType, type HasTypeValue } from "@/components/agent/HasTypeFilter"
-import { CustomDateFilter } from "@/components/agent/CustomDateFilter"
+import { CustomDateButton, CustomDateFilter } from "@/components/agent/CustomDateFilter"
 import { useCustomDates } from "@/hooks/useCustomDates"
 import { inDays } from "@/lib/dateRange"
 import { PoliciesMobileList } from "@/components/agent/PoliciesMobileList"
@@ -214,8 +214,8 @@ function SwitchCell({ shouldSwitch, reportData: rawData }: { shouldSwitch: boole
   );
 }
 
-/** "expiring" and "custom" read the date in the Next Premium column. */
-type FilterTab = "all" | "expiring" | "custom" | "switch" | "healthy";
+/** "expiring" reads the date in the Next Premium column. */
+type FilterTab = "all" | "expiring" | "switch" | "healthy";
 /** "expiry" sorts by the Next Premium column's date. */
 type SortKey = "expiry" | "score" | "name" | "value" | "cover" | "count";
 
@@ -483,14 +483,13 @@ export default function PoliciesNew() {
     // LIC rows count in All and in Expiring Soon (premium not paid and due within the window,
     // overdue included); they carry no health verdict, so never in Switch or Healthy.
     const licExpiring = licTyped.filter(r => licIsDueSoon(r, licToday)).length;
-    const custom = dates.active ? typed.filter(inCustom).length + licTyped.filter(licInCustom).length : null;
-    return { total: typed.length + licTyped.length + licOlderTyped.length, expiringSoon: expiringSoon + licExpiring, custom, shouldSwitch, healthy };
-  }, [typed, nextDays, licTyped, licOlderTyped, licToday, dates.active, inCustom, licInCustom]);
+    return { total: typed.length + licTyped.length + licOlderTyped.length, expiringSoon: expiringSoon + licExpiring, shouldSwitch, healthy };
+  }, [typed, nextDays, licTyped, licOlderTyped, licToday]);
 
   /* A tab or sort picked in one view may not exist in the next (Should Switch
      has no meaning on Motor). Fall back instead of showing an empty list. */
   const tabKeys: FilterTab[] = healthVerdicts ? ["all", "expiring", "switch", "healthy"] : ["all", "expiring"];
-  const activeTab: FilterTab = dates.on ? "custom" : tabKeys.includes(tab) ? tab : "all";
+  const activeTab: FilterTab = tabKeys.includes(tab) ? tab : "all";
   const activeSort: SortKey = !showScoreFor(typeFilter) && sort === "score" ? "expiry" : sort;
 
   /* Per policy: yearly premium and cover, by the same rules as the Customers
@@ -643,10 +642,9 @@ export default function PoliciesNew() {
   const emptyText = search ? t("common.no_results_for", { query: search })
     : (hasType.type || brokerFilter) ? t("policies.no_match_filter")
     : dates.active ? t("dates.none") : t("policies.empty_category");
-  const tabs: { key: FilterTab; label: string; count: number | null }[] = [
+  const tabs: { key: FilterTab; label: string; count: number }[] = [
     { key: "all", label: t("policies.tab_all"), count: stats.total },
     { key: "expiring", label: t("policies.tab_expiring"), count: stats.expiringSoon },
-    { key: "custom", label: t("dates.custom"), count: stats.custom },
     ...(healthVerdicts
       ? [
           { key: "switch" as FilterTab, label: t("policies.tab_switch"), count: stats.shouldSwitch },
@@ -786,8 +784,8 @@ export default function PoliciesNew() {
                 <button
                   key={tb.key}
                   onClick={() => {
-                    if (tb.key === "custom") { if (!dates.on) dates.open(); return; }
-                    if (dates.on) dates.close();
+                    // Expiring Soon is a period of its own, so it replaces the picked dates.
+                    if (tb.key === "expiring" && dates.on) dates.close();
                     setTab(tb.key);
                   }}
                   className={`flex flex-none min-h-10 sm:min-h-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
@@ -795,19 +793,24 @@ export default function PoliciesNew() {
                   }`}
                 >
                   {tb.label}
-                  {tb.count !== null && <span className={`rounded-full px-1.5 py-0.5 text-xs font-black ${activeTab === tb.key ? "bg-slate-100 text-slate-600" : "text-slate-400"}`}>
+                  <span className={`rounded-full px-1.5 py-0.5 text-xs font-black ${activeTab === tb.key ? "bg-slate-100 text-slate-600" : "text-slate-400"}`}>
                     {tb.count}
-                  </span>}
+                  </span>
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <CustomDateButton on={dates.on} onClick={() => {
+                if (dates.on) { dates.close(); return; }
+                if (activeTab === "expiring") setTab("all");
+                dates.open();
+              }} />
               <input
                 type="search"
                 placeholder={t("policies.search_placeholder")}
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="min-w-0 flex-1 sm:w-56 rounded-lg border border-slate-200 px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D9488]/30"
+                className="order-first min-w-0 basis-full sm:order-none sm:basis-auto sm:w-56 rounded-lg border border-slate-200 px-3 py-2 sm:py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D9488]/30"
               />
               <select
                 value={activeSort}

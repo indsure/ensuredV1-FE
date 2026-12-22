@@ -585,7 +585,8 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "**At the top**: how many policies you have checked, how many expire in the next 30 days, and how many should switch.",
               "**Type filters**: All types, Health, Motor, **LIC**, Travel, Property, Fire, Marine and more. **Life and term** opens the Life section. Policies from your LIC sheets show in this list too, and the **LIC** filter shows only them.",
-              "**Tabs**: All, **Expiring Soon**, **Custom date**, **Should Switch** and **Healthy**. **Custom date** shows policies whose next premium date is between the two dates you pick. It can be any period.",
+              "**Tabs**: All, **Expiring Soon**, **Should Switch** and **Healthy**.",
+              "**Custom date**, beside Search, shows policies whose next premium date is between the two dates you pick. It can be any period.",
               "**Each row**: the customer, type, insurer, next premium date, score, a **Keep** or **Switch** recommendation, and whether the customer has viewed the shared report.",
               "The icons at the end of a row draft a WhatsApp message, open the policy, download the original, share it or delete it. On a phone, open the policy for these.",
               "**Search** finds a name, plan, phone, policy number or vehicle number.",

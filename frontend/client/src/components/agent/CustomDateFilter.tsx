@@ -1,10 +1,22 @@
-import { X } from "lucide-react";
+import { CalendarDays, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { DayRange } from "@/lib/dateRange";
 
 const box = "h-12 w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0D9488]/40 sm:w-44";
+
+/** Opens and closes the From and To boxes. Sits beside Search: a date is a filter, not a tab. */
+export function CustomDateButton({ on, onClick }: { on: boolean; onClick: () => void }) {
+  const { t } = useLanguage();
+  return (
+    <button type="button" aria-expanded={on} onClick={onClick}
+      className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-semibold sm:min-h-9 ${
+        on ? "border-[#0D9488] bg-[#0D9488]/10 text-[#0F766E]" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-800"}`}>
+      <CalendarDays size={16} aria-hidden /> {t("dates.custom")}
+    </button>
+  );
+}
 
 /** From and To. Any period: no longest span, past or future, either box may stay empty. */
 export function CustomDateFilter({ range, onChange, label, note, children }: {
