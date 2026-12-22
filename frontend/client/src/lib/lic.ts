@@ -32,6 +32,25 @@ export interface LicRow {
   chosenTerm: number | null;
   /** The customer this policy is linked to (migration 045), or null. */
   customerId?: string | null;
+  /** The month of the due list this policy was on before the newest one, or null. */
+  previousPeriod?: string | null;
+}
+
+/** A policy on an older sheet only (not on the newest due list): no paid or unpaid status. */
+export interface LicOlderPolicy {
+  policyNo: string;
+  holderName: string;
+  planNo: number;
+  mode: LicMode | null;
+  instPrem: number;
+  term: number | null;
+  commenced: string;
+  flag: string | null;
+  lastSheet: { kind: LicSheetKind; period: string; batch: number | null };
+  lastDue: { period: string; fup: string; dueCount: number; totalPrem: number } | null;
+  lastPaid: { dueDate: string; adjDate: string; premium: number } | null;
+  sheetCount: number;
+  customerId?: string | null;
 }
 
 export interface LicCount { count: number; amount: number }
@@ -62,6 +81,8 @@ export interface LicOverview {
   uploads: LicUpload[];
   rows: LicRow[];
   totals: LicTotals | null;
+  /** Policies on older sheets only, each once from its newest sheet. Missing on an older server. */
+  older?: LicOlderPolicy[];
   today?: string;
 }
 
@@ -96,7 +117,8 @@ export interface LicSavedPolicy {
   mode: LicMode | null;
   premium: number | null;
   maturity: string | null;
-  source: LicSavedBond["source"];
+  /** "sheet": nothing saved, known from an older LIC sheet only. */
+  source: LicSavedBond["source"] | "sheet";
   confirmedAt: string | null;
   customerId: string | null;
   /** On an older Premium Due list or a Commission sheet (not this month's due list). */
@@ -121,20 +143,53 @@ export async function fetchSavedDetails(): Promise<LicSavedDetails[]> {
  * two pages always agree.
  */
 export interface LicSavedItem extends LicSavedPolicy {
+  /** The newest LIC sheet that carries it, when one does. */
+  lastSheet?: LicOlderPolicy["lastSheet"] | null;
   yearly: number | null;
   matured: boolean;
   /** Sum assured while in force (null when not saved or matured). */
   cover: number | null;
 }
 
-export function licSavedItems(policies: LicSavedPolicy[], today: string): LicSavedItem[] {
-  return policies.map((p) => {
+export function licSavedItems(policies: LicSavedPolicy[], today: string, older: LicOlderPolicy[] = []): LicSavedItem[] {
+  // One row per policy number (founder, 2026-12-22): a policy that is saved AND on an older sheet
+  // is one policy. What the agent saved wins; the sheet fills what they left empty.
+  const sheet = new Map(older.map((o) => [o.policyNo, o]));
+  const rows: LicSavedPolicy[] = policies.map((p) => {
+    const o = sheet.get(p.policyNo);
+    return o ? { ...p, planNo: p.planNo ?? o.planNo, mode: p.mode ?? o.mode, premium: p.premium ?? o.instPrem } : p;
+  });
+  const have = new Set(policies.map((p) => p.policyNo));
+  for (const o of older) {
+    if (have.has(o.policyNo)) continue;
+    rows.push({
+      policyNo: o.policyNo, holderName: o.holderName, planNo: o.planNo, term: o.term, sumAssured: null, mode: o.mode,
+      premium: o.instPrem, maturity: null, source: "sheet", confirmedAt: null, customerId: o.customerId ?? null, onAnySheet: true,
+    });
+  }
+  return rows.map((p) => {
+    const o = sheet.get(p.policyNo);
     const matured = licSavedMatured(p, today);
-    return { ...p, matured, yearly: licSavedYearlyPremium(p, today), cover: !matured && p.sumAssured ? p.sumAssured : null };
+    // LIC's own marks: "last premium" and "matures after this premium" leave nothing more to pay.
+    const paidUp = o?.flag === "LP" || o?.flag === "MT";
+    return {
+      ...p, matured, lastSheet: o?.lastSheet ?? null,
+      yearly: paidUp && !matured ? 0 : licSavedYearlyPremium(p, today),
+      cover: !matured && p.sumAssured ? p.sumAssured : null,
+    };
   });
 }
 
+/** What a new sheet did to one policy: first time here, updated, or a newer list is already here. */
+export interface LicUploadChange {
+  policyNo: string;
+  holderName: string;
+  change: "new" | "updated" | "kept";
+  from: string | null;
+}
+
 export interface LicUploadResult {
+  changes?: LicUploadChange[];
   upload: LicUpload & { branchCode: string | null };
   totals?: LicTotals;
   dueList?: LicOverview["dueList"];
@@ -167,6 +222,8 @@ export interface LicPolicyDetail {
   customerId?: string | null;
   today: string;
   bond?: LicSavedBond | null;
+  /** What its newest older sheet says, when it is not on the newest due list. */
+  older?: LicOlderPolicy | null;
 }
 
 export async function fetchLicPolicy(policyNo: string): Promise<LicPolicyDetail> {

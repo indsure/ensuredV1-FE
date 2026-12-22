@@ -2,7 +2,7 @@ import { Link } from "wouter";
 import { ExternalLink, MessageCircle } from "lucide-react";
 
 import { useLanguage } from "@/i18n/LanguageContext";
-import { dayText, inr, niceName, planLabel, reminderHref, type LicRow, type LicSavedItem } from "@/lib/lic";
+import { dayText, inr, niceName, planLabel, reminderHref, monthText, type LicRow, type LicSavedItem } from "@/lib/lic";
 
 // LIC policies inside the My Policies list (founder, 2026-11-28). They come from LIC's own
 // sheets, not from a policy check, so they have no score, report, views or delete: the actions
@@ -134,8 +134,10 @@ export function LicMobileCards({ rows, advisor, onOpen }: { rows: LicRow[]; advi
 function useSavedText() {
   const { t, locale } = useLanguage();
   return (r: LicSavedItem) => ({
-    note: r.matured && r.maturity ? t("lic_add.list_matured", { date: dayText(r.maturity, locale) }) : t("lic_add.list_not_on_due"),
-    premium: r.premium != null && r.mode ? `${inr(r.premium, locale)} · ${t(`lic.mode_${r.mode}`)}` : null,
+    note: r.matured && r.maturity ? t("lic_add.list_matured", { date: dayText(r.maturity, locale) })
+      : r.lastSheet ? t(`lic.last_on_${r.lastSheet.kind}`, { month: monthText(r.lastSheet.period, locale), batch: r.lastSheet.batch ?? 1 })
+      : t("lic_add.list_not_on_due"),
+    premium: r.premium != null && (r.mode || r.lastSheet) ? `${inr(r.premium, locale)}${r.mode ? ` · ${t(`lic.mode_${r.mode}`)}` : ""}` : null,
   });
 }
 

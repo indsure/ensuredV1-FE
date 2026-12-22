@@ -352,17 +352,21 @@ export default function PoliciesNew() {
      the error with a retry). */
   const [licRows, setLicRows] = useState<LicRow[]>([]);
   const [licToday, setLicToday] = useState<string>(todayLocalIso());
-  // Saved LIC policies (typed or imported) that are not on this month's due list: a third kind of
+  // LIC policies not on this month's due list (typed, imported, or on an older sheet): a third kind of
   // row, with no due date and no status (decision D2, critic finding 9).
   const [licSaved, setLicSaved] = useState<LicSavedItem[]>([]);
   useEffect(() => {
     let live = true;
-    fetchLicOverview()
-      .then(d => { if (live) { setLicRows(d.rows ?? []); if (d.today) setLicToday(d.today); } })
-      .catch(() => {});
-    fetchSavedPolicies()
-      .then(d => { if (live) setLicSaved(licSavedItems(d.policies, d.today)); })
-      .catch(() => {});
+    // Read together: a policy that is saved and on an older sheet is one row (founder, 2026-12-22).
+    void Promise.allSettled([fetchLicOverview(), fetchSavedPolicies()]).then(([ov, sv]) => {
+      if (!live) return;
+      const o = ov.status === "fulfilled" ? ov.value : null;
+      const s = sv.status === "fulfilled" ? sv.value : null;
+      const today = o?.today ?? s?.today ?? todayLocalIso();
+      if (o) setLicRows(o.rows ?? []);
+      setLicToday(today);
+      setLicSaved(licSavedItems(s?.policies ?? [], today, o?.older));
+    });
     return () => { live = false; };
   }, []);
 

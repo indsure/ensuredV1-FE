@@ -82,6 +82,8 @@ function licBaseRow(r: LicRow): Record<string, any> {
 }
 
 const SOURCE_WORDS: Record<LicSavedDetails["source"], string> = { typed: "Typed by you", excel: "Your Excel file", photo: "Policy bond photo" };
+const lastSheetWords = (r: LicSavedItem) =>
+  r.lastSheet ? `Last on ${r.lastSheet.kind === "due" ? "Premium due list" : "Commission sheet"} of ${r.lastSheet.period}` : "";
 
 /** Saved columns, shared by both kinds of LIC row. Header names are the importer's (licColumns). */
 function savedCols(d: LicSavedDetails | undefined) {
@@ -140,10 +142,10 @@ function licSavedFullRow(r: LicSavedItem, d?: LicSavedDetails): Record<string, a
     "Grace ends": "",
     [H.term]: d?.term ?? r.term ?? "",
     [H.commencement]: d?.commencement ?? "",
-    Note: "",
+    Note: lastSheetWords(r),
     "Estimated commission": "",
     ...savedCols(d),
-    [H.source]: SOURCE_WORDS[r.source] ?? r.source,
+    [H.source]: r.source === "sheet" ? "LIC sheet" : r.lastSheet ? `LIC sheet, ${SOURCE_WORDS[r.source] ?? r.source}` : SOURCE_WORDS[r.source] ?? r.source,
   };
 }
 

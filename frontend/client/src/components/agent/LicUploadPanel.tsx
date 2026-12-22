@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { X } from "lucide-react";
 
 import { useLanguage } from "@/i18n/LanguageContext";
-import { inr, monthText, uploadLicSheet, type LicSheetKind, type LicUploadResult } from "@/lib/lic";
+import { inr, monthText, niceName, uploadLicSheet, type LicUploadChange, type LicSheetKind, type LicUploadResult } from "@/lib/lic";
 
 /**
  * Upload an LIC Premium Due list or Commission sheet. One component, used on Policies > LIC
@@ -121,6 +121,7 @@ function ResultCard({ r, locale }: { r: LicUploadResult; locale: string }) {
           : t("lic.read_cm", { count: u.rowCount, batch: u.batch ?? 1, month: monthText(u.period, locale, true) })}
       </p>
       <p className="text-sm">{t("lic.read_agent", { code: u.agentCode || "?" })}</p>
+      {r.changes && r.changes.length > 0 && <Changes changes={r.changes} kind={u.kind} period={u.period} locale={locale} />}
       {u.kind === "commission" && r.thisSheet && (
         <ul className="space-y-1 text-sm">
           <li>{t("lic.r_paid", { count: r.thisSheet.paidOnList.count, amount: inr(r.thisSheet.paidOnList.amount, locale) })}</li>
@@ -140,6 +141,42 @@ function ResultCard({ r, locale }: { r: LicUploadResult; locale: string }) {
       ) : (
         u.kind === "commission" && <p className="text-sm">{t("lic.r_need_due")}</p>
       )}
+    </div>
+  );
+}
+
+/** Which policies in the sheet are new, which were already here, and which month is used now. */
+function Changes({ changes, kind, period, locale }: { changes: LicUploadChange[]; kind: LicSheetKind; period: string; locale: string }) {
+  const { t } = useLanguage();
+  const month = monthText(period, locale, true);
+  const of = (c: LicUploadChange["change"]) => changes.filter((x) => x.change === c).length;
+  const line = (key: string, n: number) => (n > 0 ? <li>{t(n === 1 ? `${key}_one` : key, { count: n, month })}</li> : null);
+  const what = (c: LicUploadChange) => {
+    if (c.change === "new") return t("lic.ch_new");
+    if (c.change === "kept") return t("lic.ch_kept", { from: monthText(c.from ?? period, locale) });
+    if (kind === "commission") return t("lic.ch_payment");
+    return c.from && c.from !== period
+      ? t("lic.ch_updated", { from: monthText(c.from, locale), to: monthText(period, locale) })
+      : t("lic.ch_refreshed", { to: monthText(period, locale) });
+  };
+  return (
+    <div className="text-sm">
+      <ul className="space-y-1">
+        {line("lic.r_new_here", of("new"))}
+        {line(kind === "due" ? "lic.r_updated" : "lic.r_updated_cm", of("updated"))}
+        {line("lic.r_kept", of("kept"))}
+      </ul>
+      <details className="mt-2">
+        <summary className="flex min-h-[44px] cursor-pointer items-center font-bold text-[#0F766E] underline">{t("lic.r_see_each")}</summary>
+        <ul className="max-h-80 divide-y divide-teal-200 overflow-y-auto">
+          {changes.map((c) => (
+            <li key={c.policyNo} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+              <span className="font-semibold">{niceName(c.holderName)} · {c.policyNo}</span>
+              <span>{what(c)}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }

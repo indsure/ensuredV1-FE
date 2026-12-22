@@ -6,12 +6,13 @@ import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { toast } from "@/hooks/use-toast";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
+import { OlderFacts } from "@/components/agent/LicOlderFacts";
 import { LicUploadPanel } from "@/components/agent/LicUploadPanel";
 import { LicAddPanel } from "@/components/agent/LicAddPanel";
 import { fetchBondDrafts, fetchImports, licErrorText, removeImport, type BondDraftRef, type LicImport } from "@/lib/licBonds";
 import {
   dayText, fetchLicOverview, fetchSavedPolicies, inr, monthText, niceName, planLabel, reminderHref, removeLicUpload,
-  type LicMode, type LicOverview, type LicRow, type LicSavedPolicy, type LicStatus,
+  type LicMode, type LicOlderPolicy, type LicOverview, type LicRow, type LicSavedPolicy, type LicStatus,
 } from "@/lib/lic";
 
 // Policies > LIC (founder, 2026-11-28): the agent uploads LIC's Premium Due list and Commission
@@ -95,6 +96,14 @@ export default function LicPolicies() {
     });
   }, [rows, status, mode, q]);
 
+  // Policies on older sheets only, and saved ones that are on no sheet: no policy shows twice.
+  const older = data?.older ?? [];
+  const savedOnly = useMemo(() => {
+    const onOlder = new Set((data?.older ?? []).map((o) => o.policyNo));
+    return saved.filter((b) => !onOlder.has(b.policyNo));
+  }, [data, saved]);
+  const allCount = new Set(rows.map((r) => r.policyNo)).size + older.length + savedOnly.length;
+
   const cm = data?.latestCommission;
   const processedOn = (cm?.totals?.processedOn as string | null) ?? null;
 
@@ -111,6 +120,13 @@ export default function LicPolicies() {
           {data?.totals && (
             <p className="mt-1 text-base text-slate-600">
               {t("lic.sub", { count: data.totals.notPaid.count, amount: inr(data.totals.notPaid.amount, locale) })}
+            </p>
+          )}
+          {older.length > 0 && data && (
+            <p className="mt-1 text-sm text-slate-600">
+              {data.dueList
+                ? t("lic.all_count", { count: allCount, on: new Set(rows.map((r) => r.policyNo)).size, month: monthText(data.dueList.period, locale) })
+                : t("lic.all_count_plain", { count: allCount })}
             </p>
           )}
         </div>
@@ -162,7 +178,7 @@ export default function LicPolicies() {
       ) : error ? (
         <InlineErrorState message={error} onRetry={load} />
       ) : !data?.dueList ? (
-        saved.length ? null : <EmptyState hasCommission={!!cm} onAdd={() => setShowAdd(true)} />
+        saved.length && !older.length ? null : <EmptyState hasCommission={!!cm} onAdd={() => setShowAdd(true)} />
       ) : (
         <>
           <p className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">
@@ -224,14 +240,16 @@ export default function LicPolicies() {
           ) : (
             <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
               {shown.map((r) => (
-                <RowCard key={`${r.policyNo}-${r.fup}`} r={r} advisor={agent?.name ?? null} />
+                <RowCard key={`${r.policyNo}-${r.fup}`} r={r} advisor={agent?.name ?? null} listMonth={data?.dueList?.period ?? null} />
               ))}
             </ul>
           )}
         </>
       )}
 
-      {saved.length > 0 && <SavedList policies={saved} />}
+      {older.length > 0 && <OlderList policies={older} month={data?.dueList?.period ?? null} />}
+
+      {savedOnly.length > 0 && <SavedList policies={savedOnly} />}
 
       {data && (data.uploads.length > 0 || imports.length > 0) && <History uploads={data.uploads} imports={imports} onRemoved={load} />}
     </div>
@@ -240,7 +258,7 @@ export default function LicPolicies() {
 
 /* ── one policy ──────────────────────────────────────────────────────── */
 
-function RowCard({ r, advisor }: { r: LicRow; advisor: string | null }) {
+function RowCard({ r, advisor, listMonth }: { r: LicRow; advisor: string | null; listMonth: string | null }) {
   const { t, locale } = useLanguage();
   // Only the term the client chose (from a commission sheet). LIC's own Tm on the due list
   // is 100 minus entry age for whole-life plans, so showing it would mislead.
@@ -293,6 +311,11 @@ function RowCard({ r, advisor }: { r: LicRow; advisor: string | null }) {
             {t(`lic.status_${r.status}`)}
           </span>
           <span className="text-sm text-slate-600">{note}</span>
+          {r.previousPeriod && listMonth && (
+            <span className="text-sm text-slate-600">
+              {t("lic.updated_from", { from: monthText(r.previousPeriod, locale), to: monthText(listMonth, locale) })}
+            </span>
+          )}
           {r.flag === "LP" && <span className="text-sm font-semibold text-violet-800">{t("lic.flag_lp")}</span>}
           {r.flag === "MT" && <span className="text-sm font-semibold text-violet-800">{t("lic.flag_mt")}</span>}
         </div>
@@ -309,6 +332,72 @@ function RowCard({ r, advisor }: { r: LicRow; advisor: string | null }) {
         )}
       </div>
     </li>
+  );
+}
+
+/* ── policies on an older sheet, not on the newest due list ──────────── */
+
+/** Each once, from its newest sheet. No status and no reminder: an old sheet cannot say who has paid. */
+function OlderList({ policies, month }: { policies: LicOlderPolicy[]; month: string | null }) {
+  const { t, locale } = useLanguage();
+  const [q, setQ] = useState("");
+  const [shownCount, setShownCount] = useState(PAGE);
+  const found = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return needle ? policies.filter((b) => `${b.holderName} ${b.policyNo}`.toLowerCase().includes(needle)) : policies;
+  }, [policies, q]);
+  return (
+    <section aria-labelledby="lic-older" className="space-y-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="max-w-2xl">
+          <h2 id="lic-older" className="text-lg font-bold text-slate-900">
+            {month ? t("lic.older_title", { count: policies.length, month: monthText(month, locale, true) }) : t("lic.older_title_plain", { count: policies.length })}
+          </h2>
+          <p className="text-sm text-slate-600">{t("lic.older_sub")}</p>
+        </div>
+        {policies.length > 5 && (
+          <div className="relative sm:w-72">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setShownCount(PAGE); }}
+              placeholder={t("lic.search")} aria-label={t("lic.older_search")}
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D9488]/30" />
+          </div>
+        )}
+      </div>
+      {found.length === 0 ? (
+        <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">{t("lic_add.saved_none")}</div>
+      ) : (
+        <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          {found.slice(0, shownCount).map((b) => (
+            <li key={b.policyNo} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <Link href={`/agent/lic/policy/${b.policyNo}`} className="text-base font-bold text-slate-900 underline-offset-2 hover:text-[#0F766E] hover:underline">
+                    {niceName(b.holderName)}
+                  </Link>
+                  <div className="mt-0.5 text-sm text-slate-600">{t("lic.policy_no", { no: b.policyNo })}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-lg font-bold tabular-nums text-slate-900">{inr(b.instPrem, locale)}</div>
+                  {b.mode && <div className="text-sm text-slate-600">{t(`lic.mode_${b.mode}`)}</div>}
+                </div>
+              </div>
+              <div className="mt-2 text-sm text-slate-800">{planLabel(b.planNo)}</div>
+              <span className="mt-2 inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-semibold text-slate-700">
+                {t(`lic.last_on_${b.lastSheet.kind}`, { month: monthText(b.lastSheet.period, locale), batch: b.lastSheet.batch ?? 1 })}
+              </span>
+              <OlderFacts b={b} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {found.length > shownCount && (
+        <button type="button" onClick={() => setShownCount((n) => n + PAGE)}
+          className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50">
+          {t("lic_add.show_more", { count: Math.min(PAGE, found.length - shownCount), left: found.length - shownCount })}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -381,6 +470,9 @@ function History({ uploads, imports, onRemoved }: { uploads: LicOverview["upload
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirmImport, setConfirmImport] = useState<string | null>(null);
   const [busyImport, setBusyImport] = useState<string | null>(null);
+  // Newest first from the server. The same month's due list uploaded again: only the newest is used.
+  const replaced = (u: LicOverview["uploads"][number], i: number) =>
+    u.kind === "due" && uploads.slice(0, i).some((x) => x.kind === "due" && x.period === u.period && x.agentCode === u.agentCode);
 
   async function dropImport(id: string) {
     setBusyImport(id);
@@ -414,7 +506,7 @@ function History({ uploads, imports, onRemoved }: { uploads: LicOverview["upload
     <section aria-labelledby="lic-history" className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
       <h2 id="lic-history" className="text-lg font-bold text-slate-900">{t("lic.history")}</h2>
       <ul className="mt-3 divide-y divide-slate-100">
-        {uploads.map((u) => {
+        {uploads.map((u, i) => {
           const name = u.kind === "due"
             ? t("lic.h_due", { month: monthText(u.period, locale, true) })
             : t("lic.h_cm", { batch: u.batch ?? 1, month: monthText(u.period, locale, true) });
@@ -425,6 +517,7 @@ function History({ uploads, imports, onRemoved }: { uploads: LicOverview["upload
                 <div className="text-sm text-slate-600">
                   {t(u.rowCount === 1 ? "lic.h_meta_one" : "lic.h_meta", { count: u.rowCount, date: dayText(u.createdAt, locale), code: u.agentCode || "?" })}
                 </div>
+                {replaced(u, i) && <div className="text-sm font-semibold text-amber-800">{t("lic.h_replaced")}</div>}
               </div>
               {confirmId === u.id ? (
                 <div className="flex flex-wrap items-center gap-2">

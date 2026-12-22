@@ -15,7 +15,7 @@ import { sameName } from "@shared/personNames";
 import { FreePlanBanner } from "@/components/agent/PaidOnly";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { LicDueCard } from "@/components/agent/LicDueCard";
-import { fetchLicOverview, fetchSavedPolicies, licSavedItems, type LicOverview, type LicSavedItem } from "@/lib/lic";
+import { fetchLicOverview, fetchSavedPolicies, licSavedItems, todayLocalIso, type LicOverview, type LicSavedItem } from "@/lib/lic";
 import { typeLabel } from "@/lib/insuranceTypes";
 import { fullInr, renewalBuckets, shortInr as shortInrFor } from "@/lib/business";
 import {
@@ -76,7 +76,7 @@ export default function DashboardNew() {
   const [failed, setFailed] = useState<Failed[]>([]);
   // LIC sheets (null = none uploaded, or the read failed: the tiles then count checked policies only).
   const [lic, setLic] = useState<LicOverview | null>(null);
-  // LIC policies typed or imported that are not on this month's due list (counted even with no due list).
+  // LIC policies not on this month's due list: typed, imported, or on an older sheet (counted even with no due list).
   const [licSaved, setLicSaved] = useState<LicSavedItem[]>([]);
   // An LIC read failed: with no checked policies we cannot say "No policies yet", so we offer a retry.
   const [licFailed, setLicFailed] = useState(false);
@@ -140,7 +140,11 @@ export default function DashboardNew() {
       ]);
       setLic(licRes.status === "fulfilled" && licRes.value.dueList ? licRes.value : null);
       setLicFailed(licRes.status === "rejected" || savedRes.status === "rejected");
-      setLicSaved(savedRes.status === "fulfilled" ? licSavedItems(savedRes.value.policies, savedRes.value.today) : []);
+      setLicSaved(licSavedItems(
+        savedRes.status === "fulfilled" ? savedRes.value.policies : [],
+        savedRes.status === "fulfilled" ? savedRes.value.today : todayLocalIso(),
+        licRes.status === "fulfilled" ? licRes.value.older : [],
+      ));
       setReplaced(rep.status === "fulfilled" ? rep.value : new Set());
       setStatuses(st.status === "fulfilled" ? st.value : null);
       setPeople(cust.status === "fulfilled" ? new Map(cust.value.map((p) => [p.id, p])) : new Map());
