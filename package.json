@@ -19,6 +19,7 @@
     "check:teams": "node checks/teams-sql-smoke.mjs",
     "check:pending-email": "node checks/pending-upload-email-smoke.mjs",
     "test": "tsx --test backend/server/tests/*.test.ts",
+    "test:commercial": "node frontend/tests/corporate/run.mjs",
     "db:start": "node scripts/dev-db/cli.mjs start",
     "db:stop": "node scripts/dev-db/cli.mjs stop",
     "db:reset": "node scripts/dev-db/cli.mjs reset",

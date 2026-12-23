@@ -7,6 +7,7 @@ import { readPolicyPdf, ReadError } from "./extract.js";
 import { saveFile, loadTexts, docText } from "./store.js";
 import { fmtStamp, fmtMoney, activePreset, nowIso, notNeededWhy } from "./lib.js";
 import { sameInsurer } from "./tidy.js";
+import { nextCustomerCode } from "./merge.js";
 import { judgeField, ocrSettings, pickCandidates, PICK_FIELDS, PICK_LABELS } from "./confidence.js";
 import { crossChecks } from "./checks.js";
 import { suggestFromDocument, createPolicy, cleanInsurer } from "./add.jsx";
@@ -214,7 +215,7 @@ export function DraftsPage() {
       if (!s.cse) continue;
       const place = placeOf(g.city);
       const newCustomer = g.customerId ? null : (d) => {
-        const cid = `C${++d.seq}`; const code = `CUST-${1000 + d.customers.length + 1}`;
+        const cid = `C${++d.seq}`; const code = nextCustomerCode(d);
         d.customers.push({ id: cid, code, name: g.insuredName, vertical: "Corporate", address: fx.customer?.address?.v || "", city: g.city, state: place?.state || "", country: place?.country || "India", phone: fx.customer?.phone?.v || "", email: fx.customer?.email?.v || "", gst: fx.customer?.gst?.v || "", source: "", referral: "", cse: s.cse, rm: "", tags: [], createdAt: nowIso() });
         log(d, { customerId: cid, action: "Customer created", detail: `${g.insuredName} created as ${code} from ${fx.fileName}.` });
         return cid;

@@ -43,6 +43,7 @@ export function CorpLogin({ onDone, notice }) {
   return (
     <main className="corp-login">
       <form className="corp-login-card" onSubmit={submit} noValidate>
+        <a href="/commercial" className="corp-login-logo"><img src="/logo.png" width={784} height={599} alt="IndSure" /></a>
         <h1>IndSure Commercial</h1>
         <p className="muted">Sign in to your records.</p>
         {mode !== "email" && <div className="seg corp-login-seg" role="radiogroup" aria-label="Sign in as">
@@ -67,6 +68,10 @@ export function CorpLogin({ onDone, notice }) {
         {mode === "email" ? <button id="cl-back" type="button" className="linkbtn small" onClick={() => pick("employee")}>Sign in with an OrgID instead</button>
           : <button id="cl-legacy" type="button" className="linkbtn small" onClick={() => pick("email")}>I sign in with an email and password</button>}
         <p className="small muted">{mode === "owner" ? "Forgot the password? Ask IndSure for a new setup link." : mode === "employee" ? "Forgot your PIN or UserID? Ask your owner to send you a new PIN link." : ""}</p>
+        <div className="corp-login-more">
+          <p>New here? <a href="/commercial">See what IndSure Commercial does</a></p>
+          <p>Looking for the <a href="/agent/login">Advisor Portal</a>?</p>
+        </div>
       </form>
     </main>
   );

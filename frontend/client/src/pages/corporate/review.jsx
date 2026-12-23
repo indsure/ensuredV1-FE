@@ -83,7 +83,7 @@ function ReaderStatus() {
   useEffect(() => { let on = true; readerSelfTest().then((r) => on && setSt(r)); return () => { on = false; }; }, []);
   if (st.state === "checking") return <p className="reader small muted" role="status">PDF reader: checking...</p>;
   if (st.state === "ok") return <p className="reader small good-text" role="status"><Icon name="check" size={14} /> PDF reader: ready</p>;
-  return <p className="reader small bad-text" role="alert"><Icon name="alert" size={14} /> PDF reader is not working in this view. You can still type the values or use a sample document. Technical detail for the IndSure team: {st.detail}</p>;
+  return <p className="reader small bad-text" role="alert"><Icon name="alert" size={14} /> PDF reader is not working in this view. You can still type the values{LIVE ? "" : " or use a sample document"}. Technical detail for the IndSure team: {st.detail}</p>;
 }
 
 // Attach a PDF (click or drop) and read it in the browser. Calls onReady(fixture) once the text has been read.

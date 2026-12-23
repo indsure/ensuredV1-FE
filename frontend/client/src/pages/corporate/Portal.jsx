@@ -1,12 +1,12 @@
 // IndSure Commercial: shell, workspaces and the views that are not about one policy.
 import "./commercial.css";
 import { seed, TODAY, LIVE, DEPARTMENTS, FIXTURES, fixtureById, isCargoOpen, CURRENCIES, FIELD } from "./data.js";
-import { fmtDate, fmtStamp, fmtMoney, fmtNum, fmtMonth, isNum, r2, nowIso, coverage, completeness, paymentSummary, instalmentRows, missingFields, insurerOf, branchOf, teamName, latestTerm, activePreset, fyRange, fyLabel, FY_OPTIONS, DATE_BASES, GROUPINGS, businessRows, groupRows, totals, renewalRows, toCsv, daysBetween, fxRate, upgradeBook, plural } from "./lib.js";
-import { Ctx, useApp, SearchPick, Icon, PlaceFields, PlaceLists, Pill, Card, Empty, Btn, Labeled, Select, AskFirst, Modal, Tabs, KV, Table, DateInput, Tip } from "./ui.jsx";
+import { fmtDate, fmtStamp, fmtMoney, fmtNum, fmtMonth, isNum, r2, nowIso, coverage, completeness, paymentSummary, instalmentRows, missingFields, insurerOf, branchOf, teamName, latestTerm, activePreset, fyRange, fyOptions, currentFy, DATE_BASES, GROUPINGS, businessRows, groupRows, totals, renewalRows, toCsv, daysBetween, fxRate, upgradeBook, plural, indexBook } from "./lib.js";
+import { Ctx, useApp, SearchPick, Icon, PlaceFields, PlaceLists, Pill, Card, Empty, Btn, Labeled, Select, AskFirst, Modal, Tabs, KV, Table, DateInput, Tip, usePart, Part } from "./ui.jsx";
 import { OcrReview, PdfAttach, DocPane } from "./review.jsx";
-import { PolicyView, AddDocForm, DocViewer, StatePills, DeleteDoc } from "./policy.jsx";
+import { PolicyView, AddDocForm, DocViewer, DeleteDoc } from "./policy.jsx";
 import { BrokerageView } from "./brokerage.jsx";
-import { openStore, save, onSaveStatus, storeInfo, reloadLatest, listVersions, getVersion, hasUnsaved, listTeam, changeEmployee, needsLogin, isRemote, logout, SignedOut, currentUser, remindersSent, loadTexts, docText, fetchMe } from "./store.js";
+import { openStore, save, onSaveStatus, storeInfo, reloadLatest, combineLatest, listVersions, getVersion, hasUnsaved, listTeam, changeEmployee, needsLogin, isRemote, logout, SignedOut, currentUser, remindersSent, loadTexts, docText, fetchMe } from "./store.js";
 import { CorpLogin, JoinPage, joinToken, MySignIn } from "./login.jsx";
 import { UsersPage, InviteUser, TeamFilter } from "./users.jsx";
 import { NamePick } from "./namepick.jsx";
@@ -19,11 +19,12 @@ import { FeedbackPage } from "./feedback.jsx";
 import { LoginsTab } from "./logins.jsx";
 import { placeOf } from "./places.js";
 import { duplicateInsurers, insurerUse, isUnused, mergeInsurer, mergeBranch, sameInsurer } from "./tidy.js";
-import { irdaiCsv } from "./irdai.js";
+import { irdaiCsv, irdaiMissingRates } from "./irdai.js";
 import { ocrSettings, OCR_DEFAULTS, POINTS, POINT_WORDS, PICK_LABELS, localStamp } from "./confidence.js";
 import { GstTotalsCard } from "./gstside.jsx";
 import { gstTotals, GST_COLUMNS } from "./gst.js";
 import { customerUse, deleteCustomer, mergeCustomer } from "./deletes.js";
+import { freshSeq, usedSeq, nextCustomerCode } from "./merge.js";
 import { useState, useEffect, useMemo, useRef } from "react";
 
 // Live and demo records never share storage.
@@ -85,7 +86,7 @@ export function App({ onSignedOut }) {
   // While opening, land on the first page the role the server named can see.
   useEffect(() => { if (!db) setRoute({ view: firstPage() }); }, [me, role]);
   const lastPage = useRef("");
-  const [fy, setFy] = useState("2026-27");
+  const [fy, setFy] = useState(currentFy);
   // Open on the first page this team can use: Accounts and Read-only have no "Today" page.
   const [route, setRoute] = useState(() => ({ view: firstPage() }));
   const [toasts, setToasts] = useState([]);
@@ -121,11 +122,12 @@ export function App({ onSignedOut }) {
     }).catch((e) => { if (e instanceof SignedOut) onSignedOut?.(); else setLoadErr(true); });
   }, []);
   // Every change is saved shortly after it is made. The book exactly as loaded is not re-saved.
+  const replacing = useRef(false);
   useEffect(() => {
     if (!db || db === loaded.current) return;
     // Browser storage is instant, so save at once; server saves are batched a moment.
     if (storeInfo().kind !== "server") { save(STORE, db); return; }
-    const t = setTimeout(() => save(STORE, db), 300);
+    const t = setTimeout(() => { save(STORE, db, { full: replacing.current }); replacing.current = false; }, 300);
     return () => clearTimeout(t);
   }, [db]);
   // Closing the tab while a change is still on its way to the local server asks first.
@@ -134,18 +136,31 @@ export function App({ onSignedOut }) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
-  // Another window saved first: take the latest book rather than overwrite it.
+  // Someone else saved first: their changes and mine are combined and saved again. Anything both changed is listed.
+  const [notKept, setNotKept] = useState([]);
   useEffect(() => {
     if (saveState.state !== "conflict") return;
-    reloadLatest().then((d) => { loaded.current = d; setDb(d); toast("Another window saved changes first. The latest records are shown; redo your last change if it is missing.", "bad"); }).catch(() => {});
+    combineLatest(() => latestDb.current).then((r) => {
+      if (!r) return;
+      let d = r.book;
+      if (r.lost.length) {
+        d = structuredClone(d); d.seq = freshSeq();
+        log(d, { action: "Change not kept", detail: r.lost.map((x) => `${x.where}${x.what ? `: ${x.what}${x.yours ? ` ${x.yours}` : ""}` : ""}, ${x.why}`).join("; ").slice(0, 480) + "." });
+        setNotKept((l) => [...l, ...r.lost]);
+      }
+      if (!r.unsaved && !r.lost.length) loaded.current = d;
+      latestDb.current = d; setDb(d);
+      if (!r.lost.length) toast("Someone else saved at the same time. Both sets of changes are kept.");
+    });
   }, [saveState]);
+  const backToSaved = () => reloadLatest().then((d) => { loaded.current = d; latestDb.current = d; setDb(d); toast("The saved records are shown"); }).catch(() => toast("Could not open the saved records just now", "bad"));
   const R = { ...R0, label: R0.name, who: isRemote() && currentUser() ? currentUser().name : DEMO_WHO[role] };
   const can = (a) => R.key === "admin" || R.actions.includes(a);
   const log = (d, o) => d.audit.push({ id: `A${++d.seq}`, at: nowIso(), who: R.who, ...(isRemote() && currentUser()?.uid ? { uid: currentUser().uid } : {}), ...o });
   // Runs straight away, so code after update() can use what it produced (a new customer's id, say).
   const latestDb = useRef(db); latestDb.current = db;
   if (route.view !== "feedback") lastPage.current = `${route.view}${route.id ? ` ${route.id}` : ""}`;
-  const update = (fn) => { const d = structuredClone(latestDb.current); fn(d); latestDb.current = d; setDb(d); };
+  const update = (fn) => { const d = structuredClone(latestDb.current); d.seq = freshSeq(); fn(d); usedSeq(d.seq); latestDb.current = d; setDb(d); };
   const toast = (msg, tone = "good") => { const id = Math.random(); setToasts((t) => [...t, { id, msg, tone }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3600); };
   const go = (r) => { setRoute(r); setMenu(false); mainRef.current?.scrollTo?.(0, 0); window.scrollTo(0, 0); };
   const visible = (key) => shows(key);
@@ -200,10 +215,10 @@ export function App({ onSignedOut }) {
         </aside>
         <div className="content">
           <div className="demo-banner">
-            <span className="row gap-xs"><Icon name="sparkle" size={16} /> {!LIVE ? "Demo prototype: fictional data, nothing leaves this browser." : isRemote() ? "Beta: your records are saved securely online." : storeInfo().kind === "server" ? "Your records are saved on this computer, not online." : "Beta: your records are kept in this browser only. Download a backup regularly."}</span>
+            <span className="row gap-xs"><Icon name="sparkle" size={16} /> {!LIVE ? "Demo prototype: fictional data, nothing leaves this browser." : isRemote() ? "Your records are saved securely online." : storeInfo().kind === "server" ? "Your records are saved on this computer, not online." : "Your records are kept in this browser only. Download a backup regularly."}</span>
             <div className="banner-ctl">
               {canChooseTeam && <label className="pillsel" title="See the portal as this role does"><span className="sr">View as</span><select id="role" value={R0.key} onChange={(e) => switchRole(e.target.value)}>{roles.map((x) => <option key={x.key} value={x.key}>View as: {x.name}</option>)}</select></label>}
-              <label className="pillsel"><span className="sr">Financial year</span><select id="fy" value={fy} onChange={(e) => setFy(e.target.value)}>{FY_OPTIONS.map((f) => <option key={f} value={f}>F.Y. {f}</option>)}</select></label>
+              <label className="pillsel"><span className="sr">Financial year</span><select id="fy" value={fy} onChange={(e) => setFy(e.target.value)}>{fyOptions(db).map((f) => <option key={f} value={f}>F.Y. {f}</option>)}</select></label>
               {import.meta.env.DEV && <a className="btn btn-banner" href={LIVE ? "?demo" : "?"}>{LIVE ? "Open the demo" : "Back to my records"}</a>}
               {can("backup") && <Btn kind="banner" onClick={() => setBackup(true)}>Backup</Btn>}
               {isRemote() && <Btn kind="banner" onClick={() => setMine(true)}>My sign-in</Btn>}
@@ -213,12 +228,19 @@ export function App({ onSignedOut }) {
             </div>
           </div>
           {isRemote() && mayPick && R0.key !== "admin" && <div className="viewas" role="status"><span>You are viewing as <strong>{R0.name}</strong>, so some things are hidden or locked. Your own access has not changed.</span><Btn onClick={() => switchRole("admin")}>Back to my access</Btn></div>}
-          <p className="rolebar">{LIVE ? "Today" : "Today in this demo"}: {fmtDate(TODAY)}. <SaveLine s={saveState} /></p>
+          <p className="rolebar">{LIVE ? "Today" : "Today in this demo"}: {fmtDate(TODAY)}. <SaveLine s={saveState} onBack={backToSaved} /></p>
           <main className="main" ref={mainRef}>{view}</main>
-          <footer className="foot">{LIVE ? isRemote() ? "IndSure Commercial beta. Records and original files are saved online behind this sign-in. No email or payment is sent from here." : `IndSure Commercial beta. ${storeInfo().kind === "server" ? `Records and original PDFs are saved on this computer only (${storeInfo().dataDir}), never online.` : "Records you enter are kept in this browser only and are not sent anywhere."} PDFs are read on this computer, not uploaded anywhere. No email, payment or live system is used.` : <>IndSure Commercial demo prototype. All people, companies, insurers, policies, rates and amounts are fictional. No email, payment or live system is used. Sample documents use pre-written reading results; a PDF you attach is read inside this browser and not uploaded.</>}</footer>
+          <footer className="foot">{LIVE ? isRemote() ? "IndSure Commercial. Records and original files are saved online behind this sign-in. Reminder emails go to your own team, never to your customers. No payment is taken here." : `IndSure Commercial. ${storeInfo().kind === "server" ? `Records and original PDFs are saved on this computer only (${storeInfo().dataDir}), never online.` : "Records you enter are kept in this browser only and are not sent anywhere."} PDFs are read on this computer, not uploaded anywhere. No email, payment or live system is used.` : <>IndSure Commercial demo prototype. All people, companies, insurers, policies, rates and amounts are fictional. No email, payment or live system is used. Sample documents use pre-written reading results; a PDF you attach is read inside this browser and not uploaded.</>}</footer>
+          {notKept.length > 0 && <Modal title="Some of your changes were not kept" wide onClose={() => setNotKept([])}>
+            <p>Someone else changed the same things and saved just before you. Their changes stand. Everything else you did is saved.</p>
+            <Table><thead><tr><th>Record</th><th>What</th><th>You had entered</th><th>Why</th></tr></thead>
+              <tbody>{notKept.map((x, i) => <tr key={i}><td>{x.where}</td><td>{x.what || "--"}</td><td>{x.yours || "--"}</td><td className="small">{x.why.charAt(0).toUpperCase() + x.why.slice(1)}.</td></tr>)}</tbody></Table>
+            <p className="small">Open the record, check what is there now, and enter yours again if it is right.</p>
+            <div className="row gap-s"><Btn kind="primary" onClick={() => setNotKept([])}>I have seen this</Btn></div>
+          </Modal>}
           {mine && <MySignIn onClose={() => setMine(false)} />}
           {inviting && <InviteUser onClose={() => setInviting(false)} />}
-          {backup && <BackupModal db={db} onRestore={(d) => { setDb(upgradeBook(d)); setBackup(false); setRoute({ view: firstPage() }); toast("Backup restored"); }} onClose={() => setBackup(false)} />}
+          {backup && <BackupModal db={db} canRestore={!isRemote() || mayPick} onRestore={(d) => { replacing.current = true; setDb(upgradeBook(d)); setBackup(false); setRoute({ view: firstPage() }); toast("Backup restored"); }} onClose={() => setBackup(false)} />}
         </div>
         <PlaceLists />
         <div className="toasts" aria-live="polite">{toasts.map((t) => <div key={t.id} className={`toast toast-${t.tone}`}>{t.msg}</div>)}</div>
@@ -228,14 +250,14 @@ export function App({ onSignedOut }) {
 }
 
 // ---------------------------------------------------------------- save status
-function SaveLine({ s }) {
+function SaveLine({ s, onBack }) {
   const k = storeInfo().kind;
   const at = s.at ? ` at ${String(s.at.getHours()).padStart(2, "0")}:${String(s.at.getMinutes()).padStart(2, "0")}` : "";
   if (s.state === "signedout") return <span className="save-line bad-text">Your sign-in has ended and recent changes are NOT saved. Download a backup, then sign in again.</span>;
   if (s.state === "othersignin") return <span className="save-line bad-text">Someone else signed in on this browser, so changes in this tab are NOT saved. <button type="button" className="linkbtn" onClick={() => window.location.reload()}>Reload this tab</button></span>;
-  if (s.state === "refused") return <span className="save-line bad-text">Your login cannot save changes here, so the last change was NOT saved. Ask your owner.</span>;
+  if (s.state === "refused") return <span className="save-line bad-text">{s.why || "Your login cannot save changes here."} The last change was NOT saved. <button type="button" className="linkbtn" onClick={onBack}>Go back to the saved records</button></span>;
   if (k === "server") {
-    if (s.state === "offline") return <span className="save-line bad-text">Local server not answering. Changes will save when it is back; keep this tab open.</span>;
+    if (s.state === "offline") return <span className="save-line bad-text">{isRemote() ? "No connection, so your last changes are NOT saved yet. They will save when you are back online; keep this tab open." : "Local server not answering. Changes will save when it is back; keep this tab open."}</span>;
     return <span className="save-line" title={isRemote() ? "Saved online" : `Saved in ${storeInfo().dataDir}`}>{s.state === "saving" ? (isRemote() ? "Saving..." : "Saving on this computer...") : isRemote() ? `Saved${at}.` : `Saved on this computer${at}.`}</span>;
   }
   if (s.state === "error") return <span className="save-line bad-text">{s.reason === "full" ? "This browser's storage is full: recent changes are not saved. Download a backup." : "This browser blocked storage: changes last until you reload."}</span>;
@@ -248,16 +270,16 @@ function EarlierSaves({ onRestore }) {
   const [rows, setRows] = useState(null);
   useEffect(() => { listVersions().then(setRows).catch(() => setRows([])); }, []);
   return (
-    <Card title="Earlier saves" sub={`Every change is kept as a numbered save (the last ${isRemote() ? 60 : 200}). Go back to one if something went wrong.`}>
+    <Card title="Earlier saves" sub={isRemote() ? "Recent saves are kept, and the last save of each earlier day. Go back to one if something went wrong." : "Every change is kept as a numbered save (the last 200). Go back to one if something went wrong."}>
       {rows == null ? <p className="small muted">Loading...</p> : !rows.length ? <p className="small muted">No earlier saves yet.</p> : (
         <Table><thead><tr><th>Save</th><th>When</th><th /></tr></thead>
-          <tbody>{rows.slice(0, 15).map((r, i) => <tr key={r.version}><td>#{r.version}{i === 0 && <Pill tone="good">Current</Pill>}</td><td>{fmtStamp(r.savedAt.slice(0, 19))}</td>
+          <tbody>{rows.map((r, i) => ({ ...r, i })).filter((r) => r.i < 15 || r.savedAt.slice(0, 10) !== rows[r.i - 1].savedAt.slice(0, 10)).map(({ i, ...r }) => <tr key={r.version}><td>#{r.version}{i === 0 && <Pill tone="good">Current</Pill>}</td><td>{fmtStamp(r.savedAt.slice(0, 19))}</td>
             <td>{i > 0 && <AskFirst label="Go back to this" question={`Replace your records with save #${r.version}? Later saves are kept.`} yes="Go back" onYes={async () => onRestore((await getVersion(r.version)).db)} />}</td></tr>)}</tbody></Table>)}
     </Card>
   );
 }
 
-function BackupModal({ db, onRestore, onClose }) {
+function BackupModal({ db, canRestore, onRestore, onClose }) {
   const [msg, setMsg] = useState("");
   const [pending, setPending] = useState(null);
   const counts = `${db.customers.length} customers, ${db.policies.length} policies, ${db.documents.length} documents`;
@@ -276,19 +298,20 @@ function BackupModal({ db, onRestore, onClose }) {
       const d = x?.db;
       const ok = x?.kind === "indsure-commercial-backup" && d && d.version === 2 && ["customers", "policies", "terms", "documents", "insurers", "team"].every((k) => Array.isArray(d[k]));
       if (!ok) return setMsg("This is not an IndSure Commercial backup file.");
-      if ((x.mode === "live") !== LIVE) return setMsg(LIVE ? "This backup holds demo data and cannot be restored here." : "This backup holds live records; restore it on beta.");
+      if ((x.mode === "live") !== LIVE) return setMsg(LIVE ? "This backup holds demo data and cannot be restored here." : "This backup holds live records and cannot be restored in the demo.");
       setPending({ d, savedAt: x.savedAt, counts: `${d.customers.length} customers, ${d.policies.length} policies` });
     } catch (e) { setMsg("The file could not be read as a backup."); }
   };
   return (
-    <Modal title="Backup and restore" onClose={onClose}>
+    <Modal title={canRestore ? "Backup and restore" : "Backup"} onClose={onClose}>
       <p>{!LIVE ? "Saves or restores everything in this browser." : isRemote() ? "Your records are saved online. Download a backup file too, to keep your own copy." : storeInfo().kind === "server" ? `Your records and original PDFs are saved in ${storeInfo().dataDir} on this computer. Copy that folder, or download a backup file, to keep a copy elsewhere.` : "Your records live only in this browser. Clearing browser data, or using another browser or laptop, starts empty. Keep a backup file somewhere safe."}</p>
       <Card title="Download a backup" sub={`Now: ${counts}.`}><Btn kind="primary" onClick={download}>Download backup</Btn></Card>
-      <Card title="Restore from a backup" sub="Replaces all current records with the file's contents.">
+      {!canRestore && <p className="small muted">Only an Admin can restore a backup or go back to an earlier save, because that replaces everyone's records.</p>}
+      {canRestore && <Card title="Restore from a backup" sub="Replaces all current records with the file's contents.">
         <input id="bk-file" type="file" accept=".json,application/json" onChange={(e) => { read(e.target.files[0]); e.target.value = ""; }} />
-        {pending && <div className="row gap-s wrap"><span className="small">Backup from {fmtStamp(pending.savedAt)}: {pending.counts}.</span><AskFirst label="Restore this backup" question="Replace everything in this browser?" yes="Replace" onYes={() => onRestore(pending.d)} /></div>}
-      </Card>
-      {storeInfo().kind === "server" && <EarlierSaves onRestore={onRestore} />}
+        {pending && <div className="row gap-s wrap"><span className="small">Backup from {fmtStamp(pending.savedAt)}: {pending.counts}.</span><AskFirst label="Restore this backup" question={isRemote() ? "Replace everyone's records with this file?" : "Replace everything in this browser?"} yes="Replace" onYes={() => onRestore(pending.d)} /></div>}
+      </Card>}
+      {canRestore && storeInfo().kind === "server" && <EarlierSaves onRestore={onRestore} />}
       {msg && <p className="small" role="status">{msg}</p>}
     </Modal>
   );
@@ -298,10 +321,11 @@ function BackupModal({ db, onRestore, onClose }) {
 function HomeView() {
   const { db, go, can } = useApp();
   const drafts = db.terms.filter((t) => t.status === "draft");
-  const soon = db.terms.filter((t) => t.status === "confirmed" && t.outcome === "Open" && t.values.riskEnd && t.values.riskEnd >= TODAY && daysBetween(TODAY, t.values.riskEnd) <= 45 && !t.nextTermId);
-  const overdue = db.terms.filter((t) => t.status === "confirmed").flatMap((t) => instalmentRows(t).filter((r) => r.out > 0 && r.due < TODAY).map((r) => ({ t, r })));
-  const P = (t) => db.policies.find((p) => p.id === t.policyId);
-  const C = (t) => db.customers.find((c) => c.id === P(t).customerId);
+  const soon = db.terms.filter((t) => t.status === "confirmed" && !t.cancelled && t.outcome === "Open" && t.values.riskEnd && t.values.riskEnd >= TODAY && daysBetween(TODAY, t.values.riskEnd) <= 45 && !t.nextTermId);
+  const overdue = useMemo(() => db.terms.filter((t) => t.status === "confirmed").flatMap((t) => instalmentRows(t).filter((r) => r.out > 0 && r.due < TODAY).map((r) => ({ t, r }))), [db]);
+  const ix = useMemo(() => indexBook(db), [db]);
+  const P = (t) => ix.policies.get(t.policyId);
+  const C = (t) => ix.customers.get(P(t).customerId);
   return (
     <div className="stack">
       <header className="page-head"><div><h1>Today</h1><p className="muted">What needs doing today. Click anything to open it.</p></div>{can("newBusiness") && <Btn kind="primary" onClick={() => go({ view: "add", nonce: Date.now() })}>Add a policy</Btn>}</header>
@@ -314,13 +338,13 @@ function HomeView() {
       {(db.inbox || []).length > 0 && can("newBusiness") && <div className="note row between wrap gap-s"><span><strong>{db.inbox.length} draft{db.inbox.length === 1 ? "" : "s"} waiting for approval</strong> from bulk upload.</span><Btn onClick={() => go({ view: "drafts" })}>Open Drafts</Btn></div>}
       <div className="grid3">
         <Card title={`Drafts to finish (${drafts.length})`} sub="Saved from a document, still missing something.">
-          {drafts.length ? drafts.map((t) => <button key={t.id} className="listrow" onClick={() => go({ view: "policy", id: t.policyId, termId: t.id })}><strong>{C(t).name}</strong><span>{P(t).type}{t.prevTermId ? " (renewal)" : ""}</span><span className="small warn-text">Missing: {missingFields(t).join(", ")}</span></button>) : <Empty title="No drafts" />}
+          {drafts.length ? <Part list={drafts} first={50}>{(shown, more) => <>{shown.map((t) => <button key={t.id} className="listrow" onClick={() => go({ view: "policy", id: t.policyId, termId: t.id })}><strong>{C(t).name}</strong><span>{P(t).type}{t.prevTermId ? " (renewal)" : ""}</span><span className="small warn-text">Missing: {missingFields(t).join(", ")}</span></button>)}{more}</>}</Part> : <Empty title="No drafts" />}
         </Card>
         <Card title={`Ending in 45 days (${soon.length})`} sub="Includes policies marked non-renewable.">
-          {soon.length ? soon.map((t) => <button key={t.id} className="listrow" onClick={() => go({ view: "policy", id: t.policyId, termId: t.id, tab: "renewals" })}><strong>{C(t).name}</strong><span>{P(t).type}</span><span className="small">Ends {fmtDate(t.values.riskEnd)} · Renewable: {t.values.renewable || "not entered"}</span></button>) : <Empty title="Nothing ending soon" />}
+          {soon.length ? <Part list={soon} first={50}>{(shown, more) => <>{shown.map((t) => <button key={t.id} className="listrow" onClick={() => go({ view: "policy", id: t.policyId, termId: t.id, tab: "renewals" })}><strong>{C(t).name}</strong><span>{P(t).type}</span><span className="small">Ends {fmtDate(t.values.riskEnd)} · Renewable: {t.values.renewable || "not entered"}</span></button>)}{more}</>}</Part> : <Empty title="Nothing ending soon" />}
         </Card>
         <Card title={`Instalments overdue (${overdue.length})`} sub="Due date passed, money not fully received.">
-          {overdue.length ? overdue.map(({ t, r }) => <button key={t.id + r.no} className="listrow" onClick={() => go({ view: "policy", id: t.policyId, termId: t.id, tab: "payments" })}><strong>{C(t).name}</strong><span>Instalment {r.no}, due {fmtDate(r.due)}</span><span className="small bad-text">{fmtMoney(r.out, t.values.currency)} outstanding</span></button>) : <Empty title="No overdue instalments">Upcoming ones are on each policy's Payments tab.</Empty>}
+          {overdue.length ? <Part list={overdue} first={50}>{(shown, more) => <>{shown.map(({ t, r }) => <button key={t.id + r.no} className="listrow" onClick={() => go({ view: "policy", id: t.policyId, termId: t.id, tab: "payments" })}><strong>{C(t).name}</strong><span>Instalment {r.no}, due {fmtDate(r.due)}</span><span className="small bad-text">{fmtMoney(r.out, t.values.currency)} outstanding</span></button>)}{more}</>}</Part> : <Empty title="No overdue instalments">Upcoming ones are on each policy's Payments tab.</Empty>}
         </Card>
       </div>
     </div>
@@ -376,7 +400,7 @@ function CustomerForm({ onDone, initial, onUseExisting, offerPolicy }) {
       const tags = (typeof f.tags === "string" ? f.tags.split(",") : f.tags).map((x) => x.trim()).filter(Boolean);
       if (initial) { const c = d.customers.find((x) => x.id === initial.id); Object.assign(c, { ...f, tags }); id = c.id; log(d, { customerId: c.id, action: "Customer updated", detail: `Details or team changed. CSC ${f.cse}, RM ${f.rm || "none"}.` }); }
       else {
-        id = `C${++d.seq}`; const code = `CUST-${1000 + d.customers.length + 1}`; d.customers.push({ ...f, tags, id, code, createdAt: nowIso() });
+        id = `C${++d.seq}`; const code = nextCustomerCode(d); d.customers.push({ ...f, tags, id, code, createdAt: nowIso() });
         const from = Object.keys(srcs).filter((k) => !srcs[k].edited).map((k) => CUST_FIELDS[k]);
         log(d, { customerId: id, action: "Customer created", detail: `${f.name} created as ${code}.${fx ? ` ${from.length ? `${from.join(", ")} read from ${fx.fileName}` : `Nothing read from ${fx.fileName}`}; the rest entered by hand.` : ""}` });
       }
@@ -430,7 +454,9 @@ function CustomersView() {
   const tc = teamCodes(team);
   const [adding, setAdding] = useState(false);
   const s = q.trim().toLowerCase();
+  const held = useMemo(() => { const m = new Map(); for (const p of db.policies) m.set(p.customerId, (m.get(p.customerId) || 0) + 1); return m; }, [db]);
   const list = db.customers.filter((c) => (!tc || tc.includes(c.cse) || tc.includes(c.rm)) && (!s || [c.name, c.code, c.city, c.gst, teamName(db, c.cse), teamName(db, c.rm)].join(" ").toLowerCase().includes(s)));
+  const [shown, more] = usePart(list, `${s}|${team}`);
   return (
     <div className="stack">
       <header className="page-head"><div><h1>Customers</h1><p className="muted">The customer is the insured named on the policy. One customer holds every policy, of any type. Search by insured name, code, city, GSTIN or team member.</p></div>{can("createCustomer") && !adding && <Btn kind="primary" onClick={() => setAdding(true)}>Add customer</Btn>}</header>
@@ -438,8 +464,8 @@ function CustomersView() {
       <div className="searchbar"><label htmlFor="cs-q" className="sr">Search customers</label><input id="cs-q" type="search" placeholder="Search by insured name, code, city, GSTIN, CSC or RM" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <TeamFilter id="cs-team" value={team} onChange={setTeam} />
       {list.length ? (
-        <Table><thead><tr><th>Code</th><th>Insured</th><th>Customer type</th><th>City</th><th>CSC</th><th>RM</th><th className="num">Policies</th></tr></thead>
-          <tbody>{list.map((c) => <tr key={c.id} className="clickrow" onClick={() => go({ view: "customer", id: c.id })}><td>{c.code}</td><td><button className="linkbtn">{c.name}</button></td><td>{c.vertical}</td><td>{[c.city, c.state].filter(Boolean).join(", ")}<div className="small muted">{c.country}</div></td><td>{teamName(db, c.cse)}</td><td>{c.rm ? teamName(db, c.rm) : "--"}</td><td className="num">{db.policies.filter((p) => p.customerId === c.id).length}</td></tr>)}</tbody></Table>
+        <><Table><thead><tr><th>Code</th><th>Insured</th><th>Customer type</th><th>City</th><th>CSC</th><th>RM</th><th className="num">Policies</th></tr></thead>
+          <tbody>{shown.map((c) => <tr key={c.id} className="clickrow" onClick={() => go({ view: "customer", id: c.id })}><td>{c.code}</td><td><button className="linkbtn">{c.name}</button></td><td>{c.vertical}</td><td>{[c.city, c.state].filter(Boolean).join(", ")}<div className="small muted">{c.country}</div></td><td>{teamName(db, c.cse)}</td><td>{c.rm ? teamName(db, c.rm) : "--"}</td><td className="num">{held.get(c.id) || 0}</td></tr>)}</tbody></Table>{more}</>
       ) : <Empty title={q ? `No customer matches "${q}"` : "No customers for this team"}>Check the spelling, or add a new customer.</Empty>}
     </div>
   );
@@ -618,8 +644,9 @@ function RegisterView() {
   const [rec, setRec] = useState("");
   const [cov, setCov] = useState("");
   const [vert, setVert] = useState("");
-  const rows = db.policies.map((p) => ({ p, t: latestTerm(db, p), c: db.customers.find((x) => x.id === p.customerId) }))
-    .filter(({ p, t, c }) => (!tc || tc.includes(c.cse) || tc.includes(c.rm)) && (!vert || c.vertical === vert) && (!dept || p.dept === dept) && (!rec || completeness(t).label === rec) && (!cov || coverage(t).label === cov) && (!q.trim() || `${c.name} ${c.code} ${p.controlNo} ${t.values.policyNo} ${p.type}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const all = useMemo(() => { const ix = indexBook(db); return db.policies.map((p) => ({ p, t: ix.terms.get(p.termIds[p.termIds.length - 1]), c: ix.customers.get(p.customerId) })).filter((x) => x.t && x.c); }, [db]);
+  const rows = all.filter(({ p, t, c }) => (!tc || tc.includes(c.cse) || tc.includes(c.rm)) && (!vert || c.vertical === vert) && (!dept || p.dept === dept) && (!rec || completeness(t).label === rec) && (!cov || coverage(t).label === cov) && (!q.trim() || `${c.name} ${c.code} ${p.controlNo} ${t.values.policyNo} ${p.type}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const [shown, more] = usePart(rows, [team, q, dept, rec, cov, vert].join("|"));
   return (
     <div className="stack">
       <header className="page-head"><div><h1>Policy register</h1><p className="muted">The latest year of every policy. Search, or filter by customer type, department or status.</p></div></header>
@@ -631,8 +658,8 @@ function RegisterView() {
         <Labeled label="Record" htmlFor="rg-rec"><Select id="rg-rec" value={rec} onChange={setRec} placeholder="All" options={["Draft", "Complete"]} /></Labeled>
         <Labeled label="Cover" htmlFor="rg-cov"><Select id="rg-cov" value={cov} onChange={setCov} placeholder="All" options={["Scheduled", "Active", "Expired", "Cancelled", "Not confirmed"]} /></Labeled>
       </div>
-      {rows.length ? <Table className="register"><thead><tr><th>Policy</th><th>Insured</th><th>Risk period</th><th className="num">Net premium<Tip k="Net premium" /></th><th>Status</th><th>Renewal</th></tr></thead>
-        <tbody>{rows.map(({ p, t, c }) => { const pay = paymentSummary(t); return <tr key={p.id} className="clickrow" onClick={() => go({ view: "policy", id: p.id })}><td><button className="linkbtn">{t.values.policyNo || "No policy no. yet"}</button><div className="small muted">{p.controlNo} · issued {fmtDate(t.values.issueDate)}</div></td><td><strong>{c.name}</strong><div className="small muted">{p.type}</div></td><td className="nowrap">{fmtDate(t.values.riskStart)}<div className="small muted">to {fmtDate(t.values.riskEnd)}</div></td><td className="num">{fmtMoney(t.values.netPremium, t.values.currency)}</td><td><div className="pills"><Pill tone={completeness(t).tone}>{completeness(t).label}</Pill><Pill tone={coverage(t).tone}>{coverage(t).label}</Pill>{t.status !== "draft" && <Pill tone={pay.tone}>{pay.label}</Pill>}</div></td><td className="small">{t.outcome}<div className="muted">Renewable: {t.values.renewable || "not entered"}</div></td></tr>; })}</tbody></Table>
+      {rows.length ? <><Table className="register"><thead><tr><th>Policy</th><th>Insured</th><th>Risk period</th><th className="num">Net premium<Tip k="Net premium" /></th><th>Status</th><th>Renewal</th></tr></thead>
+        <tbody>{shown.map(({ p, t, c }) => { const pay = paymentSummary(t); return <tr key={p.id} className="clickrow" onClick={() => go({ view: "policy", id: p.id })}><td><button className="linkbtn">{t.values.policyNo || "No policy no. yet"}</button><div className="small muted">{p.controlNo} · issued {fmtDate(t.values.issueDate)}</div></td><td><strong>{c.name}</strong><div className="small muted">{p.type}</div></td><td className="nowrap">{fmtDate(t.values.riskStart)}<div className="small muted">to {fmtDate(t.values.riskEnd)}</div></td><td className="num">{fmtMoney(t.values.netPremium, t.values.currency)}</td><td><div className="pills"><Pill tone={completeness(t).tone}>{completeness(t).label}</Pill><Pill tone={coverage(t).tone}>{coverage(t).label}</Pill>{t.status !== "draft" && <Pill tone={pay.tone}>{pay.label}</Pill>}</div></td><td className="small">{t.outcome}<div className="muted">Renewable: {t.values.renewable || "not entered"}</div></td></tr>; })}</tbody></Table>{more}</>
         : <Empty title="No policies match these filters">Clear a filter to see more.</Empty>}
     </div>
   );
@@ -645,10 +672,11 @@ function ExpiryView() {
   const tc = teamCodes(team);
   const [win, setWin] = useState("60");
   const [showDone, setShowDone] = useState(false);
-  const rows = db.terms.filter((t) => t.status === "confirmed" && t.values.riskEnd).map((t) => ({ t, p: db.policies.find((x) => x.id === t.policyId) }))
-    .map((x) => ({ ...x, c: db.customers.find((y) => y.id === x.p.customerId), days: daysBetween(TODAY, x.t.values.riskEnd), draft: db.terms.find((y) => y.prevTermId === x.t.id && y.status === "draft") }))
-    .filter(({ days, t, c }) => (!tc || tc.includes(c.cse) || tc.includes(c.rm)) && days >= -45 && days <= +win && (showDone || t.outcome === "Open"))
+  const ending = useMemo(() => { const ix = indexBook(db); return db.terms.filter((t) => t.status === "confirmed" && !t.cancelled && t.values.riskEnd).map((t) => ({ t, p: ix.policies.get(t.policyId) })).filter((x) => x.p)
+    .map((x) => ({ ...x, c: ix.customers.get(x.p.customerId), days: daysBetween(TODAY, x.t.values.riskEnd), draft: ix.draftAfter.get(x.t.id) })).filter((x) => x.c); }, [db]);
+  const rows = ending.filter(({ days, t, c }) => (!tc || tc.includes(c.cse) || tc.includes(c.rm)) && days >= -45 && days <= +win && (showDone || t.outcome === "Open"))
     .sort((a, b) => a.days - b.days);
+  const [shown, more] = usePart(rows, [team, win, showDone].join("|"));
   return (
     <div className="stack">
       <header className="page-head"><div><h1>Renewals due</h1><p className="muted">Every policy ending in the window, including ones marked non-renewable. Renew starts a draft; confirming it completes the renewal.</p></div></header>
@@ -657,8 +685,8 @@ function ExpiryView() {
         <TeamFilter id="ex-team" value={team} onChange={setTeam} />
         <div className="fld"><label className="check"><input id="ex-done" type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Also show renewed and lost (last 45 days)</label></div>
       </div>
-      {rows.length ? <Table><thead><tr><th>Ends</th><th>Insured</th><th>Policy type</th><th>Policy no.</th><th>Renewable</th><th>Outcome</th><th /></tr></thead>
-        <tbody>{rows.map(({ t, p, c, days, draft }) => <tr key={t.id} className={t.values.renewable === "No" ? "row-nonrenew" : ""}><td>{fmtDate(t.values.riskEnd)}<div className="small muted">{days < 0 ? `${-days} days ago` : days === 0 ? "today" : `in ${days} days`}</div></td><td>{c.name}</td><td>{p.type}</td><td>{t.values.policyNo}</td><td>{t.values.renewable === "No" ? <Pill tone="warn">Not renewable</Pill> : t.values.renewable || "Not entered"}</td><td>{draft ? <Pill tone="info">Renewal draft in progress</Pill> : <Pill tone={t.outcome === "Renewed" ? "good" : t.outcome === "Lost" ? "bad" : "muted"}>{t.outcome}</Pill>}</td><td><Btn onClick={() => go({ view: "policy", id: p.id, termId: t.id, tab: "renewals" })}>{draft ? "Continue renewal" : t.outcome === "Open" ? "Open to renew" : "View"}</Btn></td></tr>)}</tbody></Table>
+      {rows.length ? <><Table><thead><tr><th>Ends</th><th>Insured</th><th>Policy type</th><th>Policy no.</th><th>Renewable</th><th>Outcome</th><th /></tr></thead>
+        <tbody>{shown.map(({ t, p, c, days, draft }) => <tr key={t.id} className={t.values.renewable === "No" ? "row-nonrenew" : ""}><td>{fmtDate(t.values.riskEnd)}<div className="small muted">{days < 0 ? `${-days} days ago` : days === 0 ? "today" : `in ${days} days`}</div></td><td>{c.name}</td><td>{p.type}</td><td>{t.values.policyNo}</td><td>{t.values.renewable === "No" ? <Pill tone="warn">Not renewable</Pill> : t.values.renewable || "Not entered"}</td><td>{draft ? <Pill tone="info">Renewal draft in progress</Pill> : <Pill tone={t.outcome === "Renewed" ? "good" : t.outcome === "Lost" ? "bad" : "muted"}>{t.outcome}</Pill>}</td><td><Btn onClick={() => go({ view: "policy", id: p.id, termId: t.id, tab: "renewals" })}>{draft ? "Continue renewal" : t.outcome === "Open" ? "Open to renew" : "View"}</Btn></td></tr>)}</tbody></Table>{more}</>
         : <Empty title="Nothing ends in this window">Try a longer window.</Empty>}
     </div>
   );
@@ -717,21 +745,26 @@ function BusinessReport() {
   const [fallback, setFallback] = useState(null);
   const [printedAt] = useState(nowIso());
   const fl = { ...f, fy, teamCodes: teamCodes(f.team) };
-  const { rows, drafts, from, to } = businessRows(db, fl);
-  const groups = groupRows(rows, g);
-  const T = totals(rows);
+  const flKey = JSON.stringify(fl);
+  const { rows, drafts, from, to } = useMemo(() => businessRows(db, fl), [db, flKey]);
+  const groups = useMemo(() => groupRows(rows, g), [rows, g]);
+  const T = useMemo(() => totals(rows), [rows]);
+  // Paper gets every row; the screen gets a part of a long report, with subtotals that still cover all of it.
+  const whole = out === "print" || rows.length <= 300;
+  const [shownGroups, moreGroups] = usePart(groups, `${flKey}|${g}|${whole}`, whole ? Infinity : 50);
   const groupSum = r2(groups.reduce((a, x) => a + x.totals.netInr, 0));
   const consistent = Math.abs(groupSum - T.netInr) < 0.01 && groups.reduce((a, x) => a + x.totals.count, 0) === T.count;
   const basisLabel = DATE_BASES.find((b) => b.key === f.basis).label;
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const noRate = irdaiMissingRates(rows);
   const missingRate = [...new Set(rows.filter((r) => r.fxRate == null).map((r) => `${r.currency} ${fmtMonth(r.fxMonth)}`))];
   const filterText = [`Vertical: ${f.vertical}`, f.insurer && `Insurer: ${insurerOf(db, f.insurer).name}`, f.dept && `Department: ${f.dept}`, f.team && `Team: ${teams.find((x) => x.id === f.team)?.name || ""}`, f.cse && `CSC: ${teamName(db, f.cse)}`, f.rm && `RM: ${teamName(db, f.rm)}`, f.nr && `N/R: ${f.nr}`, f.currency && `Currency: ${f.currency}`].filter(Boolean).join("; ");
-  const header = ["Group", "Control no", "Policy no", "Cust code", "Insured (customer)", "Vertical", "Department", "Policy type", "Insurer", "Insurer branch", "CSC", "RM", "N/R", `Basis date (${basisLabel})`, "Proposal date", "Issue date", "Risk start", "Risk end", "Business booked", "Currency", "Sum insured", "Gross premium", "GST", "Stamp duty", "Net premium", "Brokerage %", "Brokerage", "Brokerage source", "FX month", "FX rate (demo)", "FX rate version", "Gross premium INR", "GST INR", "Net premium INR", "Brokerage INR", ...GST_COLUMNS.map(([, l]) => l), ...GST_COLUMNS.map(([, l]) => `${l} INR`)];
+  const header = ["Group", "Control no", "Policy no", "Cust code", "Insured (customer)", "Vertical", "Department", "Policy type", "Insurer", "Insurer branch", "CSC", "RM", "N/R", `Basis date (${basisLabel})`, "Proposal date", "Issue date", "Risk start", "Risk end", "Business booked", "Currency", "Sum insured", "Gross premium", "GST", "Stamp duty", "Net premium", "Brokerage %", "Brokerage", "Brokerage source", "FX month", LIVE ? "FX rate" : "FX rate (demo)", "FX rate version", "Gross premium INR", "GST INR", "Net premium INR", "Brokerage INR", ...GST_COLUMNS.map(([, l]) => l), ...GST_COLUMNS.map(([, l]) => `${l} INR`)];
   const csv = () => toCsv([
-    ["Report", LIVE ? "Business report, IndSure Commercial beta" : "Business report, IndSure Commercial demo prototype (fictional data)"], ["Financial year", f.useRange ? "Custom range" : `F.Y. ${fy}`], ["Period", `${from} to ${to}`], ["Date basis", basisLabel], ["Filters", filterText], ["Grouping", GROUPINGS.find((x) => x.key === g).label], ["Printed", printedAt.replace("T", " ")], ["Excluded drafts", String(drafts)], ["FX", "Demo monthly rates, not market data. Month follows the date basis (open decision)."]],
+    ["Report", LIVE ? "Business report, IndSure Commercial" : "Business report, IndSure Commercial demo prototype (fictional data)"], ["Financial year", f.useRange ? "Custom range" : `F.Y. ${fy}`], ["Period", `${from} to ${to}`], ["Date basis", basisLabel], ["Filters", filterText], ["Grouping", GROUPINGS.find((x) => x.key === g).label], ["Printed", printedAt.replace("T", " ")], ["Excluded drafts", String(drafts)], ["FX", LIVE ? "Your own monthly rates from Exchange rates, for the month of the date used." : "Demo monthly rates, not market data."]],
     header, groups.flatMap((gr) => gr.rows.map((r) => [gr.key, r.controlNo, r.policyNo, r.custCode, r.customer, r.vertical, r.dept, r.type, r.insurer, r.branch, r.cse, r.rm, r.nr, r.basisDate, r.proposalDate, r.issueDate, r.riskStart, r.riskEnd, r.bookDate, r.currency, r.sumInsured, r.grossPremium, r.gst, r.stampDuty, r.netPremium, r.brokeragePct, r.brokerage, r.presetNote, r.fxMonth, r.fxRate ?? "NO RATE", r.fxVersion ?? "", r.grossInr ?? "", r.gstInr ?? "", r.netInr ?? "", r.brokerageInr ?? "", ...GST_COLUMNS.map(([k]) => r[k] || ""), ...GST_COLUMNS.map(([k]) => (r[k] ? r[`${k}Inr`] ?? "NO RATE" : ""))])).concat([["TOTAL (INR, rows with a rate)", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", T.grossInr, T.gstInr, T.netInr, T.brokerageInr, "", "", "", "", ...GST_COLUMNS.map(([k]) => gstTotals(rows).inr[k])]]));
   const finalize = () => {
-    update((d) => { d.snapshots.push({ id: `S${++d.seq}`, at: nowIso(), by: who, title: `Business report, ${f.useRange ? `${from} to ${to}` : `F.Y. ${fy}`}, ${basisLabel}`, basisLabel, filterText, grouping: GROUPINGS.find((x) => x.key === g).label, rows, totals: T, groupKey: g }); log(d, { action: "Report finalized", detail: `Business report frozen with ${rows.length} rows and the FX rates used at the time.` }); });
+    update((d) => { d.snapshots.push({ id: `S${++d.seq}`, at: nowIso(), by: who, title: `Business report, ${f.useRange ? `${fmtDate(from)} to ${fmtDate(to)}` : `F.Y. ${fy}`}, ${basisLabel}`, basisLabel, from, to, filterText, grouping: GROUPINGS.find((x) => x.key === g).label, rows, totals: T, groupKey: g }); log(d, { action: "Report finalized", detail: `Business report frozen with ${rows.length} rows and the FX rates used at the time.` }); });
     toast("Report finalized. Later FX edits will not change it");
   };
   return (
@@ -741,7 +774,7 @@ function BusinessReport() {
         <Labeled label="Department" htmlFor="bf-dept"><Select id="bf-dept" value={f.dept} onChange={set("dept")} placeholder="All" options={Object.keys(DEPARTMENTS)} /></Labeled>
         <Labeled label="CSC" htmlFor="bf-cse"><SearchPick id="bf-cse" value={f.cse} onChange={set("cse")} noun="CSC" emptyLabel="All CSCs" placeholder="All CSCs" options={db.team.filter((t) => t.role === "CSC").map((t) => ({ value: t.code, label: `${t.name} (${t.code})${t.active === false ? " (inactive)" : ""}` }))} /></Labeled>
         <Labeled label="RM" htmlFor="bf-rm"><SearchPick id="bf-rm" value={f.rm} onChange={set("rm")} noun="RM" emptyLabel="All RMs" placeholder="All RMs" options={db.team.filter((t) => t.role === "RM").map((t) => ({ value: t.code, label: `${t.name} (${t.code})${t.active === false ? " (inactive)" : ""}` }))} /></Labeled>
-        <Labeled label="New / Renewal" htmlFor="bf-nr"><Select id="bf-nr" value={f.nr} onChange={set("nr")} placeholder="Both" options={["New", "Renewal"]} /></Labeled>
+        <Labeled label="New / Renewal" htmlFor="bf-nr"><Select id="bf-nr" value={f.nr} onChange={set("nr")} placeholder="All" options={["New", "Renewal", "Fleet change", "Cancellation"]} /></Labeled>
         <Labeled label="Currency" htmlFor="bf-cur"><Select id="bf-cur" value={f.currency} onChange={set("currency")} placeholder="All" options={CURRENCIES} /></Labeled>
         <div className="fld"><Btn onClick={() => setF(FILTER0)} disabled={JSON.stringify(f) === JSON.stringify(FILTER0)} why="No filters set">Clear filters</Btn></div></>} />
       <div className="grid2">
@@ -749,26 +782,27 @@ function BusinessReport() {
         <Card title="3. See or download">
           <div className="seg" role="radiogroup" aria-label="Output">{[["screen", "On screen"], ["print", "Print view"], ["csv", "CSV file"]].map(([k, l]) => <button key={k} role="radio" aria-checked={out === k} className={out === k ? "on" : ""} onClick={() => setOut(k)}>{l}</button>)}</div>
           {out === "csv" && <div className="stack" style={{ marginTop: 10 }}>{can("export") ? <><p className="small">Downloads exactly the rows on screen, with the date basis, filters, FX rates and print date written at the top.</p><Btn kind="primary" disabled={!rows.length} why="No rows to export" onClick={() => saveCsv(`business-report-${f.useRange ? "range" : fy}-${f.basis}.csv`, csv(), toast, setFallback)}>Download CSV</Btn>
-            <p className="small" style={{ marginTop: 8 }}>The IRDAI premium register has the 33 columns of the IRDAI sheet, in the same order, for the same rows. Premium is before GST and Gross Premium is premium + GST, as IRDAI defines them.</p><Btn disabled={!rows.length} why="No rows to export" onClick={() => saveCsv(`irdai-premium-register-${f.useRange ? "range" : fy}.csv`, irdaiCsv(db, rows), toast, setFallback)}>Download IRDAI premium register</Btn></> : <p className="small">Your role cannot download reports.</p>}</div>}
+            <p className="small" style={{ marginTop: 8 }}>The IRDAI premium register has the 33 columns of the IRDAI sheet, in the same order, for the same rows. Premium is before GST and Gross Premium is premium + GST, as IRDAI defines them. Foreign currency is turned into rupees at the month's exchange rate.</p>{noRate.rows > 0 && <div className="note note-warn small" role="status" style={{ marginBottom: 8 }}><strong>{plural(noRate.rows, "row")} will have blank rupee columns.</strong> There is no exchange rate for {noRate.rates.join(", ")}. Add it under Exchange rates first.</div>}<Btn disabled={!rows.length} why="No rows to export" onClick={() => saveCsv(`irdai-premium-register-${f.useRange ? "range" : fy}.csv`, irdaiCsv(db, rows), toast, setFallback)}>Download IRDAI premium register</Btn></> : <p className="small">Your role cannot download reports.</p>}</div>}
           {out === "print" && <div className="row gap-s wrap" style={{ marginTop: 10 }}><Btn kind="primary" onClick={() => window.print()}><Icon name="file" size={16} /> Print or save as PDF</Btn><span className="small muted">Prints only the report, with letterhead and print date.</span></div>}
           {can("finalize") && <div style={{ marginTop: 10 }}><AskFirst label="Lock this report" question="Save a copy of this report as it stands, with these exchange rates?" yes="Lock" onYes={finalize} disabled={!rows.length} why="No rows" /></div>}
         </Card>
       </div>
       <div className={out === "print" ? "printsheet" : ""}>
-        {out === "print" && <div className="letterhead"><div><strong>IndSure Commercial{LIVE ? "" : " (demo)"}</strong><div className="small">Broker's Business Report, grouped {GROUPINGS.find((x) => x.key === g).label}</div></div><div className="small">Printed {fmtStamp(printedAt)}<br />Page 1 of 1</div></div>}
+        {out === "print" && <div className="letterhead"><div><strong>IndSure Commercial{LIVE ? "" : " (demo)"}</strong><div className="small">Broker's Business Report, grouped {GROUPINGS.find((x) => x.key === g).label}</div></div><div className="small">Printed {fmtStamp(printedAt)}</div></div>}
         <div className="reportmeta"><span>Date basis: <strong>{basisLabel}</strong></span><span>Period: <strong>{fmtDate(from)} to {fmtDate(to)}</strong>{!f.useRange && ` (F.Y. ${fy})`}</span><span>{filterText}</span><span>Printed {fmtStamp(printedAt)}</span><span>Drafts excluded: {drafts}</span></div>
         {missingRate.length > 0 && <div className="note note-warn">No FX rate for {missingRate.join(", ")}. {plural(T.noRate, "record")} are left out of INR totals and shown as "No rate". Add the rate under FX rates.</div>}
         {!rows.length ? <Empty title="No confirmed records match">Change the period, date basis or filters. Drafts are never counted.</Empty> : (
           <>
-            {groups.map((gr) => (
+            {shownGroups.map((gr) => (
               <div key={gr.key} className="rgroup">
                 {g !== "none" && <h4>{gr.key} <span className="muted small">({gr.rows.length})</span></h4>}
-                <Table className="rtable"><thead><tr><th>Policy</th><th>Insured</th>{g !== "insurer" && <th>Insurer</th>}<th>New / Renewal</th><th>Date used<Tip k="Date used" /></th><th className="num">Net (policy currency)</th><th className="num">Brokerage (policy currency)</th><th className="num">Net INR</th><th className="num">Brokerage INR</th></tr></thead>
-                  <tbody>{gr.rows.map((r) => <tr key={r.rowKey || r.termId}><td>{r.policyNo}<div className="small muted">{r.controlNo}</div></td><td>{r.customer}<div className="small muted">{r.type}</div></td>{g !== "insurer" && <td>{r.insurer}</td>}<td>{r.nr}</td><td>{fmtDate(r.basisDate)}</td><td className="num">{fmtMoney(r.netPremium, r.currency)}</td><td className="num">{fmtMoney(r.brokerage, r.currency)}<div className="small muted">{r.brokeragePct}% · {r.presetNote}</div></td><td className="num">{r.netInr == null ? "No rate" : fmtNum(r.netInr)}{r.currency !== "INR" && <div className="small">{r.fxRate == null ? <span className="bad-text">No rate for {fmtMonth(r.fxMonth)}</span> : <span className="muted">{fmtMonth(r.fxMonth)} @ {r.fxRate} (v{r.fxVersion})</span>}</div>}</td><td className="num">{r.brokerageInr == null ? "No rate" : fmtNum(r.brokerageInr)}</td></tr>)}</tbody>
+                <Part list={gr.rows} resetKey={`${flKey}|${g}|${whole}`} first={whole ? Infinity : g === "none" ? 100 : 25}>{(shown, more) => <><Table className="rtable"><thead><tr><th>Policy</th><th>Insured</th>{g !== "insurer" && <th>Insurer</th>}<th>New / Renewal</th><th>Date used<Tip k="Date used" /></th><th className="num">Net (policy currency)</th><th className="num">Brokerage (policy currency)</th><th className="num">Net INR</th><th className="num">Brokerage INR</th></tr></thead>
+                  <tbody>{shown.map((r) => <tr key={r.rowKey || r.termId}><td>{r.policyNo}<div className="small muted">{r.controlNo}</div></td><td>{r.customer}<div className="small muted">{r.type}</div></td>{g !== "insurer" && <td>{r.insurer}</td>}<td>{r.nr}</td><td>{fmtDate(r.basisDate)}</td><td className="num">{fmtMoney(r.netPremium, r.currency)}</td><td className="num">{fmtMoney(r.brokerage, r.currency)}<div className="small muted">{r.brokeragePct}% · {r.presetNote}</div></td><td className="num">{r.netInr == null ? "No rate" : fmtNum(r.netInr)}{r.currency !== "INR" && <div className="small">{r.fxRate == null ? <span className="bad-text">No rate for {fmtMonth(r.fxMonth)}</span> : <span className="muted">{fmtMonth(r.fxMonth)} @ {r.fxRate} (v{r.fxVersion})</span>}</div>}</td><td className="num">{r.brokerageInr == null ? "No rate" : fmtNum(r.brokerageInr)}</td></tr>)}</tbody>
                   {g !== "none" && <tfoot><tr><td colSpan={g !== "insurer" ? 7 : 6}>Subtotal {gr.key}</td><td className="num">{fmtNum(gr.totals.netInr)}</td><td className="num">{fmtNum(gr.totals.brokerageInr)}</td></tr></tfoot>}
-                </Table>
+                </Table>{more}</>}</Part>
               </div>
             ))}
+            {moreGroups}
             <TotalsBlock T={T} consistent={consistent} />
             <GstTotalsCard T={gstTotals(rows)} />
           </>
@@ -797,12 +831,13 @@ function RenewalsReport() {
   const [f, setF] = useState({ ...FILTER0, outcome: "" });
   const [fallback, setFallback] = useState(null);
   const [printedAt] = useState(nowIso());
-  const rows = renewalRows(db, { ...f, fy, teamCodes: teamCodes(f.team) });
+  const fl = { ...f, fy, teamCodes: teamCodes(f.team) }, flKey = JSON.stringify(fl);
+  const rows = useMemo(() => renewalRows(db, fl), [db, flKey]);
   const [from, to] = f.useRange && f.from && f.to ? [f.from, f.to] : fyRange(fy);
   const byIns = groupRows(rows.map((r) => ({ ...r, basisDate: r.riskEnd, month: r.riskEnd.slice(0, 7), fxRate: 1, grossInr: 0, gstInr: 0, netInr: 0, brokerageInr: 0, siInr: 0, grossPremium: 0, gst: 0, brokerage: 0 })), "insurer");
   const count = (o) => rows.filter((r) => r.outcome === o).length;
-  const header = ["Insurer", "S.No", "Control no", "Policy no", "Start date", "Expiry date", "Policy type", "Customer group", "Insured (customer)", "Cust code", "Location", "Currency", "Sum insured", "Net premium", "Brokerage", "RM", "CSC", "Renewable", "Outcome", "Renewed as", "Loss detail (LossBy meaning open)"];
-  const csv = () => toCsv([["Report", LIVE ? "Renewals report, IndSure Commercial beta" : "Renewals report, IndSure Commercial demo prototype (fictional data)"], ["Date basis", "Risk end (expiry) date"], ...(f.team ? [["Team", teams.find((x) => x.id === f.team)?.name || ""]] : []), ["Period", `${from} to ${to}`], ["Printed", printedAt.replace("T", " ")], ["Counts", `Renewed ${count("Renewed")}, Lost ${count("Lost")}, Open ${count("Open")}`]], header,
+  const header = ["Insurer", "S.No", "Control no", "Policy no", "Start date", "Expiry date", "Policy type", "Customer group", "Insured (customer)", "Cust code", "Location", "Currency", "Sum insured", "Net premium", "Brokerage", "RM", "CSC", "Renewable", "Outcome", "Renewed as", "Loss detail"];
+  const csv = () => toCsv([["Report", LIVE ? "Renewals report, IndSure Commercial" : "Renewals report, IndSure Commercial demo prototype (fictional data)"], ["Date basis", "Risk end (expiry) date"], ...(f.team ? [["Team", teams.find((x) => x.id === f.team)?.name || ""]] : []), ["Period", `${from} to ${to}`], ["Printed", printedAt.replace("T", " ")], ["Counts", `Renewed ${count("Renewed")}, Lost ${count("Lost")}, Open ${count("Open")}`]], header,
     byIns.flatMap((g) => g.rows.map((r, i) => [g.key, i + 1, r.controlNo, r.policyNo, r.riskStart, r.riskEnd, r.type, r.group, r.customer, r.custCode, r.location, r.currency, r.sumInsured, r.netPremium, r.brokerage, r.rm, r.cse, r.renewable, r.outcome, r.nextPolicyNo, r.lossDetail])));
   return (
     <div className="stack">
@@ -810,15 +845,24 @@ function RenewalsReport() {
       <ReportFilters f={f} setF={setF} withBasis={false} extra={<Labeled label="Outcome" htmlFor="rr-out"><Select id="rr-out" value={f.outcome} onChange={(v) => setF((x) => ({ ...x, outcome: v }))} placeholder="All" options={["Open", "Renewed", "Lost"]} /></Labeled>} />
       <div className="stats"><div className="stat"><span>Ending in period</span><strong>{rows.length}</strong></div><div className="stat"><span>Renewed (achieved)</span><strong className="good-text">{count("Renewed")}</strong></div><div className="stat"><span>Lost</span><strong className="bad-text">{count("Lost")}</strong></div><div className="stat"><span>Still open</span><strong>{count("Open")}</strong></div></div>
       <div className="reportmeta"><span>Date basis: <strong>Risk end (expiry) date</strong></span><span>Period: <strong>{fmtDate(from)} to {fmtDate(to)}</strong></span><span>Printed {fmtStamp(printedAt)}</span>{can("export") ? <Btn kind="primary" disabled={!rows.length} why="No rows" onClick={() => saveCsv(`renewals-report-${f.useRange ? "range" : fy}.csv`, csv(), toast, setFallback)}>Download CSV</Btn> : <span className="small">Export not allowed for this role</span>}</div>
-      {!rows.length ? <Empty title="No policies end in this period" /> : byIns.map((g) => (
-        <div key={g.key} className="rgroup"><h4>{g.key} <span className="muted small">({g.rows.length})</span></h4>
+      {!rows.length ? <Empty title="No policies end in this period" /> : byIns.map((g) => (<Part key={g.key} list={g.rows} resetKey={flKey} first={rows.length > 300 ? 25 : 300}>{(shown, more) => (
+        <div className="rgroup"><h4>{g.key} <span className="muted small">({g.rows.length})</span></h4>
           <Table><thead><tr><th>S.No</th><th>Policy</th><th>Expiry</th><th>Insured</th><th className="num">Sum insured<Tip k="Sum insured / limit" /></th><th className="num">Net premium<Tip k="Net premium" /></th><th>RM</th><th>Renewal</th></tr></thead>
-            <tbody>{g.rows.map((r, i) => <tr key={r.termId} className={r.renewable === "No" ? "row-nonrenew" : ""}><td>{i + 1}</td><td>{r.policyNo}<div className="small muted">{r.controlNo}</div></td><td className="nowrap">{fmtDate(r.riskEnd)}</td><td>{r.customer}<div className="small muted">{r.type}{r.group ? ` · ${r.group}` : ""}</div></td><td className="num">{fmtMoney(r.sumInsured, r.currency)}</td><td className="num">{fmtMoney(r.netPremium, r.currency)}</td><td>{r.rm}</td><td><div className="pills"><Pill tone={r.outcome === "Renewed" ? "good" : r.outcome === "Lost" ? "bad" : "muted"}>{r.outcome}</Pill>{r.draftInProgress && <Pill tone="info">Draft in progress</Pill>}</div><div className="small muted">Renewable: {r.renewable}{r.outcome === "Renewed" ? `. Renewed as ${r.nextPolicyNo}` : r.lossDetail ? `. ${r.lossDetail}` : ""}</div></td></tr>)}</tbody></Table></div>))}
+            <tbody>{shown.map((r, i) => <tr key={r.termId} className={r.renewable === "No" ? "row-nonrenew" : ""}><td>{i + 1}</td><td>{r.policyNo}<div className="small muted">{r.controlNo}</div></td><td className="nowrap">{fmtDate(r.riskEnd)}</td><td>{r.customer}<div className="small muted">{r.type}{r.group ? ` · ${r.group}` : ""}</div></td><td className="num">{fmtMoney(r.sumInsured, r.currency)}</td><td className="num">{fmtMoney(r.netPremium, r.currency)}</td><td>{r.rm}</td><td><div className="pills"><Pill tone={r.outcome === "Renewed" ? "good" : r.outcome === "Lost" ? "bad" : "muted"}>{r.outcome}</Pill>{r.draftInProgress && <Pill tone="info">Draft in progress</Pill>}</div><div className="small muted">Renewable: {r.renewable}{r.outcome === "Renewed" ? `. Renewed as ${r.nextPolicyNo}` : r.lossDetail ? `. ${r.lossDetail}` : ""}</div></td></tr>)}</tbody></Table>{more}</div>)}</Part>))}
       {fallback && <CsvFallback data={fallback} onClose={() => setFallback(null)} />}
     </div>
   );
 }
 
+/** The dates a locked report covers. Older ones kept only their title, so the period is read from that or from the rows. */
+function snapshotPeriod(s) {
+  if (s.from && s.to) return [s.from, s.to];
+  const fy = /F\.Y\. (\d{4}-\d{2})/.exec(s.title || "")?.[1], range = /(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})/.exec(s.title || "");
+  if (fy) return fyRange(fy);
+  if (range) return [range[1], range[2]];
+  const days = s.rows.map((r) => r.basisDate).filter(Boolean).sort();
+  return [days[0] || TODAY, days[days.length - 1] || TODAY];
+}
 function Snapshots({ openId }) {
   const { db, go } = useApp();
   const [open, setOpen] = useState(openId || null);
@@ -830,13 +874,17 @@ function Snapshots({ openId }) {
         <Table><thead><tr><th>Report</th><th>Locked</th><th className="num">Rows</th><th className="num">Net INR at the time</th><th /></tr></thead>
           <tbody>{db.snapshots.map((x) => <tr key={x.id}><td>{x.title}<div className="small muted">{x.filterText} · {x.grouping}</div></td><td>{fmtStamp(x.at)} by {x.by}</td><td className="num">{x.rows.length}</td><td className="num">{fmtNum(x.totals.netInr)}</td><td><Btn onClick={() => setOpen(x.id)}>Open</Btn></td></tr>)}</tbody></Table>)}
       {s && (() => {
-        const live = totals(businessRows(db, { ...FILTER0, fy: "2026-27", basis: DATE_BASES.find((b) => b.label === s.basisLabel)?.key || "bookDate" }).rows.filter((r) => s.rows.some((y) => y.termId === r.termId)));
+        // The same rows today: this report's own period and date basis, not a fixed year.
+        const keyOf = (r) => r.rowKey || r.termId, had = new Set(s.rows.map(keyOf)), [from, to] = snapshotPeriod(s);
+        const now = businessRows(db, { ...FILTER0, useRange: true, from, to, basis: DATE_BASES.find((b) => b.label === s.basisLabel)?.key || "bookDate" }).rows.filter((r) => had.has(keyOf(r)));
+        const live = totals(now), gone = s.rows.length - now.length;
+        const differs = Math.abs(live.netInr - s.totals.netInr) > 0.01 || gone > 0;
         return (
           <Card title={s.title} sub={`Frozen ${fmtStamp(s.at)} by ${s.by}`}>
-            <Table><thead><tr><th>Control no.<Tip k="Control no." /></th><th>Insured</th><th>Policy type</th><th className="num">Net (policy currency)</th><th>FX used then</th><th className="num">Net INR then</th></tr></thead>
-              <tbody>{s.rows.map((r) => <tr key={r.rowKey || r.termId}><td>{r.controlNo}</td><td>{r.customer}</td><td>{r.type}</td><td className="num">{fmtMoney(r.netPremium, r.currency)}</td><td className="small">{r.currency === "INR" ? "INR" : r.fxRate == null ? "No rate" : `${fmtMonth(r.fxMonth)} @ ${r.fxRate} (v${r.fxVersion})`}</td><td className="num">{r.netInr == null ? "No rate" : fmtNum(r.netInr)}</td></tr>)}</tbody></Table>
+            <Part list={s.rows} resetKey={s.id}>{(shown, more) => <><Table><thead><tr><th>Control no.<Tip k="Control no." /></th><th>Insured</th><th>Policy type</th><th className="num">Net (policy currency)</th><th>FX used then</th><th className="num">Net INR then</th></tr></thead>
+              <tbody>{shown.map((r) => <tr key={r.rowKey || r.termId}><td>{r.controlNo}</td><td>{r.customer}</td><td>{r.type}</td><td className="num">{fmtMoney(r.netPremium, r.currency)}</td><td className="small">{r.currency === "INR" ? "INR" : r.fxRate == null ? "No rate" : `${fmtMonth(r.fxMonth)} @ ${r.fxRate} (v${r.fxVersion})`}</td><td className="num">{r.netInr == null ? "No rate" : fmtNum(r.netInr)}</td></tr>)}</tbody></Table>{more}</>}</Part>
             <TotalsBlock T={s.totals} consistent={null} />
-            <div className={`note ${Math.abs(live.netInr - s.totals.netInr) > 0.01 ? "note-warn" : ""}`}>Same records valued with today's rates and values: net INR {fmtNum(live.netInr)}. {Math.abs(live.netInr - s.totals.netInr) > 0.01 ? "This differs from the frozen figure, which is kept as finalized." : "No difference so far."}</div>
+            <div className={`note ${differs ? "note-warn" : ""}`}>Same records valued with today's rates and values: net INR {fmtNum(live.netInr)}. {gone > 0 ? `${plural(gone, "record")} no longer in this period (changed or deleted since). ` : ""}{differs ? "This differs from the locked figure, which is kept as it was." : "No difference so far."}</div>
           </Card>);
       })()}
     </div>
@@ -1218,11 +1266,11 @@ function FxView() {
   const [ed, setEd] = useState(null);
   const [val, setVal] = useState("");
   const [note, setNote] = useState("");
-  const [newMonth, setNewMonth] = useState("2026-11");
+  const [newMonth, setNewMonth] = useState(() => LIVE ? TODAY.slice(0, 7) : "2026-11");
   const [err, setErr] = useState("");
   const save = () => {
     if (!isNum(val) || +val <= 0) return setErr("Enter a rate above 0");
-    update((d) => { let row = d.fx.find((x) => x.month === ed.month && x.cur === ed.cur); if (!row) { row = { month: ed.month, cur: ed.cur, versions: [] }; d.fx.push(row); } row.versions.push({ rate: +val, at: nowIso(), by: who, note: note || "Demo rate" }); log(d, { action: "FX rate saved", detail: `${ed.cur} ${fmtMonth(ed.month)} = ${val} (version ${row.versions.length}). Finalized reports keep the rate they used.` }); });
+    update((d) => { let row = d.fx.find((x) => x.month === ed.month && x.cur === ed.cur); if (!row) { row = { month: ed.month, cur: ed.cur, versions: [] }; d.fx.push(row); } row.versions.push({ rate: +val, at: nowIso(), by: who, note: note.trim() || (LIVE ? "" : "Demo rate") }); log(d, { action: "FX rate saved", detail: `${ed.cur} ${fmtMonth(ed.month)} = ${val} (version ${row.versions.length}). Finalized reports keep the rate they used.` }); });
     toast(`${ed.cur} rate for ${fmtMonth(ed.month)} saved`); setEd(null); setErr("");
   };
   const allMonths = [...new Set([...months, ...(edit ? [newMonth] : [])])].sort();
@@ -1235,7 +1283,7 @@ function FxView() {
         <tbody>{allMonths.slice().reverse().map((m) => <tr key={m}><td>{fmtMonth(m)}</td>{["USD", "AED", "EUR"].map((c) => { const r = fxRate(db, m, c); const row = db.fx.find((x) => x.month === m && x.cur === c); return <td key={c} className="num">{r ? <>{r.rate}<span className="muted small"> v{r.version}</span></> : <span className="bad-text">No rate</span>}{row?.versions.length > 1 && <div className="small muted">was {row.versions[row.versions.length - 2].rate}</div>}{edit && <div><button className="linkbtn small" onClick={() => { setEd({ month: m, cur: c }); setVal(r ? String(r.rate) : ""); setNote(""); setErr(""); }}>{r ? "Change" : "Add"}</button></div>}</td>; })}</tr>)}</tbody></Table>
       {!edit && <p className="small muted">Only Admin can change rates.</p>}
       {ed && <Modal title={`${ed.cur} rate for ${fmtMonth(ed.month)}`} onClose={() => setEd(null)}>
-        <div className="formgrid"><Labeled label="INR per 1 unit" htmlFor="fx-val" req error={err}><input id="fx-val" inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} /></Labeled><Labeled label="Source or note" htmlFor="fx-note"><input id="fx-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Demo rate" /></Labeled></div>
+        <div className="formgrid"><Labeled label="INR per 1 unit" htmlFor="fx-val" req error={err}><input id="fx-val" inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} /></Labeled><Labeled label="Source or note" htmlFor="fx-note"><input id="fx-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={LIVE ? "For example: RBI reference rate" : "Demo rate"} /></Labeled></div>
         <p className="small">Saving adds version {(db.fx.find((x) => x.month === ed.month && x.cur === ed.cur)?.versions.length || 0) + 1}. Earlier versions and finalized reports are kept.</p>
         <div className="row gap-s"><Btn onClick={() => setEd(null)}>Cancel</Btn><Btn kind="primary" onClick={save}>Save rate</Btn></div>
       </Modal>}
@@ -1274,8 +1322,9 @@ function Reminders() {
   const [th, setTh] = useState(db.settings.balanceThresholdPct ?? 30);
   const [sent, setSent] = useState([]);
   useEffect(() => { let on = true; remindersSent().then((r) => on && setSent(r)); return () => { on = false; }; }, []);
-  const P = (t) => db.policies.find((p) => p.id === t.policyId);
-  const C = (t) => db.customers.find((c) => c.id === P(t).customerId);
+  const ix = useMemo(() => indexBook(db), [db]);
+  const P = (t) => ix.policies.get(t.policyId);
+  const C = (t) => ix.customers.get(P(t).customerId);
   const goesTo = (t) => { const m = db.team.find((x) => x.code === C(t).cse); return m?.email ? <>{m.name}<div className="small muted">{m.email}</div></> : <span className="bad-text">{m ? m.name + ": no email, add one in Masters" : "No CSC"}</span>; };
   const wasSent = (key) => sent.find((x) => x.key === key);
   const exp = db.terms.filter((t) => t.status === "confirmed" && !t.cancelled && t.outcome === "Open" && !t.nextTermId && t.values.renewable !== "No" && t.values.riskEnd >= TODAY && daysBetween(TODAY, t.values.riskEnd) <= 60).sort((a, b) => a.values.riskEnd.localeCompare(b.values.riskEnd));
@@ -1286,17 +1335,17 @@ function Reminders() {
     <div className="stack">
       <header className="page-head"><div><h1>Reminders</h1><p className="muted">Emails go to the CSC looking after the customer at 60, 30 and 15 days before a policy ends. Nothing is sent to customers.</p></div></header>
       <Card title="Renewals in the next 60 days">
-        {exp.length ? <Table><thead><tr><th>Insured</th><th>Policy</th><th>Ends</th><th className="num">Days left</th><th>Goes to</th><th>Last reminder</th></tr></thead><tbody>{exp.map((t) => { const last = REMIND_DAYS.map((d) => wasSent(t.id + ":renew:" + d)).find(Boolean); return <tr key={t.id}><td>{C(t).name}</td><td>{P(t).type}<div className="small muted">{t.values.policyNo}</div></td><td>{fmtDate(t.values.riskEnd)}</td><td className="num">{daysBetween(TODAY, t.values.riskEnd)}</td><td>{goesTo(t)}</td><td className="small">{last ? fmtStamp(new Date(last.sent_at).toISOString()) : "Not yet"}</td></tr>; })}</tbody></Table> : <Empty title="No renewals in the next 60 days" />}
+        {exp.length ? <Part list={exp} first={50}>{(shown, more) => <><Table><thead><tr><th>Insured</th><th>Policy</th><th>Ends</th><th className="num">Days left</th><th>Goes to</th><th>Last reminder</th></tr></thead><tbody>{shown.map((t) => { const last = REMIND_DAYS.map((d) => wasSent(t.id + ":renew:" + d)).find(Boolean); return <tr key={t.id}><td>{C(t).name}</td><td>{P(t).type}<div className="small muted">{t.values.policyNo}</div></td><td>{fmtDate(t.values.riskEnd)}</td><td className="num">{daysBetween(TODAY, t.values.riskEnd)}</td><td>{goesTo(t)}</td><td className="small">{last ? fmtStamp(new Date(last.sent_at).toISOString()) : "Not yet"}</td></tr>; })}</tbody></Table>{more}</>}</Part> : <Empty title="No renewals in the next 60 days" />}
       </Card>
       <Card title="Instalments due or overdue" sub="Shown here only. No email goes out for these.">
-        {inst.length ? <Table><thead><tr><th>Insured</th><th>Instalment</th><th>Due</th><th className="num">Outstanding</th></tr></thead><tbody>{inst.map(({ t, r }) => <tr key={t.id + r.no}><td>{C(t).name}</td><td>{P(t).type}, #{r.no}</td><td>{fmtDate(r.due)}</td><td className="num">{fmtMoney(r.out, t.values.currency)}</td></tr>)}</tbody></Table> : <Empty title="No instalments due" />}
+        {inst.length ? <Part list={inst} first={50}>{(shown, more) => <><Table><thead><tr><th>Insured</th><th>Instalment</th><th>Due</th><th className="num">Outstanding</th></tr></thead><tbody>{shown.map(({ t, r }) => <tr key={t.id + r.no}><td>{C(t).name}</td><td>{P(t).type}, #{r.no}</td><td>{fmtDate(r.due)}</td><td className="num">{fmtMoney(r.out, t.values.currency)}</td></tr>)}</tbody></Table>{more}</>}</Part> : <Empty title="No instalments due" />}
       </Card>
       <Card title="Open policy balance" sub="An email goes out once when a cargo open policy falls below this level.">
         <div className="row gap-s wrap">
           <Labeled label="Remind when less than this % of sum insured is left" htmlFor="rm-th"><input id="rm-th" inputMode="decimal" value={th} onChange={(e) => setTh(e.target.value)} disabled={!can("settings")} /></Labeled>
           {can("settings") && <Btn onClick={() => { if (!isNum(th) || +th < 0 || +th > 100) { toast("Enter a number from 0 to 100", "bad"); return; } update((d) => { d.settings.balanceThresholdPct = +th; log(d, { action: "Reminder level saved", detail: th + "% of sum insured" }); }); toast("Reminder level saved"); }}>Save</Btn>}
         </div>
-        {bal.length ? <Table><thead><tr><th>Insured</th><th>Policy</th><th className="num">Sum insured left<Tip k="Sum insured left" /></th><th className="num">% left</th><th>Below the level?</th><th>Goes to</th></tr></thead><tbody>{bal.map(({ t, pct, bal: b }) => <tr key={t.id}><td>{C(t).name}</td><td>{t.values.policyNo}</td><td className="num">{fmtMoney(b)}</td><td className="num">{pct}%</td><td>{pct < level ? <Pill tone="warn">Yes</Pill> : "No"}</td><td>{goesTo(t)}</td></tr>)}</tbody></Table> : <Empty title="No cargo open policies" />}
+        {bal.length ? <Part list={bal} first={50}>{(shown, more) => <><Table><thead><tr><th>Insured</th><th>Policy</th><th className="num">Sum insured left<Tip k="Sum insured left" /></th><th className="num">% left</th><th>Below the level?</th><th>Goes to</th></tr></thead><tbody>{shown.map(({ t, pct, bal: b }) => <tr key={t.id}><td>{C(t).name}</td><td>{t.values.policyNo}</td><td className="num">{fmtMoney(b)}</td><td className="num">{pct}%</td><td>{pct < level ? <Pill tone="warn">Yes</Pill> : "No"}</td><td>{goesTo(t)}</td></tr>)}</tbody></Table>{more}</>}</Part> : <Empty title="No cargo open policies" />}
       </Card>
     </div>
   );

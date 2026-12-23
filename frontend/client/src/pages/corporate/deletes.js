@@ -1,6 +1,6 @@
 // Deleting customers, documents, premium receipts and brokerage payments. Every delete is asked first on
 // screen and written to the history; anything removed by mistake comes back from an earlier save.
-import { plural, fmtDate, fmtMoney } from "./lib.js";
+import { plural, fmtDate, fmtMoney, remittanceText } from "./lib.js";
 
 /** What a customer still has: policies block a delete; documents not on a policy go with it. */
 export function customerUse(db, id) {
@@ -75,6 +75,5 @@ export function deleteRemittance(d, id) {
   const r = (d.remittances || []).find((x) => x.id === id);
   const ins = d.insurers.find((i) => i.id === r.insurerId);
   d.remittances = d.remittances.filter((x) => x.id !== id);
-  const total = r.lines.reduce((a, l) => a + (+l.amount || 0), 0);
-  return `${r.ref} from ${ins?.name || "an insurer"}, ${fmtDate(r.date)}, ${fmtMoney(total)} over ${plural(r.lines.length, "policy", "policies")}.`;
+  return `${r.ref} from ${ins?.name || "an insurer"}, ${fmtDate(r.date)}, ${remittanceText(d, r)} over ${plural(r.lines.length, "policy", "policies")}.`;
 }

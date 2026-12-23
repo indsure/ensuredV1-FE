@@ -2,7 +2,9 @@
 // Built from the business report rows, so the same filters and date basis apply. Our internal FX
 // and team columns are left out. In IRDAI's terms "Gross Premium" is premium + GST, which the
 // portal calls Net premium; stamp duty has no column, so Gross Premium here is always premium + GST.
-import { fmtDate as fmt, r2, isNum, coverage } from "./lib.js";
+// Every amount is in rupees, at the exchange rate of the row's month. A row with no rate has its amounts left
+// blank: a dollar figure must never sit in a "(Rs.)" column.
+import { fmtDate as fmt, fmtMonth, r2, isNum, coverage, fxRate, indexBook } from "./lib.js";
 import { isGroupPolicy } from "./members.jsx";
 
 export const IRDAI_HEADERS = [
@@ -59,33 +61,41 @@ export function brokerBranchOf(db, c) {
   return list.find((b) => b.id === c?.brokerBranch) || (list.length === 1 ? list[0] : null);
 }
 
-/** Who confirmed this year of the policy, from the history. */
-export function verifiedBy(db, termId) {
-  const hit = [...(db.audit || [])].reverse().find((a) => a.termId === termId && /confirmed/i.test(a.action || ""));
-  return hit?.who || "";
+/** Rupees per unit of the row's currency, or null when its month has no exchange rate yet. */
+const irdaiRate = (r) => (!r.currency || r.currency === "INR" ? 1 : isNum(r.fxRate) ? +r.fxRate : null);
+/** The rates still missing for these rows: { rows: how many are left blank, rates: ["USD Nov 2026"] }. */
+export function irdaiMissingRates(rows) {
+  const bad = rows.filter((r) => irdaiRate(r) == null);
+  return { rows: bad.length, rates: [...new Set(bad.map((r) => `${r.currency} ${fmtMonth(r.fxMonth)}`))] };
 }
 
 /** One register row per business report row, in IRDAI_HEADERS order. */
 export function irdaiRows(db, rows) {
+  const ix = indexBook(db);
+  const confirmedBy = new Map();
+  for (const a of db.audit || []) if (a.termId && /confirmed/i.test(a.action || "")) confirmedBy.set(a.termId, a.who || "");
   return rows.map((r, i) => {
-    const t = db.terms.find((x) => x.id === r.termId) || { values: {}, receipts: [], instalments: [] };
-    const p = db.policies.find((x) => x.id === r.policyId) || {};
-    const c = db.customers.find((x) => x.id === p.customerId) || {};
+    const t = ix.terms.get(r.termId) || { values: {}, receipts: [], instalments: [] };
+    const p = ix.policies.get(r.policyId) || {};
+    const c = ix.customers.get(p.customerId) || {};
     const v = t.values || {};
     const recs = t.receipts || [];
     const inst = (t.instalments || []).length;
     const bb = brokerBranchOf(db, c);
-    const premium = r.grossPremium, gst = r.gst;
-    const bGst = r2((r.brokerage || 0) * brokerageGstPct(v) / 100);
+    const rate = irdaiRate(r);
+    const rs = (x) => (rate == null ? "" : r2((+x || 0) * rate));
+    const sum = (a, b) => (rate == null ? "" : r2(a + b));
+    const premium = rs(r.grossPremium), gst = rs(r.gst), brokerage = rs(r.brokerage);
+    const bGst = rate == null ? "" : r2(brokerage * brokerageGstPct(v) / 100);
     const address = [c.address, c.city, c.state, c.country].filter(Boolean).join(", ");
     return [
       i + 1, r.policyNo || "", r.insurer === "--" ? "" : r.insurer, coverKind(p, t), r.custCode || "", r.customer || "", fmtDate(v.proposalDate), address,
-      r.sumInsured || "", fmtDate(v.issueDate), fmtDate(v.riskStart), fmtDate(v.riskEnd), v.planName || "", v.uin || "", policyTerm(v.riskStart, v.riskEnd),
-      inst > 1 ? `${inst} instalments` : "Single premium", premium, gst, r2(premium + gst), uniq(recs.map((x) => irdaiMode(x.mode))).join("; "),
+      rs(r.sumInsured) || "", fmtDate(v.issueDate), fmtDate(v.riskStart), fmtDate(v.riskEnd), v.planName || "", v.uin || "", policyTerm(v.riskStart, v.riskEnd),
+      inst > 1 ? `${inst} instalments` : "Single premium", premium, gst, sum(premium, gst), uniq(recs.map((x) => irdaiMode(x.mode))).join("; "),
       dates(recs.map((x) => x.date)), dates(recs.map((x) => x.remitDate)), bb?.name || "",
       r.branch === "--" ? "" : r.branch, coverage(t).label,
-      irdaiLob(p), r.brokeragePct, r.brokerage, bGst, r2((r.brokerage || 0) + bGst), bb?.qualifiedPerson || "",
-      verifiedBy(db, t.id), r.nr === "Renewal" ? "Renewal" : r.nr === "New" ? "New" : r.nr || "",
+      irdaiLob(p), r.brokeragePct, brokerage, bGst, sum(brokerage, bGst), bb?.qualifiedPerson || "",
+      confirmedBy.get(t.id) || "", r.nr === "Renewal" ? "Renewal" : r.nr === "New" ? "New" : r.nr || "",
     ];
   });
 }
@@ -101,7 +111,10 @@ export function reportRowFor(db, t, helpers) {
   const c = db.customers.find((x) => x.id === p.customerId) || {};
   const v = t.values || {};
   const ins = insurerOf(db, p.insurerId), br = branchOf(db, p.insurerId, p.branchId);
-  return { termId: t.id, policyId: p.id, policyNo: v.policyNo, insurer: ins?.name || "--", custCode: c.code, customer: c.name, sumInsured: +v.sumInsured || 0,
+  // The month the business was booked, as the business report uses unless told otherwise.
+  const fxMonth = String(v.bookDate || v.issueDate || v.riskStart || "").slice(0, 7);
+  return { currency: v.currency, fxMonth, fxRate: fxRate(db, fxMonth, v.currency || "INR")?.rate ?? null,
+    termId: t.id, policyId: p.id, policyNo: v.policyNo, insurer: ins?.name || "--", custCode: c.code, customer: c.name, sumInsured: +v.sumInsured || 0,
     grossPremium: +v.grossPremium || 0, gst: +v.gst || 0, branch: br ? `${br.name}, ${br.city}` : "--", brokeragePct: +v.brokeragePct || 0, brokerage: brokerageOf(v), nr: t.nr };
 }
 

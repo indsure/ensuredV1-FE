@@ -8,9 +8,9 @@ export const PAGES = [
 ];
 export const ACTIONS = [
   { group: "Customers and policies", items: [["createCustomer", "Add customers"], ["editCustomer", "Change, delete or merge customers"], ["newBusiness", "Add policies and approve drafts"], ["editDraft", "Change policy details"], ["addBranch", "Add insurers, branches and CSCs while adding a policy"], ["addDoc", "Add documents"], ["deletePolicy", "Delete confirmed policies and merge customers that have policies"]] },
-  { group: "During the year", items: [["endorse", "Record endorsements, members and CD entries"], ["fleet", "Change a fleet"], ["declare", "Record declarations"], ["renew", "Renew policies"], ["markLost", "Mark renewals lost"]] },
+  { group: "During the year", items: [["endorse", "Record endorsements, cancellations, members and CD entries"], ["fleet", "Change a fleet"], ["declare", "Record declarations"], ["renew", "Renew policies"], ["markLost", "Mark renewals lost"]] },
   { group: "Money and reports", items: [["receipt", "Record payments, brokerage and GST"], ["schedule", "Set up instalments"], ["finalize", "Lock reports and delete payments"], ["export", "Download reports"]] },
-  { group: "Settings", items: [["settings", "Change lists, team codes, exchange and brokerage rates, reminders and reading settings"], ["backup", "Download or restore backups"]] },
+  { group: "Settings", items: [["settings", "Change lists, team codes, exchange and brokerage rates, reminders and reading settings"], ["backup", "Download backups"]] },
 ];
 const ALL = ACTIONS.flatMap((g) => g.items.map(([k]) => k));
 // Everyone sees everything. New business only adds, so it comes with adding policies.

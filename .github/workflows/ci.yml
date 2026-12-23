@@ -70,6 +70,33 @@ jobs:
             echo "::error::dev-database code found in the production bundle"; exit 1
           fi
 
+  # The commercial portal clicked through in a real browser, on made-up records and the real server code.
+  commercial-portal:
+    name: Commercial portal in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install (root, backend, frontend, browser)
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix backend
+          npm ci --no-audit --no-fund --prefix frontend
+          npx playwright install --with-deps chromium
+
+      - name: Click through the portal
+        run: npm run test:commercial
+
   migrations:
     name: Migrations apply to an empty database
     runs-on: ubuntu-24.04

@@ -1,6 +1,6 @@
 // One policy, its terms, and every tab that hangs off a term.
 import { FIELDS, FIELD, TODAY, LIVE, PLAIN_SAMPLES, fixtureById, makeEndorsementFixture, makeRenewalFixture, isVesselType, isCargoOpen, isCharterers, CURRENCIES } from "./data.js";
-import { fmtDate, fmtStamp, fmtMoney, fmtNum, fmtValue, isNum, r2, coverage, completeness, paymentSummary, instalmentRows, instTotal, missingFields, insurerOf, branchOf, teamName, nowIso, daysBetween, brokerageOf, plural, fieldRequired, notNeededWhy } from "./lib.js";
+import { fmtDate, fmtStamp, fmtMonth, fmtMoney, fmtNum, fmtValue, isNum, r2, coverage, completeness, paymentSummary, instalmentRows, instTotal, missingFields, insurerOf, branchOf, teamName, nowIso, daysBetween, brokerageOf, plural, fieldRequired, notNeededWhy } from "./lib.js";
 import { useApp, Pill, Card, Empty, Btn, Labeled, Select, AskFirst, Modal, Tabs, KV, Table, Icon, DocModal, DateInput, Tip, MoneyInput } from "./ui.jsx";
 import { evaluate, demoCargoProfile, VERDICT_TONE, VERDICT_LABEL } from "./marine.js";
 import { declarationNote, carrierNotice } from "./docs.js";
@@ -13,7 +13,8 @@ import { instalmentTable } from "./extract-extra.js";
 import { docText, loadTexts } from "./store.js";
 import { useState, useEffect, useRef } from "react";
 import { MembersTab, isGroupPolicy } from "./members.jsx";
-import { coverKind, irdaiRows, reportRowFor, IRDAI_HEADERS, IRDAI_WHERE } from "./irdai.js";
+import { CancelForm, CancelledNote, cancelBlocked } from "./cancel.jsx";
+import { coverKind, irdaiRows, irdaiMissingRates, reportRowFor, IRDAI_HEADERS, IRDAI_WHERE } from "./irdai.js";
 
 export function docLines(doc) {
   if (!doc) return null;
@@ -66,9 +67,10 @@ export function PolicyView({ policyId, termId, tab = "overview", endorseFx = nul
   useEffect(() => { let on = true; loadTexts(db.documents.filter((d) => d.policyId === policyId && d.hasText).map((d) => d.textId || d.id)).finally(() => on && setTextReady(true)); return () => { on = false; }; }, [policyId]);
   const p = db.policies.find((x) => x.id === policyId);
   const [viewDoc, setViewDoc] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
   if (!textReady) return <div className="ic-loading" role="status">Opening the policy...</div>;
-  if (!p) return <Empty title="Policy not found">It may have been removed by Reset demo. <button className="linkbtn" onClick={() => go({ view: "register" })}>Go to the policy register</button></Empty>;
-  const terms = p.termIds.map((id) => db.terms.find((t) => t.id === id));
+  if (!p) return <Empty title="Policy not found">It may have been deleted. <button className="linkbtn" onClick={() => go({ view: "register" })}>Go to the policy register</button></Empty>;
+  const terms = p.termIds.map((id) => db.terms.find((t) => t.id === id)).filter(Boolean);
   const term = terms.find((t) => t.id === termId) || terms.filter((t) => t.status === "confirmed").pop() || terms[terms.length - 1];
   const c = db.customers.find((x) => x.id === p.customerId);
   const ins = insurerOf(db, p.insurerId), br = branchOf(db, p.insurerId, p.branchId);
@@ -86,6 +88,7 @@ export function PolicyView({ policyId, termId, tab = "overview", endorseFx = nul
     { key: "history", label: "History" },
   ];
   const isLatest = term.id === p.termIds[p.termIds.length - 1];
+  const noCancel = cancelBlocked(term, terms);
 
   return (
     <div className="stack">
@@ -96,9 +99,12 @@ export function PolicyView({ policyId, termId, tab = "overview", endorseFx = nul
           <h1>{term.values.policyNo || "Policy number not entered"}</h1>
           <p className="muted">{p.type} · {ins?.name}, {br?.name} ({br?.city}, {br?.country}){p.vesselMode ? ` · ${p.vesselMode}` : ""}</p>
           <div className="row gap-s wrap small" style={{ marginTop: 6 }}><span className="muted">Individual or Group:</span>{can("editCustomer") || can("deletePolicy") ? <select id="pv-cover" aria-label="Individual or Group" value={coverKind(p, term)} onChange={(e) => { const v = e.target.value; update((d) => { d.policies.find((x) => x.id === p.id).cover = v; log(d, { customerId: p.customerId, policyId: p.id, action: "Policy changed", detail: `Marked as ${v}.` }); }); toast("Saved"); }}><option>Individual</option><option>Group</option></select> : <strong>{coverKind(p, term)}</strong>}</div>
-          {(can("deletePolicy") || (can("editDraft") && terms.every((t) => t.status === "draft"))) && <div style={{ marginTop: 10 }}><AskFirst label="Delete policy" kind="danger"
+          <div className="row gap-s wrap" style={{ marginTop: 10 }}>
+          {can("endorse") && term.status === "confirmed" && !term.cancelled && <Btn disabled={!!noCancel} why={noCancel} onClick={() => setCancelling(true)}>Cancel policy</Btn>}
+          {(can("deletePolicy") || (can("editDraft") && terms.every((t) => t.status === "draft"))) && <div><AskFirst label="Delete policy" kind="danger"
             question={`Delete ${term.values.policyNo || p.controlNo} with ${plural(terms.length, "policy year")}, ${plural(db.documents.filter((d) => d.policyId === p.id).length, "document")} and ${plural(terms.reduce((a, t) => a + t.receipts.length, 0), "receipt")}? The customer stays. An Admin can bring it back from Earlier saves.`}
             yes="Delete policy" onYes={() => { update((d) => { const tids = new Set(p.termIds); d.terms = d.terms.filter((t) => !tids.has(t.id)); d.documents = d.documents.filter((x) => x.policyId !== p.id); d.policies = d.policies.filter((x) => x.id !== p.id); log(d, { customerId: p.customerId, action: "Policy deleted", detail: `${p.controlNo}, policy number ${term.values.policyNo || "none"}, ${p.type}, with ${plural(tids.size, "year")}.` }); }); toast("Policy deleted"); go({ view: "register" }); }} /></div>}
+          </div>
         </div>
         <div className="termsel" aria-label="Policy years">
           <span className="axis">Policy years</span>
@@ -112,6 +118,8 @@ export function PolicyView({ policyId, termId, tab = "overview", endorseFx = nul
         </div>
       </header>
       {!isLatest && <div className="note">You are viewing an earlier term. It is kept as it was; changes go on the latest term.</div>}
+      {cancelling && <CancelForm p={p} term={term} onClose={() => setCancelling(false)} />}
+      {term.cancelled && <CancelledNote p={p} term={term} />}
       <StatePills term={term} />
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === "overview" && <Overview p={p} term={term} go={go} openDoc={setViewDoc} />}
@@ -214,13 +222,17 @@ function Overview({ p, term, go, openDoc }) {
 // The 33 columns of the IRDAI premium register for this policy year, with where to fill any blank.
 function IrdaiCard({ term }) {
   const { db } = useApp();
-  const row = irdaiRows(db, [reportRowFor(db, term, { insurerOf, branchOf, brokerageOf })])[0];
+  const rr = reportRowFor(db, term, { insurerOf, branchOf, brokerageOf });
+  const row = irdaiRows(db, [rr])[0];
+  const noRate = irdaiMissingRates([rr]).rates[0];
+  const whereOf = (h) => (noRate && (/\(Rs\.\)|^GST$|^Sum Insured$/.test(h)) ? `Add the ${noRate} rate under Exchange rates, so this can be shown in rupees.` : IRDAI_WHERE[h] || "");
   const blanks = IRDAI_HEADERS.filter((h, i) => i > 0 && (row[i] === "" || row[i] == null));
   return (
     <Card title="IRDAI premium register" sub={blanks.length ? `${plural(blanks.length, "column")} still blank for this policy year.` : "Every column is filled for this policy year."}>
+      {!noRate && rr.currency && rr.currency !== "INR" && <p className="small muted">Amounts are in rupees, at {fmtNum(rr.fxRate)} per {rr.currency} for {fmtMonth(rr.fxMonth)}.</p>}
       <details open={blanks.length > 0}><summary className="small">Show the register row</summary>
         <Table><thead><tr><th>Column</th><th>Value</th></tr></thead>
-          <tbody>{IRDAI_HEADERS.slice(1).map((h, k) => { const val = row[k + 1]; const blank = val === "" || val == null; return <tr key={h} className={blank ? "row-miss" : ""}><td>{h}</td><td>{blank ? <span className="muted">Blank. {IRDAI_WHERE[h] || ""}</span> : typeof val === "number" ? fmtNum(val) : String(val)}</td></tr>; })}</tbody></Table>
+          <tbody>{IRDAI_HEADERS.slice(1).map((h, k) => { const val = row[k + 1]; const blank = val === "" || val == null; return <tr key={h} className={blank ? "row-miss" : ""}><td>{h}</td><td>{blank ? <span className="muted">Blank. {whereOf(h)}</span> : typeof val === "number" ? fmtNum(val) : String(val)}</td></tr>; })}</tbody></Table>
       </details>
     </Card>
   );
@@ -250,9 +262,9 @@ export function AddDocForm({ customerId, policyId = null, termId = null, kinds, 
     <div className="formgrid">
       <Labeled label="Document type" htmlFor="ad-kind"><Select id="ad-kind" value={kind} onChange={setKind} options={kinds} /></Labeled>
       <Labeled label="File" htmlFor="ad-mode">
-        <Select id="ad-mode" value={mode} onChange={setMode} options={[...(LIVE ? [] : [{ value: "sample", label: "Use a sample document" }]), { value: "own", label: "Choose my own file (name only)" }]} />
+        <Select id="ad-mode" value={mode} onChange={setMode} options={[...(LIVE ? [] : [{ value: "sample", label: "Use a sample document" }]), { value: "own", label: LIVE ? "Choose a file" : "Choose my own file (name only)" }]} />
       </Labeled>
-      {mode === "own" && <Labeled label="Your file" htmlFor="ad-file" error={err} hint="Only the file name and size are listed. Contents are not read."><input id="ad-file" type="file" onChange={(e) => { setFile(e.target.files[0] || null); setErr(""); }} /></Labeled>}
+      {mode === "own" && <Labeled label="Your file" htmlFor="ad-file" error={err} hint={LIVE ? "PDF, JPG or PNG. The file is kept; no values are read from it." : "Only the file name and size are listed. Contents are not read."}><input id="ad-file" type="file" accept={LIVE ? ".pdf,.jpg,.jpeg,.png" : undefined} onChange={(e) => { setFile(e.target.files[0] || null); setErr(""); }} /></Labeled>}
       <Labeled label="Note (optional)" htmlFor="ad-note" wide><input id="ad-note" value={note} onChange={(e) => setNote(e.target.value)} /></Labeled>
       <div className="row gap-s fld-wide"><Btn kind="primary" onClick={save}>Add document</Btn><Btn onClick={onDone}>Cancel</Btn></div>
     </div>
@@ -303,7 +315,7 @@ function DocumentsTab({ p, term, terms, openDoc }) {
 function EndorsementsTab({ p, term, openDoc, startFx = null }) {
   const { db, update, can, log, toast, who } = useApp();
   // Sent here from Add a policy: the endorsement PDF is already read, so open it straight away.
-  const canStart = !!startFx && can("endorse") && term.status === "confirmed" && term.id === p.termIds[p.termIds.length - 1];
+  const canStart = !!startFx && can("endorse") && term.status === "confirmed" && !term.cancelled && term.id === p.termIds[p.termIds.length - 1];
   const [kind, setKind] = useState(canStart ? "own" : null);
   const [picked, setPicked] = useState({});
   const [eff, setEff] = useState(TODAY);
@@ -311,7 +323,7 @@ function EndorsementsTab({ p, term, openDoc, startFx = null }) {
   const nextNo = `END-${String(term.endorsements.length + 1).padStart(2, "0")}`;
   const [ownFx, setOwnFx] = useState(canStart ? { ...startFx, title: startFx.fileName || startFx.title } : null);
   const fx = kind === "own" ? ownFx : kind ? makeEndorsementFixture(kind, term, nextNo) : null;
-  const canEndorse = can("endorse") && term.status === "confirmed" && term.id === p.termIds[p.termIds.length - 1];
+  const canEndorse = can("endorse") && term.status === "confirmed" && !term.cancelled && term.id === p.termIds[p.termIds.length - 1];
   const v = term.values;
   const start = (k) => { setKind(k); setPicked({}); setTried(false); setEff(TODAY); };
   const confirm = () => {
@@ -357,7 +369,7 @@ function EndorsementsTab({ p, term, openDoc, startFx = null }) {
             <div className="review-fields">
               <Labeled label="Effective date" htmlFor="en-eff" req error={tried && !eff ? "Enter the effective date" : null}><DateInput id="en-eff" value={eff} onChange={(e) => setEff(e.target.value)} /></Labeled>
               <Table><thead><tr><th>Change?</th><th>Field</th><th>Current value</th><th>On endorsement</th></tr></thead>
-                <tbody>{!Object.keys(fx.fields).length && <tr><td colSpan={4}><Empty title="No values could be read from this PDF">{fx.noText ? "No text could be read, even as a scan." : "None of the known labels were found."} Cancel and check the document, or record the change from a sample.</Empty></td></tr>}{Object.entries(fx.fields).filter(([k]) => FIELD[k]).map(([k, x]) => {
+                <tbody>{!Object.keys(fx.fields).length && <tr><td colSpan={4}><Empty title="No values could be read from this PDF">{fx.noText ? "No text could be read, even as a scan." : "None of the known labels were found."} Cancel and check the document.</Empty></td></tr>}{Object.entries(fx.fields).filter(([k]) => FIELD[k]).map(([k, x]) => {
                   const same = String(x.v) === String(v[k]);
                   return (
                     <tr key={k} className={picked[k] ? "row-pick" : ""}>
@@ -405,9 +417,9 @@ function PaymentsTab({ p, term, openDoc }) {
     <div className="stack">
       <div className="note small">Recording money here never changes the policy's premium, dates or sum insured.</div>
       <div className="stats">
-        <div className="stat"><span>Due on this policy</span><strong>{fmtMoney(pay.due, cur)}</strong><em>{term.instalments.length ? `${term.instalments.length} instalments` : "Net premium, single payment"}</em></div>
+        <div className="stat"><span>Due on this policy</span><strong>{fmtMoney(pay.due, cur)}</strong><em>{term.instalments.length ? `${term.instalments.length} instalments` : "Net premium, single payment"}{term.cancelled ? ", less what was taken back" : ""}</em></div>
         <div className="stat"><span>Received</span><strong>{fmtMoney(pay.received, cur)}</strong><em>{plural(term.receipts.length, "receipt")}</em></div>
-        <div className="stat"><span>Outstanding</span><strong className={pay.outstanding > 0 ? "bad-text" : ""}>{fmtMoney(pay.outstanding, cur)}</strong><em>{pay.label}</em>{can("receipt") && pay.outstanding > 0 && !addRec && <div style={{ marginTop: 10 }}><Btn kind="primary" onClick={openFull}>Paid in full</Btn></div>}</div>
+        <div className="stat"><span>Outstanding</span><strong className={pay.outstanding > 0 ? "bad-text" : ""}>{fmtMoney(term.cancelled ? Math.max(0, pay.outstanding) : pay.outstanding, cur)}</strong><em>{pay.label}</em>{can("receipt") && pay.outstanding > 0 && !addRec && <div style={{ marginTop: 10 }}><Btn kind="primary" onClick={openFull}>Paid in full</Btn></div>}</div>
       </div>
       <Card title="Instalment schedule" sub="Due date and receipt date are kept separately."
         actions={can("schedule") && !editSched && <Btn onClick={() => setEditSched(true)}>{term.instalments.length ? "Edit schedule" : "Set up instalments"}</Btn>}>
@@ -519,7 +531,8 @@ function ScheduleEditor({ p, term, onDone }) {
 
 function ReceiptForm({ p, term, onDone, startFull = false }) {
   const { update, log, toast, who } = useApp();
-  const rows = instalmentRows(term).filter((r) => r.out > 0);
+  // On a cancelled year the instalments no longer add up to what is due, so its balance is one unlinked receipt.
+  const rows = term.cancelled ? [] : instalmentRows(term).filter((r) => r.out > 0);
   const [f, setF] = useState({ instNo: !startFull && rows[0]?.no ? String(rows[0].no) : "", date: TODAY, amount: startFull ? String(paymentSummary(term).outstanding) : rows[0] ? String(rows[0].out) : "", mode: "Bank transfer", ref: "", bank: "", remitDate: "", proof: false });
   const [tried, setTried] = useState(false);
   const [full, setFull] = useState(startFull);
@@ -581,7 +594,7 @@ function VesselSection({ p, term, openDoc }) {
   const current = scheds[scheds.length - 1];
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState("form");
-  const [f, setF] = useState({ type: "Add", name: "", imo: "", gt: "", remove: "", effDate: TODAY, premiumAdj: "", brokerageAdj: "", note: "", withDoc: true });
+  const [f, setF] = useState({ type: "Add", name: "", imo: "", gt: "", remove: "", effDate: TODAY, premiumAdj: "", brokerageAdj: "", note: "", withDoc: !LIVE });
   const [tried, setTried] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const errs = {
@@ -597,19 +610,19 @@ function VesselSection({ p, term, openDoc }) {
       const t = d.terms.find((x) => x.id === term.id);
       const last = t.vesselSchedules[t.vesselSchedules.length - 1];
       let docId = null;
-      if (f.withDoc) { docId = `DOC${++d.seq}`; d.documents.push({ id: docId, customerId: p.customerId, policyId: p.id, termId: t.id, kind: "Endorsement", name: `Fleet change endorsement, ${f.type === "Add" ? f.name : f.remove} (sample).pdf`, addedAt: nowIso(), addedBy: who, note: "" }); }
+      if (f.withDoc && !LIVE) { docId = `DOC${++d.seq}`; d.documents.push({ id: docId, customerId: p.customerId, policyId: p.id, termId: t.id, kind: "Endorsement", name: `Fleet change endorsement, ${f.type === "Add" ? f.name : f.remove} (sample).pdf`, addedAt: nowIso(), addedBy: who, note: "" }); }
       const vessels = f.type === "Add" ? [...last.vessels, { name: f.name.trim(), imo: f.imo.trim(), gt: f.gt ? +f.gt : "" }] : last.vessels.filter((v) => v.name !== f.remove);
       t.vesselSchedules.push({ version: last.version + 1, effectiveFrom: f.effDate, vessels, change: { type: f.type, vessel: f.type === "Add" ? f.name.trim() : f.remove, effDate: f.effDate, premiumAdj: +f.premiumAdj, brokerageAdj: +f.brokerageAdj, docId, note: f.note || "Amounts entered from the insurer document. No formula applied." }, at: nowIso(), by: who });
       log(d, { customerId: p.customerId, policyId: p.id, termId: t.id, action: "Fleet change confirmed", detail: `${f.type === "Add" ? "Added" : "Removed"} ${f.type === "Add" ? f.name : f.remove} from ${fmtDate(f.effDate)}. Premium adjustment ${fmtMoney(+f.premiumAdj, cur)}, brokerage adjustment ${fmtMoney(+f.brokerageAdj, cur)} (reviewed). Schedule v${last.version} kept.` });
     });
     toast(`Schedule version ${current.version + 1} saved`);
     setOpen(false); setStep("form"); setTried(false);
-    setF({ type: "Add", name: "", imo: "", gt: "", remove: "", effDate: TODAY, premiumAdj: "", brokerageAdj: "", note: "", withDoc: true });
+    setF({ type: "Add", name: "", imo: "", gt: "", remove: "", effDate: TODAY, premiumAdj: "", brokerageAdj: "", note: "", withDoc: !LIVE });
   };
   const adjP = r2(scheds.reduce((a, s) => a + (s.change?.premiumAdj || 0), 0)), adjB = r2(scheds.reduce((a, s) => a + (s.change?.brokerageAdj || 0), 0));
   return (
     <Card title={`Vessel schedule (${p.vesselMode || "mode not set"})`} sub="Individual vessel or fleet is recorded separately from Individual/Group policy classification."
-      actions={can("fleet") && !open && <Btn kind="primary" onClick={() => setOpen(true)}>Record fleet change</Btn>}>
+      actions={can("fleet") && !term.cancelled && !open && <Btn kind="primary" onClick={() => setOpen(true)}>Record fleet change</Btn>}>
       {open && (
         <div className="boxed stack">
           {step === "form" ? (
@@ -626,7 +639,8 @@ function VesselSection({ p, term, openDoc }) {
                 <Labeled label={`Premium adjustment (${cur}), minus for refund`} htmlFor="fl-padj" req error={tried && errs.premiumAdj}><input id="fl-padj" inputMode="decimal" value={f.premiumAdj} onChange={(e) => set("premiumAdj")(e.target.value)} /></Labeled>
                 <Labeled label={`Brokerage adjustment (${cur})`} htmlFor="fl-badj" req error={tried && errs.brokerageAdj}><input id="fl-badj" inputMode="decimal" value={f.brokerageAdj} onChange={(e) => set("brokerageAdj")(e.target.value)} /></Labeled>
                 <Labeled label="Note" htmlFor="fl-note" wide><input id="fl-note" value={f.note} onChange={(e) => set("note")(e.target.value)} placeholder="For example: as per insurer endorsement no." /></Labeled>
-                <div className="fld"><label className="check"><input type="checkbox" checked={f.withDoc} onChange={(e) => set("withDoc")(e.target.checked)} /> Attach a sample endorsement document</label></div>
+                {!LIVE ? <div className="fld"><label className="check"><input type="checkbox" checked={f.withDoc} onChange={(e) => set("withDoc")(e.target.checked)} /> Attach a sample endorsement document</label></div>
+                  : <p className="fld-wide small muted">Add the insurer's endorsement itself on the Documents tab.</p>}
               </div>
               <div className="row gap-s"><Btn onClick={() => { setOpen(false); setTried(false); }}>Cancel</Btn><Btn kind="primary" onClick={() => { setTried(true); if (ok) setStep("review"); }}>Review change</Btn></div>
             </>
@@ -745,12 +759,12 @@ function CargoSection({ p, term }) {
     toast(held ? "Held back. It does not use the sum insured" : "Declaration saved");
     setOpen(false); setF(blank()); setTried(false);
   };
-  const setUp = () => update((d) => { const t = d.terms.find((x) => x.id === term.id); t.coverProfile = demoCargoProfile(si); log(d, { customerId: p.customerId, policyId: p.id, termId: t.id, action: "Policy conditions set up", detail: "Demo cargo conditions added so declarations can be checked." }); });
+  const setUp = () => update((d) => { const t = d.terms.find((x) => x.id === term.id); t.coverProfile = demoCargoProfile(si); log(d, { customerId: p.customerId, policyId: p.id, termId: t.id, action: "Policy conditions set up", detail: `${LIVE ? "Example" : "Demo"} cargo conditions added so declarations can be checked.` }); });
   const F = ({ k, label, type = "text", req, hint, mode }) => <Labeled label={label} htmlFor={`dc-${k}`} req={req} hint={hint} error={tried && errs[k]}><input id={`dc-${k}`} type={type} inputMode={mode} value={f[k]} onChange={set(k)} /></Labeled>;
   const S = ({ k, label, options }) => <Labeled label={label} htmlFor={`dc-${k}`}><select id={`dc-${k}`} value={f[k]} onChange={set(k)}>{options.map((o) => <option key={o}>{o}</option>)}</select></Labeled>;
   return (
     <Card title="Marine cargo open policy: declarations" sub="Each shipment is checked against the policy's conditions before you declare it. A declaration outside them could be void."
-      actions={can("declare") && profile && !open && <Btn kind="primary" onClick={() => setOpen(true)}>Add declaration</Btn>}>
+      actions={can("declare") && !term.cancelled && profile && !open && <Btn kind="primary" onClick={() => setOpen(true)}>Add declaration</Btn>}>
       <div className="stats">
         <div className="stat"><span>Sum insured</span><strong>{fmtMoney(si)}</strong></div>
         <div className="stat"><span>Sum insured used</span><strong>{fmtMoney(used)}</strong><em>{live.length} declarations{term.cargoDecls.length > live.length ? `, ${term.cargoDecls.length - live.length} held back` : ""}</em></div>
@@ -845,7 +859,7 @@ function CharterSection({ p, term }) {
   };
   return (
     <Card title="Charterers' Liability declarations" sub="Kept separate from cargo declarations. The premium is the figure the insurer charges."
-      actions={can("declare") && !open && <Btn kind="primary" onClick={() => setOpen(true)}>Add declaration</Btn>}>
+      actions={can("declare") && !term.cancelled && !open && <Btn kind="primary" onClick={() => setOpen(true)}>Add declaration</Btn>}>
       {open && (
         <div className="formgrid boxed">
           <Labeled label="Declaration period" htmlFor="ch-per" req error={tried && !f.period.trim() ? "Required" : null}><input id="ch-per" value={f.period} placeholder="For example: Nov 2026" onChange={(e) => setF({ ...f, period: e.target.value })} /></Labeled>
@@ -945,6 +959,7 @@ function RenewalsTab({ p, term, terms, go }) {
             <div className="row gap-s wrap"><Btn kind="primary" disabled={!can("renew")} why="Your role cannot renew" onClick={() => setReviewing(true)}>Continue renewal review</Btn>{can("renew") && <AskFirst label="Delete draft year" question={`Delete the unconfirmed year ${draft.termNo}${draft.receipts.length ? ` and ${plural(draft.receipts.length, "receipt")} recorded on it` : ""}? Year ${base.termNo} is not affected, and the renewal document stays on the policy.`} yes="Delete draft year" onYes={discard} />}</div>
           </div>
         ) : base.status !== "confirmed" ? <p>Confirm the current term first.</p>
+          : base.cancelled ? <p>Year {base.termNo} was cancelled from {fmtDate(base.cancellation?.date)}, so there is nothing to renew. Add new cover as a new policy.</p>
           : base.outcome !== "Open" ? <p>Year {base.termNo} outcome is <strong>{base.outcome}</strong>. {base.outcome === "Lost" ? "Nothing more to do." : ""}</p>
             : (
               <div className="stack">

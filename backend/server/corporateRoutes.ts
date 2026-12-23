@@ -20,13 +20,14 @@
 // before organisations existed; its ids are stored as they were, every other organisation's carry an "o<id>~"
 // prefix that no request can spell. The email and password logins are organisation 1 only.
 //
-// The portal saves its records as one book, so the server refuses any save from a role that may change nothing,
-// but cannot tell which part of the book another role changed, and every signed-in person of an organisation can
-// read its book. Those limits are on the screens.
+// The portal keeps its records as one book. Each save is compared with the book already kept, and refused when the
+// role does not have the action behind any one of the changes (services/corpBook.ts). Reading is not split up: every
+// signed-in person of an organisation can read its whole book, so which pages a role sees is a limit of the screens.
 
 import type { Express, Request, Response, NextFunction } from "express";
 import express from "express";
 import crypto from "crypto";
+import zlib from "zlib";
 import rateLimit from "express-rate-limit";
 import { createClient } from "@supabase/supabase-js";
 import { pool as realPool } from "./lib/db";
@@ -35,10 +36,13 @@ import { sendMail as realSendMail } from "./lib/mailer";
 import * as auth from "./services/corpAuth";
 import * as access from "./services/corpAccess";
 import * as logs from "./services/corpLogs";
+import * as books from "./services/corpBook";
 
 const BUCKET = "corporate-files";
 const SESSION_HOURS = 12;
-const KEEP_VERSIONS = 60;
+// Earlier saves: the last 60, or for a large book the last 15. Either way also the last save of each of the 15 most
+// recent days, so a mistake noticed next week can still be undone without keeping hundreds of megabytes.
+const KEEP_VERSIONS = 60, KEEP_LARGE = 15, KEEP_DAYS = 15, LARGE_BOOK = 2 * 1024 * 1024;
 const MAX_BOOK = "30mb";
 const MAX_FILE = 40 * 1024 * 1024;
 const TYPES: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg" };
@@ -73,6 +77,17 @@ function kindOf(buf: Buffer) {
   return null;
 }
 const missingTables = (e: any) => e?.code === "42P01";
+/** A large book is mostly repeated words, so it travels about ten times smaller zipped. */
+function sendJson(req: Request, res: Response, body: any) {
+  const text = Buffer.from(JSON.stringify(body));
+  res.setHeader("vary", [res.getHeader("vary"), "Accept-Encoding"].filter(Boolean).join(", "));
+  if (text.length < 50_000 || !/\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) return res.type("json").send(text);
+  zlib.gzip(text, { level: 4 }, (e, z) => {
+    if (e) return res.type("json").send(text);
+    res.setHeader("content-encoding", "gzip");
+    res.type("json").send(z);
+  });
+}
 const showDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
@@ -418,8 +433,9 @@ export function registerCorporateRoutes(app: Express, deps: Partial<Deps> & { st
   app.get("/api/corp/book", ready, apiLimit, signedIn, async (req, res) => {
     try {
       const { rows } = await pool.query("SELECT version, data, saved_at FROM corp_book WHERE id = $1", [orgOf(req)]);
-      if (!rows.length) return res.status(404).json({ error: "no book yet" });
-      res.json({ version: rows[0].version, savedAt: rows[0].saved_at, db: rows[0].data });
+      // patch: this server takes a list of changes, so the portal need not send every record on every save.
+      if (!rows.length) return res.status(404).json({ error: "no book yet", patch: true });
+      sendJson(req, res, { version: rows[0].version, savedAt: rows[0].saved_at, db: rows[0].data, patch: true });
     } catch (e) { fail(res, e, "read book"); }
   });
 
@@ -443,34 +459,47 @@ export function registerCorporateRoutes(app: Express, deps: Partial<Deps> & { st
     } catch (e) { fail(res, e, "save text"); }
   });
 
-  // baseVersion must match what is stored, so two people cannot silently overwrite each other.
+  // baseVersion must match what is stored, so two people cannot silently overwrite each other: the portal combines
+  // their changes and saves again. The body carries either the changes (patch) or the whole book (db).
   app.put("/api/corp/book", ready, apiLimit, signedIn, express.json({ limit: MAX_BOOK }), async (req, res) => {
     const body = req.body || {}, org = orgOf(req);
-    try { if (!(await access.maySave(pool, org, me(req).role))) return res.status(403).json({ error: "read only" }); } catch (e) { return fail(res, e, "check role"); }
+    let role: access.Role | null;
+    try {
+      if (!(await access.maySave(pool, org, me(req).role))) return res.status(403).json({ error: "read only", message: "Your role can look at the records but not change them." });
+      role = await access.roleOf(pool, org, me(req).role);
+    } catch (e) { return fail(res, e, "check role"); }
     // A window still holding another organisation's records can never save them here.
     if (body.org !== undefined && body.org !== org) return res.status(403).json({ error: "another organisation" });
-    if (!validBook(body.db)) return res.status(400).json({ error: "not a valid book" });
+    if (body.patch !== undefined ? !books.validPatch(body.patch) : !validBook(body.db)) return res.status(400).json({ error: "not a valid book" });
     try { await orgsOn(); } catch (e) { return fail(res, e, "check setup"); }
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const cur = await client.query("SELECT version, data->'audit' AS audit FROM corp_book WHERE id = $1 FOR UPDATE", [org]);
-      const current = cur.rows[0]?.version ?? 0;
+      // The version first, so a save that has to be combined anyway does not read the whole book.
+      const current = (await client.query("SELECT version FROM corp_book WHERE id = $1 FOR UPDATE", [org])).rows[0]?.version ?? 0;
       if ((body.baseVersion ?? 0) !== current) { await client.query("ROLLBACK"); return res.status(409).json({ error: "changed elsewhere", version: current }); }
-      const version = current + 1, at = new Date().toISOString(), data = JSON.stringify(body.db);
+      const old = current ? (await client.query("SELECT data FROM corp_book WHERE id = $1", [org])).rows[0]?.data : null;
+      const next = body.patch !== undefined ? (old ? books.applyPatch(old, body.patch) : null) : body.db;
+      if (!next || !validBook(next)) { await client.query("ROLLBACK"); return res.status(400).json({ error: "not a valid book" }); }
+      if (old) {
+        // Worked out here from the two books, never taken from what the browser says it changed.
+        const why = books.refusal(books.premiumNames(old, next), books.diffBook(books.premiumNames(old, next), next), role);
+        if (why) { await client.query("ROLLBACK"); log.warn("[corp] save refused", { org, role: me(req).role, why }); return res.status(403).json({ error: "not allowed", message: why }); }
+      }
+      const version = current + 1, at = new Date().toISOString(), data = JSON.stringify(next);
       await client.query("INSERT INTO corp_book (id, version, data, saved_at) VALUES ($4, $1, $2::jsonb, $3) ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, data = EXCLUDED.data, saved_at = EXCLUDED.saved_at", [version, data, at, org]);
       const note = String(body.note || "").slice(0, 200);
       if (orgTables) {
-        await client.query("INSERT INTO corp_book_versions (org_id, version, data, saved_at, note) VALUES ($5, $1, $2::jsonb, $3, $4)", [version, data, at, note, org]);
-        await client.query("DELETE FROM corp_book_versions WHERE org_id = $2 AND version <= $1", [version - KEEP_VERSIONS, org]);
+        await client.query("INSERT INTO corp_book_versions (org_id, version, data, saved_at, note) SELECT id, version, data, saved_at, $2 FROM corp_book WHERE id = $1", [org, note]);
       } else {
-        await client.query("INSERT INTO corp_book_versions (version, data, saved_at, note) VALUES ($1, $2::jsonb, $3, $4)", [version, data, at, note]);
-        await client.query("DELETE FROM corp_book_versions WHERE version <= $1", [version - KEEP_VERSIONS]);
+        await client.query("INSERT INTO corp_book_versions (version, data, saved_at, note) SELECT version, data, saved_at, $2 FROM corp_book WHERE id = $1", [org, note]);
       }
+      const mine = orgTables ? "org_id = $1 AND " : "$1::int IS NOT NULL AND ";
+      await client.query(`DELETE FROM corp_book_versions WHERE ${mine}version <= $2 AND version NOT IN (SELECT max(version) FROM corp_book_versions WHERE ${mine}true GROUP BY (saved_at AT TIME ZONE 'Asia/Kolkata')::date ORDER BY 1 DESC LIMIT ${KEEP_DAYS})`, [org, version - (data.length > LARGE_BOOK ? KEEP_LARGE : KEEP_VERSIONS)]);
       // Kept apart from the records, under the name the server knows, so a saved book can neither forge nor erase it.
       if (orgTables) {
         await client.query("SAVEPOINT logs");
-        try { await logs.recordSave(client, org, me(req), cur.rows[0]?.audit || [], body.db.audit); await client.query("RELEASE SAVEPOINT logs"); }
+        try { await logs.recordSave(client, org, me(req), old?.audit || [], next.audit); await client.query("RELEASE SAVEPOINT logs"); }
         catch (e: any) { await client.query("ROLLBACK TO SAVEPOINT logs"); log.error("[corp] log of a save failed", { message: e?.message }); }
       }
       await client.query("COMMIT");
@@ -484,7 +513,7 @@ export function registerCorporateRoutes(app: Express, deps: Partial<Deps> & { st
   app.get("/api/corp/versions", ready, apiLimit, signedIn, async (req, res) => {
     try {
       const on = await orgsOn();
-      const { rows } = await pool.query(`SELECT version, saved_at, note, pg_column_size(data) AS bytes FROM corp_book_versions ${on ? "WHERE org_id = $1" : ""} ORDER BY version DESC LIMIT 60`, on ? [orgOf(req)] : []);
+      const { rows } = await pool.query(`SELECT version, saved_at, note, pg_column_size(data) AS bytes FROM corp_book_versions ${on ? "WHERE org_id = $1" : ""} ORDER BY version DESC LIMIT 80`, on ? [orgOf(req)] : []);
       res.json(rows.map((r: any) => ({ version: r.version, savedAt: r.saved_at, note: r.note, bytes: r.bytes })));
     } catch (e) { fail(res, e, "list versions"); }
   });
@@ -494,7 +523,7 @@ export function registerCorporateRoutes(app: Express, deps: Partial<Deps> & { st
       const on = await orgsOn();
       const { rows } = await pool.query(`SELECT version, data, saved_at FROM corp_book_versions WHERE version = $1 ${on ? "AND org_id = $2" : ""}`, on ? [Number(req.params.v), orgOf(req)] : [Number(req.params.v)]);
       if (!rows.length) return res.status(404).json({ error: "no such version" });
-      res.json({ version: rows[0].version, savedAt: rows[0].saved_at, db: rows[0].data });
+      sendJson(req, res, { version: rows[0].version, savedAt: rows[0].saved_at, db: rows[0].data });
     } catch (e) { fail(res, e, "read version"); }
   });
 
