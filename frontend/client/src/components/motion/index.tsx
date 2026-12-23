@@ -300,3 +300,22 @@ export function ShineText({ children }: { children: React.ReactNode }) {
     </span>
   );
 }
+
+/**
+ * The highlight behind the chosen option of a segmented control. It slides to
+ * the new option instead of jumping. Render it inside the chosen button only;
+ * that button needs `relative isolate`, and the pill sits behind its label.
+ * `id` must be unique per control on the page (use React's useId).
+ */
+export function GlidePill({ id, className = "" }: { id: string; className?: string }) {
+  const reduced = useReducedMotion();
+  return (
+    <motion.span
+      layoutId={id}
+      initial={false}
+      className={`absolute inset-0 -z-10 ${className}`}
+      transition={reduced ? { duration: 0 } : { duration: 0.26, ease: EASE }}
+      aria-hidden="true"
+    />
+  );
+}
