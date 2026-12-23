@@ -152,7 +152,8 @@ export default function LeadsNew() {
     try {
       await setLeadStatus(lead.id, status);
       setLeads((prev) => prev.map((l) => (l.id === lead.id ? { ...l, status } : l)));
-      if (filter !== "all") setMoves((n) => n + 1);
+      const leaves = filter === "open" ? !isOpen({ ...lead, status }) : filter !== "all" && filter !== status;
+      if (leaves) setMoves((n) => n + 1);
     } catch (e: unknown) {
       toast({ variant: "destructive", title: t("leads.update_failed"), description: e instanceof Error ? e.message : undefined });
     } finally {
@@ -318,9 +319,9 @@ export default function LeadsNew() {
                 </div>
               ) : (
                 <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {reduced || filtered.length > MAX_ANIMATED_CARDS ? filtered.map(leadCard) : (
-                    // Keyed by filter and search, so changing either swaps the list at once.
-                    <AnimatePresence key={`${filter}|${search}`} mode="popLayout" initial={false}>
+                  {reduced || search || filtered.length > MAX_ANIMATED_CARDS ? filtered.map(leadCard) : (
+                    // Keyed by filter, so changing it swaps the list at once. No animation while searching: every letter typed would rebuild the cards.
+                    <AnimatePresence key={filter} mode="popLayout" initial={false}>
                       {filtered.map((l) => (
                         <motion.div
                           key={l.id}
