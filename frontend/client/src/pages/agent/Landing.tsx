@@ -3,10 +3,12 @@ import {
   ArrowRight, Users, CalendarClock, ListChecks, ShieldCheck, Scale, FileText,
   IndianRupee, UserCircle, MessageCircle, Phone, Calendar, Download, LogIn,
 } from "lucide-react";
-import { useEffect } from "react";
 import { useLanguage, LanguageToggle } from "@/i18n/LanguageContext";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
+import { openCalendly, useCalendlyWidget } from "@/lib/calendly";
+import { COMMERCIAL_ON } from "@/lib/commercial";
+import { CommercialPlanRow, CommercialSection, TwoDoors } from "@/components/commercial/parts";
 
 /* Rebuilt 2026-08-25. The page this replaces sold four things the product does
    not have: commission tracking (the word appeared in no other file), IRDAI
@@ -27,35 +29,7 @@ export default function AgentLanding() {
   useSEO(seoFor("/agent"));
   const { t } = useLanguage();
 
-  useEffect(() => {
-    const link = document.createElement("link");
-    link.href = "https://assets.calendly.com/assets/external/widget.css";
-    link.rel = "stylesheet";
-    document.head.appendChild(link);
-
-    const script = document.createElement("script");
-    script.src = "https://assets.calendly.com/assets/external/widget.js";
-    script.async = true;
-    document.head.appendChild(script);
-
-    return () => {
-      document.head.removeChild(link);
-      document.head.removeChild(script);
-    };
-  }, []);
-
-  const openCalendly = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const url = "https://calendly.com/deep-indsure/30min";
-    // @ts-ignore
-    if (window.Calendly) {
-      // @ts-ignore
-      window.Calendly.initPopupWidget({ url });
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
-    return false;
-  };
+  useCalendlyWidget();
 
   const capabilities = [
     { icon: Users, tint: "bg-[#EFF6FF] text-[#1D4ED8]", title: t("agent_landing.cap_leads_title"), desc: t("agent_landing.cap_leads_desc") },
@@ -87,10 +61,15 @@ export default function AgentLanding() {
               {t("agent_landing.pill_advisors")}
             </span>
             <Link href="/advisors/pricing">
-              <span className="hidden md:inline-flex px-2.5 py-1 rounded-lg bg-[#FDF6EC] text-sm font-medium text-[#92400E] hover:bg-[#FBEBD5] transition-colors cursor-pointer">
+              <span className={`hidden whitespace-nowrap ${COMMERCIAL_ON ? "xl:inline-flex" : "md:inline-flex"} px-2.5 py-1 rounded-lg bg-[#FDF6EC] text-sm font-medium text-[#92400E] hover:bg-[#FBEBD5] transition-colors cursor-pointer`}>
                 {t("agent_landing.pill_agencies")}
               </span>
             </Link>
+            {COMMERCIAL_ON && (
+              <Link href="/commercial" className="hidden md:inline-flex px-2.5 py-1 rounded-lg bg-[var(--color-navy-900)] text-sm font-semibold text-white hover:bg-slate-700 transition-colors">
+                {t("agent_landing.nav_commercial")}
+              </Link>
+            )}
           </div>
 
           <div className="hidden lg:flex items-center gap-1">
@@ -136,7 +115,12 @@ export default function AgentLanding() {
 
         {/* The same links the lg bar carries, for everyone below lg. Without this
            row a phone has no route to the price list or the playground. */}
-        <div className="lg:hidden flex items-center gap-1 h-10 px-4 sm:px-10 border-t border-[var(--color-border-light)] overflow-x-auto">
+        <div className="lg:hidden flex items-center gap-1 h-10 px-4 sm:px-10 border-t border-[var(--color-border-light)] overflow-x-auto whitespace-nowrap">
+          {COMMERCIAL_ON && (
+            <Link href="/commercial" className="shrink-0 px-1.5 py-1 text-sm font-semibold text-[var(--color-teal-700)]">
+              {t("agent_landing.nav_commercial")}
+            </Link>
+          )}
           <Link href="/advisors/features">
             <span className="shrink-0 px-1.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-main)] transition-colors cursor-pointer">
               {t("agent_landing.nav_features")}
@@ -161,8 +145,13 @@ export default function AgentLanding() {
         </div>
       </nav>
 
+      {/* With IndSure Commercial in the build, the page opens on a choice of portal and the advisor hero follows
+          as a section: no second <h1>, and its two buttons are already in the advisor door. */}
+      {COMMERCIAL_ON && <TwoDoors />}
+
       {/* ─────────── HERO ─────────── */}
-      <section className="relative px-5 sm:px-10 lg:px-20 pt-12 lg:pt-20 max-w-[1280px] mx-auto flex flex-col gap-5">
+      <section className={COMMERCIAL_ON ? "border-t border-[var(--color-border-light)]" : undefined}>
+      <div className="relative px-5 sm:px-10 lg:px-20 pt-12 lg:pt-20 max-w-[1280px] mx-auto flex flex-col gap-5">
         <div className="pointer-events-none absolute inset-x-0 -top-24 bottom-0 -z-10 overflow-hidden" aria-hidden="true">
           <div className="absolute inset-0 bg-grid-faint mask-fade-edges" />
           <div
@@ -170,34 +159,48 @@ export default function AgentLanding() {
             style={{ background: "radial-gradient(circle, rgba(45,212,191,0.18), transparent 68%)" }}
           />
         </div>
-        {/* claim-source: Free tier on /advisors/pricing (advisors-pricing.tsx:26-43) — the
-            daily tools carry no time limit and no card. Verified 2026-08-25. */}
-        <span className="self-start inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#EAF3F1] text-sm font-bold text-[#0F766E]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-teal-600)]" />
-          {t("agent_landing.badge")}
-        </span>
+        {COMMERCIAL_ON ? (
+          <span className="text-sm font-bold uppercase tracking-[0.14em] text-[var(--color-teal-700)]">{t("agent_landing.portal_eyebrow")}</span>
+        ) : (
+          <>
+            {/* claim-source: Free tier on /advisors/pricing (advisors-pricing.tsx:26-43) — the
+                daily tools carry no time limit and no card. Verified 2026-08-25. */}
+            <span className="self-start inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#EAF3F1] text-sm font-bold text-[#0F766E]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-teal-600)]" />
+              {t("agent_landing.badge")}
+            </span>
+          </>
+        )}
 
-        <h1 className="font-serif font-bold tracking-[-0.038em] leading-[1.05] text-4xl sm:text-5xl lg:text-6xl text-[var(--color-navy-900)] max-w-3xl">
-          {t("agent_landing.hero_title")}
-        </h1>
+        {COMMERCIAL_ON ? (
+          <h2 className="font-serif font-bold tracking-[-0.03em] leading-tight text-3xl sm:text-4xl lg:text-[42px] text-[var(--color-navy-900)] max-w-3xl">
+            {t("agent_landing.hero_title")}
+          </h2>
+        ) : (
+          <h1 className="font-serif font-bold tracking-[-0.038em] leading-[1.05] text-4xl sm:text-5xl lg:text-6xl text-[var(--color-navy-900)] max-w-3xl">
+            {t("agent_landing.hero_title")}
+          </h1>
+        )}
 
         <p className="text-lg sm:text-xl leading-relaxed text-[var(--color-text-secondary)] max-w-2xl">
           {t("agent_landing.hero_subtitle")}
         </p>
 
-        <div className="flex flex-col sm:flex-row gap-3 mt-1">
-          <Link href="/agent/signup/step1" className="w-full sm:w-auto">
-            <button className="w-full h-[52px] px-6 rounded-lg bg-[var(--color-cta)] text-white text-base font-semibold hover:bg-[var(--color-cta-hover)] transition-colors flex items-center justify-center gap-2">
-              {t("agent_landing.cta_start")} <ArrowRight className="w-4 h-4" />
-            </button>
-          </Link>
-          {/* Returning advisors land here too; give them the way in at the same size. */}
-          <Link href="/agent/login" className="w-full sm:w-auto">
-            <button className="w-full h-[52px] px-6 rounded-lg bg-white border border-[var(--color-border-medium)] text-[var(--color-text-main)] text-base font-semibold hover:border-[var(--color-teal-600)] hover:text-[var(--color-teal-600)] transition-colors flex items-center justify-center gap-2">
-              <LogIn className="w-4 h-4" /> {t("agent_landing.nav_login")}
-            </button>
-          </Link>
-        </div>
+        {!COMMERCIAL_ON && (
+          <div className="flex flex-col sm:flex-row gap-3 mt-1">
+            <Link href="/agent/signup/step1" className="w-full sm:w-auto">
+              <button className="w-full h-[52px] px-6 rounded-lg bg-[var(--color-cta)] text-white text-base font-semibold hover:bg-[var(--color-cta-hover)] transition-colors flex items-center justify-center gap-2">
+                {t("agent_landing.cta_start")} <ArrowRight className="w-4 h-4" />
+              </button>
+            </Link>
+            {/* Returning advisors land here too; give them the way in at the same size. */}
+            <Link href="/agent/login" className="w-full sm:w-auto">
+              <button className="w-full h-[52px] px-6 rounded-lg bg-white border border-[var(--color-border-medium)] text-[var(--color-text-main)] text-base font-semibold hover:border-[var(--color-teal-600)] hover:text-[var(--color-teal-600)] transition-colors flex items-center justify-center gap-2">
+                <LogIn className="w-4 h-4" /> {t("agent_landing.nav_login")}
+              </button>
+            </Link>
+          </div>
+        )}
 
         <ul className="flex flex-wrap items-center gap-x-6 gap-y-2 mt-1">
           {[t("agent_landing.trust_nocard"), t("agent_landing.trust_language"), t("agent_landing.trust_yours")].map((s) => (
@@ -207,6 +210,7 @@ export default function AgentLanding() {
             </li>
           ))}
         </ul>
+      </div>
       </section>
 
       {/* ─────────── HERO VISUAL ─────────── */}
@@ -504,6 +508,8 @@ export default function AgentLanding() {
         </div>
       </section>
 
+      {COMMERCIAL_ON && <CommercialSection />}
+
       {/* ─────────── PRICING ─────────── */}
       <section className="bg-[var(--color-cream-main)] border-t border-[var(--color-border-light)] py-14 lg:py-20">
         <div className="px-5 sm:px-10 lg:px-20 max-w-[1280px] mx-auto flex flex-col gap-9">
@@ -540,6 +546,8 @@ export default function AgentLanding() {
             ))}
           </div>
 
+          {COMMERCIAL_ON && <CommercialPlanRow />}
+
           <Link href="/advisors/pricing">
             <span className="inline-flex items-center gap-2 text-base font-semibold text-[var(--color-teal-600)] hover:underline cursor-pointer">
               {t("agent_landing.price_link")} <ArrowRight className="w-4 h-4" />
@@ -569,6 +577,11 @@ export default function AgentLanding() {
                 {t("agent_landing.cta_start")} <ArrowRight className="w-5 h-5" />
               </button>
             </Link>
+            {COMMERCIAL_ON && (
+              <Link href="/commercial" className="inline-flex min-h-14 w-full items-center justify-center rounded-lg border border-white/45 px-7 text-lg font-bold text-white transition-colors hover:border-white sm:w-auto">
+                {t("agent_landing.final_commercial")}
+              </Link>
+            )}
           </div>
 
           <div className="mt-8 pt-6 border-t border-white/15 w-full flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-7 flex-wrap">

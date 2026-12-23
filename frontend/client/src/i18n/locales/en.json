@@ -1,5 +1,8 @@
 {
   "agent_landing": {
+    "nav_commercial": "Commercial",
+    "portal_eyebrow": "The Advisor Portal",
+    "final_commercial": "I insure businesses",
     "pill_advisors": "For advisors",
     "nav_pricing": "Pricing",
     "nav_login": "Log in",
@@ -95,6 +98,8 @@
     "see_all_features": "See every feature"
   },
   "agent_login": {
+    "commercial_q": "Does your firm use IndSure Commercial?",
+    "commercial_link": "Sign in with your OrgID",
     "left_title": "Everything you need to manage your clients, in one place.",
     "left_subtitle": "Your policies, renewals, and clients, all together. Built for busy advisors.",
     "benefit_1_t": "All your policies in one place",
@@ -1702,6 +1707,12 @@
     "update": "Update Password"
   },
   "signup": {
+    "who_signing_any": "Who are you signing up for?",
+    "commercial": "Firm that insures businesses",
+    "commercial_blurb": "Fire, marine, engineering, liability and group policies.",
+    "commercial_h": "We set this up with you",
+    "commercial_d": "IndSure Commercial is a separate portal. We create your firm, you invite your team, and we go through the first few policies together.",
+    "commercial_what": "What it does",
     "signup_failed": "Signup failed. Please try again.",
     "profile_failed": "Could not create your profile. Please try again.",
     "server_unreachable": "We could not reach the server. Please try again or contact support on WhatsApp.",
@@ -3353,6 +3364,15 @@
     "exit": "Exit demo"
   },
   "site": {
+    "professionals": "For professionals",
+    "pro_advisor_desc": "For advisors and agencies: health, life, motor, travel and LIC",
+    "pro_commercial_desc": "For firms that insure businesses: fire, marine, liability, group health",
+    "pro_advisor_short": "For advisors and agencies",
+    "pro_commercial_short": "For firms that insure businesses",
+    "pro_sign_in": "Sign in:",
+    "pro_advisor": "Advisor",
+    "pro_commercial": "Commercial",
+    "f_commercial": "IndSure Commercial",
     "nav_how": "How it works",
     "nav_why": "Why IndSure",
     "nav_pricing": "Pricing",
@@ -3407,6 +3427,9 @@
     "f_refunds": "Refunds"
   },
   "home": {
+    "com_h": "You insure businesses?",
+    "com_d": "IndSure Commercial keeps every fire, marine, liability and group health policy your firm handles in one register.",
+    "com_btn": "See IndSure Commercial",
     "illustrative": "Illustrative",
     "hero_a": "Your insurance,",
     "hero_b": "finally",
@@ -4444,6 +4467,8 @@
     "buy_personal": "Pay {{price}}"
   },
   "advp": {
+    "q10": "I insure businesses. Which portal is right for me?",
+    "a10": "If fire, marine, liability or group health is your main work, look at IndSure Commercial. It is a separate portal with its own login and price, and we set it up with you. If you mostly insure families, the plans on this page are for you.",
     "free": "Free",
     "free_tag": "Try IndSure free. No card needed.",
     "forever": "forever",
@@ -4735,6 +4760,8 @@
     "touch": "Get in Touch"
   },
   "help": {
+    "q9": "I insure businesses. Which portal do I use?",
+    "a9": "If your firm places fire, marine, liability or group health policies for businesses, IndSure Commercial is made for that. You will find it at indsure.in/commercial. Advisors who look after families use the Advisor Portal.",
     "q1": "How does the policy analysis work?",
     "a1": "Upload your health insurance policy PDF. The engine reads the key coverage details, checks them against common medical costs, and gives you a clear verdict with the gaps it found. The whole process takes about a minute.",
     "q2": "Is my data stored?",

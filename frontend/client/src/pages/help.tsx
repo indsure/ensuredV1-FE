@@ -5,6 +5,7 @@ import { Mail, MessagesSquare, BookOpen, Plus, ArrowRight, Briefcase } from "luc
 import { Reveal, Stagger, RevealItem } from "@/components/motion";
 import { Section, SectionHeading, Eyebrow, CTA } from "@/components/marketing";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { COMMERCIAL_ON } from "@/lib/commercial";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 
@@ -41,6 +42,7 @@ const faqItems = [
   // Free is now capped by slots, not by time.
   // claim-source: pricing.tsx; backend/server/routes.ts:771, :784-789.
   { q: "help.q8", a: "help.a8" },
+  ...(COMMERCIAL_ON ? [{ q: "help.q9", a: "help.a9" }] : []),
 ];
 
 /* Three ways in. The third used to be labelled "Documentation" and

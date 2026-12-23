@@ -92,6 +92,12 @@ export const PAGE_SEO: Record<string, PageSeo> = {
     description:
       "IndSure's Advisor Portal helps Indian insurance advisors manage clients, track renewals and decode customer policies from one phone-friendly dashboard.",
   },
+  // In a build only when IndSure Commercial is (scripts/prerender.mjs drops it otherwise).
+  "/commercial": {
+    title: "IndSure Commercial: Software for Commercial Brokers",
+    description:
+      "IndSure Commercial keeps every fire, marine, liability and group health policy your firm handles in one register, with renewals, premium and brokerage.",
+  },
   "/advisors/pricing": {
     title: "IndSure Advisor Pricing: Free Plan, or ₹1,499 a Month",
     // claim-source: pages/advisors-pricing.tsx plans (Free: 3 health checks + 20 scans; Agent ₹1,499/month, ₹14,990/year, 12 checks a month).

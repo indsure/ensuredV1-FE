@@ -5,6 +5,8 @@ import { Footer } from "@/components/Footer";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { COMMERCIAL_ON } from "@/lib/commercial";
+import { CommercialFeatureBox } from "@/components/commercial/parts";
 import { FeatureGrid } from "@/components/advisor-guide/FeatureGrid";
 import { HowToGuides } from "@/components/advisor-guide/HowToGuides";
 
@@ -66,6 +68,8 @@ export default function AdvisorsGuide({ view }: { view: View }) {
         <div className="max-w-6xl mx-auto mb-10">
           {view === "features" ? <FeatureGrid mode="public" /> : <HowToGuides mode="public" />}
         </div>
+
+        {COMMERCIAL_ON && view === "features" && <div className="max-w-6xl mx-auto mb-10"><CommercialFeatureBox /></div>}
 
         <p className="max-w-6xl mx-auto mb-16 text-center text-lg text-[var(--color-text-secondary)]">
           {t("aguide.docs_more")}{" "}

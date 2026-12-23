@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { COMMERCIAL_ON } from "@/lib/commercial";
 import { tOr } from "@/i18n";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -717,6 +718,21 @@ function ProductSection() {
           </div>
         </div>
       </div>
+
+      {/* One line for firms, below the two products families and advisors come for. */}
+      {COMMERCIAL_ON && (
+        <div className="pt-14 sm:pt-16"><div className="container-editorial px-6">
+          <div className="flex flex-col items-start gap-5 border-t border-[var(--color-border-medium)] pt-9 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+            <div>
+              <h3 className="text-2xl font-bold tracking-tight text-[var(--color-navy-900)]">{t("home.com_h")}</h3>
+              <p className="mt-2 max-w-2xl text-base leading-relaxed text-[var(--color-text-secondary)]">{t("home.com_d")}</p>
+            </div>
+            <Link href="/commercial" className="inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-lg border border-[var(--color-border-medium)] bg-white px-6 text-base font-semibold text-[var(--color-text-main)] transition-colors hover:border-[var(--color-teal-600)] hover:text-[var(--color-teal-700)]">
+              {t("home.com_btn")}
+            </Link>
+          </div>
+        </div></div>
+      )}
     </section>
   );
 }

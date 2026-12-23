@@ -13,6 +13,8 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { useStaticFirstPaint } from "@/lib/staticFirstPaint";
 import { useLanguage, LanguageToggle } from "@/i18n/LanguageContext";
+import { COMMERCIAL_ON } from "@/lib/commercial";
+import { ProfessionalsMenu } from "@/components/ProfessionalsMenu";
 
 /* ============================================================
    SITE HEADER
@@ -207,13 +209,15 @@ export function Header() {
               This is an <a>, not a button with an onClick: a button is
               invisible to a crawler, and /agent's only other internal link is
               in the footer. */}
-          <Link
-            href="/agent"
-            className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[15px] font-medium text-[var(--color-text-secondary)] outline-none transition-colors hover:text-[var(--color-teal-600)]"
-          >
-            <Building2 className="h-4 w-4" aria-hidden="true" />
-            {t("site.advisor_portal")}
-          </Link>
+          {COMMERCIAL_ON ? <ProfessionalsMenu /> : (
+            <Link
+              href="/agent"
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[15px] font-medium text-[var(--color-text-secondary)] outline-none transition-colors hover:text-[var(--color-teal-600)]"
+            >
+              <Building2 className="h-4 w-4" aria-hidden="true" />
+              {t("site.advisor_portal")}
+            </Link>
+          )}
 
           <span className="h-5 w-px bg-[var(--color-border-medium)]" aria-hidden="true" />
 
@@ -337,14 +341,26 @@ export function Header() {
               {/* No "Log in" here: the bar above the menu now carries one, and
                  the second copy just pushed "For advisors" further down. */}
 
-              <Link
-                href="/agent"
-                className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-3 text-base font-semibold text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-cream-dark)]"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                <Building2 className="h-4 w-4" aria-hidden="true" />
-                {t("site.advisor_portal")}
-              </Link>
+              {COMMERCIAL_ON ? (
+                <>
+                  <p className="px-3 pt-4 text-[13px] font-bold uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">{t("site.professionals")}</p>
+                  {[["/agent", t("site.advisor_portal"), t("site.pro_advisor_short")], ["/commercial", "IndSure Commercial", t("site.pro_commercial_short")]].map(([href, name, desc]) => (
+                    <Link key={href} href={href} className="block rounded-lg px-3 py-2.5 transition-colors hover:bg-[var(--color-cream-dark)]" onClick={() => setMobileMenuOpen(false)}>
+                      <span className="block text-base font-semibold text-[var(--color-navy-900)]">{name}</span>
+                      <span className="block text-[15px] leading-snug text-[var(--color-text-secondary)]">{desc}</span>
+                    </Link>
+                  ))}
+                </>
+              ) : (
+                <Link
+                  href="/agent"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-3 text-base font-semibold text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-cream-dark)]"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  <Building2 className="h-4 w-4" aria-hidden="true" />
+                  {t("site.advisor_portal")}
+                </Link>
+              )}
             </div>
           </motion.div>
         )}

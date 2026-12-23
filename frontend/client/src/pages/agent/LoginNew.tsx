@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage, LanguageToggle } from '@/i18n/LanguageContext';
+import { COMMERCIAL_ON } from '@/lib/commercial';
 import { ShieldCheck, Eye, EyeOff, FolderKanban, MessageCircle, Scale } from 'lucide-react';
 import { preloadAgentRoutes } from '@/pages/agent/lazyRoutes';
 import type { User } from '@supabase/supabase-js';
@@ -304,6 +305,15 @@ export default function LoginNew() {
                 </span>
               </Link>
             </p>
+
+            {COMMERCIAL_ON && (
+              <p className="border-t border-slate-200 pt-4 text-center text-[15px] leading-relaxed text-slate-600">
+                {t('agent_login.commercial_q')}<br />
+                <Link href="/corporate" className="inline-flex min-h-11 items-center font-semibold text-[#0F766E] underline underline-offset-4">
+                  {t('agent_login.commercial_link')}
+                </Link>
+              </p>
+            )}
           </div>
           </>)}
         </div>
