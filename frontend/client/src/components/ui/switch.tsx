@@ -12,7 +12,7 @@ const Switch = React.forwardRef<
       "peer group/switch inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent shadow-sm transition-all duration-200 ease-out",
       "focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2",
       "disabled:cursor-not-allowed disabled:opacity-50",
-      "data-[state=checked]:bg-primary-500 data-[state=unchecked]:bg-gray-300",
+      "data-[state=checked]:bg-[var(--color-teal-600)] data-[state=unchecked]:bg-gray-300",
       "dark:data-[state=unchecked]:bg-gray-600",
       className
     )}

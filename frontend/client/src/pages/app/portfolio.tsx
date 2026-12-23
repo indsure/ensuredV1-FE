@@ -511,7 +511,7 @@ export default function PortfolioPage() {
   if (!data && !loadErr) return <PortfolioSkeleton />;
 
   return (
-    <div className="content-in min-h-screen bg-[var(--color-cream-main)] text-[var(--color-text-main)] overflow-x-clip">
+    <div className="min-h-screen bg-[var(--color-cream-main)] text-[var(--color-text-main)] overflow-x-clip">
       <UnlockPdfDialog file={locked?.file ?? null} onUnlocked={(_, f) => locked?.done(f)} onCancel={() => locked?.done(null)} />
       {/* App bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--color-border-light)] bg-[var(--color-cream-main)]/85 backdrop-blur-md">
@@ -545,7 +545,7 @@ export default function PortfolioPage() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-5 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 pb-28">
+      <main className="content-in max-w-5xl mx-auto px-5 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 pb-28">
         {loadErr && (
           <p className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" /> {loadErr}
