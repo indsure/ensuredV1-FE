@@ -3,7 +3,8 @@ import { MessageCircle } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { teamWaLink } from "@/components/app/portfolio-utils";
-import { Buttons, Chip, DemoLink, RegisterPanel, buttonClass } from "@/components/commercial/parts";
+import { Buttons, DemoLink, buttonClass } from "@/components/commercial/parts";
+import { Chip, PortalPreview } from "@/components/commercial/PortalPreview";
 import { useCommercialCopy } from "@/components/commercial/copy";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
@@ -164,7 +165,7 @@ export default function Commercial() {
             <DemoLink look="primary" />
             <Link href="/corporate" className={buttonClass("outline")}>{shared.signIn}</Link>
           </Buttons>
-          <RegisterPanel />
+          <PortalPreview />
         </section>
 
         <section className="border-y border-[#DCEAE7] bg-[#F2F8F7] py-14 lg:py-20">

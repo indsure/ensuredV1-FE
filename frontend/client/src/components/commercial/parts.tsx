@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { ArrowRight } from "lucide-react";
 import { DEMO_URL, openCalendly } from "@/lib/calendly";
 import { useCommercialCopy } from "./copy";
+import { PortalPreview } from "./PortalPreview";
 
 /* The pieces that introduce IndSure Commercial on /agent, /advisors/pricing, /advisors/features and /commercial.
    Firms and insurers in the panels are made up. */
@@ -29,73 +30,6 @@ export function DemoLink({ look }: { look: Look }) {
 
 export function Buttons({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`flex flex-col gap-3 sm:flex-row sm:flex-wrap ${className}`}>{children}</div>;
-}
-
-const chipLook = { green: "bg-green-100 text-green-800", amber: "bg-amber-100 text-amber-800", red: "bg-red-100 text-red-800" };
-export function Chip({ tone, children }: { tone: keyof typeof chipLook; children: ReactNode }) {
-  return <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-sm font-semibold ${chipLook[tone]}`}>{children}</span>;
-}
-
-/* The portal is in English only, so its panel is too, in both site languages. */
-const menu: [string, string[]][] = [
-  ["Operations", ["Today", "Customers", "Bulk upload", "Policy register", "Renewals due"]],
-  ["Accounts", ["Business report", "Brokerage received", "Locked reports"]],
-];
-const policies: { who: string; what: string; ends: string; premium: string; paid: "Paid" | "Part paid" | "Unpaid" }[] = [
-  { who: "Konkan Bulk Carriers Pvt Ltd", what: "Marine Hull & Machinery", ends: "31/03/2027", premium: "USD 33,984", paid: "Paid" },
-  { who: "Konkan Bulk Carriers Pvt Ltd", what: "Protection & Indemnity", ends: "19/02/2027", premium: "USD 56,640", paid: "Part paid" },
-  { who: "Konkan Bulk Carriers Pvt Ltd", what: "Group Mediclaim Policy", ends: "14/11/2027", premium: "₹7,55,200", paid: "Unpaid" },
-  { who: "Deccan Agro Exports LLP", what: "Marine Cargo, open policy", ends: "31/05/2027", premium: "₹59,000", paid: "Paid" },
-  { who: "Deccan Agro Exports LLP", what: "Standard Fire and Special Perils", ends: "30/06/2027", premium: "₹1,32,750", paid: "Paid" },
-  { who: "Deccan Agro Exports LLP", what: "Group Personal Accident Policy", ends: "30/06/2027", premium: "₹48,380", paid: "Unpaid" },
-];
-const paidTone = { Paid: "green", "Part paid": "amber", Unpaid: "red" } as const;
-
-export function RegisterPanel() {
-  const c = useCommercialCopy();
-  const cols = "lg:grid lg:grid-cols-[1.75fr_1.75fr_0.8fr_0.9fr_0.75fr] lg:items-center lg:gap-4";
-  return (
-    <div
-      role="img"
-      aria-label={c.panelAria}
-      className="grid overflow-hidden rounded-2xl border border-[var(--color-border-medium)] bg-[var(--color-cream-main)] shadow-[0_24px_60px_-30px_rgba(15,23,42,0.35)] lg:grid-cols-[208px_1fr]"
-    >
-      <div className="hidden bg-[var(--color-navy-900)] px-3 py-5 text-sm text-slate-300 lg:block">
-        <p className="px-2.5 pb-2 text-[15px] font-bold text-white">IndSure Commercial</p>
-        {menu.map(([group, items]) => (
-          <div key={group}>
-            <p className="px-2.5 pb-1 pt-3 font-semibold text-slate-400">{group}</p>
-            {items.map((x) => (
-              <p key={x} className={`rounded-lg px-2.5 py-1.5 ${x === "Policy register" ? "bg-teal-900/60 font-semibold text-teal-300" : ""}`}>{x}</p>
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="min-w-0 p-4 sm:p-6">
-        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4">
-          <p className="font-serif text-xl font-bold tracking-tight text-[var(--color-navy-900)] sm:text-2xl">Policy register</p>
-          <span className="text-sm text-[var(--color-text-secondary)]">{c.illustrative}</span>
-        </div>
-        <div className="overflow-hidden rounded-xl border border-[var(--color-border-light)] bg-white text-[15px] text-[var(--color-text-main)]">
-          <div className={`hidden border-b border-[var(--color-border-light)] px-4 py-2.5 text-sm font-semibold text-[var(--color-text-secondary)] ${cols}`}>
-            <span>Insured</span><span>Policy</span><span>Ends</span><span className="text-right">Net premium</span><span>Payment</span>
-          </div>
-          {policies.map((p, i) => (
-            <div
-              key={p.what}
-              className={`grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 border-t border-[var(--color-border-light)] px-4 py-3 first:border-t-0 lg:[&:nth-child(2)]:border-t-0 ${cols} ${i > 3 ? "max-lg:hidden" : ""}`}
-            >
-              <span className="col-span-2 font-semibold lg:col-span-1">{p.who}</span>
-              <span>{p.what}</span>
-              <span className="text-right tabular-nums lg:order-2">{p.premium}</span>
-              <span className="tabular-nums lg:order-1">{p.ends}</span>
-              <span className="text-right lg:order-3 lg:text-left"><Chip tone={paidTone[p.paid]}>{p.paid}</Chip></span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export function FourPoints() {
@@ -185,7 +119,7 @@ export function CommercialSection() {
           <h2 className="max-w-2xl text-balance font-serif text-3xl font-bold leading-tight tracking-[-0.03em] text-[var(--color-navy-900)] sm:text-4xl">{c.secH}</h2>
           <p className="mt-3 max-w-2xl text-lg leading-relaxed text-[var(--color-text-secondary)]">{c.secSub}</p>
         </div>
-        <RegisterPanel />
+        <PortalPreview />
         <FourPoints />
         <Buttons>
           <Link href="/commercial" className={buttonClass("primary")}>{c.see} <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
