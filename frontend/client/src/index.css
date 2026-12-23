@@ -621,6 +621,10 @@
   }
   .ease-details[open]::details-content { height: auto; }
 }
+/* The site-wide reduced-motion rule cannot reach this pseudo-element. */
+@media (prefers-reduced-motion: reduce) {
+  .ease-details::details-content { transition: none; }
+}
 
 /* =========================================
    NUMERALS
