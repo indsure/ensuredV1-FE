@@ -311,7 +311,7 @@
     "open_queue": "Needs Attention",
     "note_title": "What these numbers count.",
     "note_body": "Policies still in force. Premium is counted from {{priced}} of {{total}} policies, as printed on the document, including GST. Instalments are added up for a full year. Travel, marine and single premium policies are added once, as paid.",
-    "note_body_lic": "LIC policies still in force: this month's Premium due list and the ones you added. Premium is counted from {{priced}} of {{total}} policies. Instalments are added up for a full year. A single premium is added once, as paid.",
+    "note_body_lic": "LIC policies from all the sheets you uploaded and the ones you added, each counted once. Closed ones are left out. Premium is counted from {{priced}} of {{total}} policies. Instalments are added up for a full year. A single premium is added once, as paid.",
     "note_missing": "{{count}} have no premium on record: they still show in renewals, but are not added up.",
     "note_missing_lic": "Not added up, because no premium is on record: {{count}}.",
     "note_paidup": "{{count}} have finished paying premium, so nothing is added for them.",
