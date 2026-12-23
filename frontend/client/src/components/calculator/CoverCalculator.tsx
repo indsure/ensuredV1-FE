@@ -420,6 +420,20 @@ export default function CoverCalculator({
       ? (initialStepId as StepId)
       : embedded ? "location" : "intro"
   );
+  // Which way the step on screen slides in. Set once, as the step changes, so
+  // typing or picking on a step never replays it. The first step shown after the
+  // landing, and a resumed one, do not slide.
+  const [stepMove, setStepMove] = useState({ id: currentStepId, className: "" });
+  if (stepMove.id !== currentStepId) {
+    const position = (id: StepId) => ALL_STEPS.findIndex((step) => step.id === id);
+    setStepMove({
+      id: currentStepId,
+      className:
+        stepMove.id === "intro" ? ""
+        : position(currentStepId) > position(stepMove.id) ? "step-next"
+        : "step-back",
+    });
+  }
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -659,6 +673,8 @@ export default function CoverCalculator({
 
   const finishAnalysis = async (finalInputs: UserInputs) => {
     setIsAnalyzing(true);
+    // The spinner replaces the step; if this fails, the step returns without sliding.
+    setStepMove((move) => ({ ...move, className: "" }));
 
     try {
       // Calculate the result. The pause is trust-building theatre for the
@@ -812,7 +828,7 @@ export default function CoverCalculator({
             step and takes the same narrow column. */}
         <div
           key={currentStepId}
-          className="w-full max-w-2xl transition-all duration-400 ease-in-out"
+          className={cn("w-full max-w-2xl", stepMove.className)}
         >
           {currentStepId === "location" ? (
             <div className="bg-white/50 backdrop-blur-sm border border-[var(--color-border-light)] p-8 md:p-12 rounded-3xl shadow-sm space-y-6">

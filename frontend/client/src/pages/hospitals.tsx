@@ -652,7 +652,7 @@ export default function HospitalFinder({ embedded = false }: { embedded?: boolea
                     )}
 
                     {result && asked && (
-                        <div className={`container-editorial pt-7 pb-10 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+                        <div className={`content-in container-editorial pt-7 pb-10 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
                             {answer && (
                                 <div className="mb-4">
                                     <h2 className={`font-serif font-bold text-[26px] sm:text-[32px] leading-tight ${answer.tone === "no" ? "text-[#78350F]" : "text-[var(--color-navy-900)]"}`}>

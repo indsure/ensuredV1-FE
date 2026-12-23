@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { Cake, HeartPulse, Lock, MessageCircle, Phone, Play, RefreshCw, ShieldPlus, UserPlus } from "lucide-react";
 
@@ -15,6 +15,7 @@ import { sameName } from "@shared/personNames";
 import { FreePlanBanner } from "@/components/agent/PaidOnly";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { LicDueCard } from "@/components/agent/LicDueCard";
+import { GlidePill } from "@/components/motion";
 import { fetchLicOverview, licOlderItems, type LicOlderItem, type LicOverview } from "@/lib/lic";
 import { typeLabel } from "@/lib/insuranceTypes";
 import { fullInr, renewalBuckets, shortInr as shortInrFor } from "@/lib/business";
@@ -92,6 +93,10 @@ export default function DashboardNew() {
   const [showAllWeek, setShowAllWeek] = useState(false);
   const [showAllMonth, setShowAllMonth] = useState(false);
   const [showAllLate, setShowAllLate] = useState(false);
+  // One sliding highlight per control.
+  const viewPill = useId();
+  const typePill = useId();
+  const chartPill = useId();
 
   const load = useCallback(async () => {
     if (!agent?.agentId) return;
@@ -362,8 +367,9 @@ export default function DashboardNew() {
           uploaded an LIC Premium Due list, so advisors without LIC see no empty card. */}
       <LicDueCard data={lic} />
 
+      {/* Fades in once, when it mounts in place of the skeleton. Same space-y-6 as the page, so spacing is unchanged. */}
       {hasBook && (
-        <>
+        <div className="content-in space-y-6">
           {/* 1. STATS */}
           {/* Free advisors keep the counts they had; rupee totals were Insights and
               Business, which are paid, so those tiles stay with the paid plan. */}
@@ -431,8 +437,9 @@ export default function DashboardNew() {
                         role="tab"
                         aria-selected={selected}
                         onClick={() => setLateView(on)}
-                        className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-bold ${selected ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"}`}
+                        className={`relative isolate inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-bold transition-colors ${selected ? "text-white" : "text-slate-600 hover:text-slate-900"}`}
                       >
+                        {selected && <GlidePill id={viewPill} radius={16} className="bg-slate-900" />}
                         {on ? t("ahome.tab_late") : t("ahome.tab_due")}
                         {count > 0 && (
                           <span className={`rounded-full px-2 py-0.5 text-sm font-extrabold tabular-nums ${on && lateOpen > 0 ? "bg-red-600 text-white" : selected ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`}>
@@ -452,8 +459,9 @@ export default function DashboardNew() {
                       type="button"
                       onClick={() => setTypeFilter(ty)}
                       aria-pressed={typeFilter === ty}
-                      className={`min-h-11 rounded-lg px-3.5 text-sm font-bold ${typeFilter === ty ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+                      className={`relative isolate min-h-11 rounded-lg px-3.5 text-sm font-bold transition-colors ${typeFilter === ty ? "text-slate-900" : "text-slate-500 hover:text-slate-700"}`}
                     >
+                      {typeFilter === ty && <GlidePill id={typePill} radius={16} className="bg-white shadow-sm" />}
                       {ty === "all" ? t("ahome.all") : typeName(ty)}
                     </button>
                   ))}
@@ -622,8 +630,9 @@ export default function DashboardNew() {
                             type="button"
                             onClick={() => setChartType(ty)}
                             aria-pressed={chartType === ty}
-                            className={`min-h-11 rounded-lg px-3 text-sm font-bold ${chartType === ty ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+                            className={`relative isolate min-h-11 rounded-lg px-3 text-sm font-bold transition-colors ${chartType === ty ? "text-slate-900" : "text-slate-500 hover:text-slate-700"}`}
                           >
+                            {chartType === ty && <GlidePill id={chartPill} radius={16} className="bg-white shadow-sm" />}
                             {ty === "all" ? t("ahome.all") : typeName(ty)}
                           </button>
                         ))}
@@ -759,7 +768,7 @@ export default function DashboardNew() {
             {s.noDate > 0 && <> {t("ahome.note_nodate", { count: s.noDate })}</>}
             {!licOnly && <> {t("ahome.note_rules")}</>}
           </p>
-        </>
+        </div>
       )}
     </div>
   );

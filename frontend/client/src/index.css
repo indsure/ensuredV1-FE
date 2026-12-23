@@ -613,6 +613,8 @@
 @supports (interpolate-size: allow-keywords) {
   .ease-details { interpolate-size: allow-keywords; }
   .ease-details::details-content {
+    /* Keeps the answer's own top margin inside, so it does not jump. */
+    display: flow-root;
     height: 0;
     overflow: clip;
     transition: height 240ms cubic-bezier(0.22, 1, 0.36, 1), content-visibility 240ms allow-discrete;

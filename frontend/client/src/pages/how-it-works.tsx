@@ -306,7 +306,7 @@ export default function HowItWorks() {
                   {/* <details> rather than a JS accordion: it is keyboard and
                       screen-reader correct for free, and it works before the
                       bundle loads on a slow connection. */}
-                  <details className="group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 transition-colors open:border-[var(--color-teal-600)]/30">
+                  <details className="ease-details group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 transition-colors open:border-[var(--color-teal-600)]/30">
                     <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-[17px] font-semibold text-[var(--color-navy-900)]">
                       {t(f.q)}
                       <Plus

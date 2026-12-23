@@ -205,9 +205,13 @@ export default function BlogPost() {
                     {post.faqs.map((faq, index) => (
                       <details
                         key={index}
-                        className="border-b border-[var(--color-border-light)] last:border-b-0"
+                        className="ease-details border-b border-[var(--color-border-light)] last:border-b-0"
                         open={activeFAQ === index}
-                        onToggle={(e) => setActiveFAQ(e.currentTarget.open ? index : null)}
+                        // Opening one closes the other, whose own toggle must not close the new one.
+                        onToggle={(e) => {
+                          const open = e.currentTarget.open;
+                          setActiveFAQ((cur) => (open ? index : cur === index ? null : cur));
+                        }}
                       >
                         <summary className="min-h-11 py-4 cursor-pointer flex items-center justify-between gap-3 text-sm font-semibold text-[var(--color-text-main)] hover:bg-[var(--color-cream-dark)] rounded-lg px-3 transition-colors">
                           <span>{faq.question}</span>

@@ -12,7 +12,7 @@
    thing that makes content appear.
    ============================================================ */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   motion,
   useInView,
@@ -305,15 +305,22 @@ export function ShineText({ children }: { children: React.ReactNode }) {
  * The highlight behind the chosen option of a segmented control. It slides to
  * the new option instead of jumping. Render it inside the chosen button only;
  * that button needs `relative isolate`, and the pill sits behind its label.
- * `id` must be unique per control on the page (use React's useId).
+ * `id` must be unique per control on the page (use React's useId). `radius` is
+ * in px and set as a style, because motion only keeps corners round while the
+ * pill changes width when it can read them there.
  */
-export function GlidePill({ id, className = "" }: { id: string; className?: string }) {
+export function GlidePill({ id, radius, className = "" }: { id: string; radius: number; className?: string }) {
   const reduced = useReducedMotion();
+  // Different for every mounted pill, the same while it stays mounted: it slides
+  // when the choice changes, not when something above it changes height.
+  const own = useId();
   return (
     <motion.span
       layoutId={id}
+      layoutDependency={own}
       initial={false}
       className={`absolute inset-0 -z-10 ${className}`}
+      style={{ borderRadius: radius }}
       transition={reduced ? { duration: 0 } : { duration: 0.26, ease: EASE }}
       aria-hidden="true"
     />

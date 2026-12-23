@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { Bell, Loader2, MessageCircle, Phone, Plus, RefreshCw, Target, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { useAgent } from "@/context/AgentContext";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
@@ -30,6 +31,7 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { dateLocale } from "@/i18n";
 import { statusLabel, sourceLabel, interestLabel } from "@/lib/leadLabels";
 import { InterestPicker } from "@/components/agent/InterestPicker";
+import { EASE } from "@/components/motion";
 
 type DraftState = {
   name: string;
@@ -48,6 +50,9 @@ const EMPTY_DRAFT: DraftState = {
 
 type Filter = "all" | "open" | LeadStatus;
 
+/** Above this many cards the list swaps at once: measuring every card is slow on a phone. */
+const MAX_ANIMATED_CARDS = 60;
+
 export default function LeadsNew() {
   const [, setLocation] = useLocation();
   const { agent } = useAgent();
@@ -64,6 +69,11 @@ export default function LeadsNew() {
   const [draftTarget, setDraftTarget] = useState<DraftTarget | null>(null);
   const [view, setView] = useState<"pipeline" | "renewals">("pipeline");
   const [dueCount, setDueCount] = useState(0);
+  const reduced = useReducedMotion();
+  // Goes up only when a stage change takes a lead out of the list: the one time cards may slide.
+  const [moves, setMoves] = useState(0);
+  // True until the first fade from the loading blocks has played.
+  const [firstPaint, setFirstPaint] = useState(true);
 
   const load = useCallback(async () => {
     if (!agent?.agentId) return;
@@ -142,12 +152,24 @@ export default function LeadsNew() {
     try {
       await setLeadStatus(lead.id, status);
       setLeads((prev) => prev.map((l) => (l.id === lead.id ? { ...l, status } : l)));
+      if (filter !== "all") setMoves((n) => n + 1);
     } catch (e: unknown) {
       toast({ variant: "destructive", title: t("leads.update_failed"), description: e instanceof Error ? e.message : undefined });
     } finally {
       setBusyId(null);
     }
   }
+
+  const leadCard = (l: Lead) => (
+    <LeadCard
+      key={l.id}
+      lead={l}
+      busy={busyId === l.id}
+      onOpen={() => setLocation(`/agent/leads/${l.id}`)}
+      onStatus={(s) => quickStatus(l, s)}
+      onDraft={() => setDraftTarget({ type: "lead", id: l.id, name: l.name, phone: l.phone, interest: l.insurance_interest })}
+    />
+  );
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -285,25 +307,36 @@ export default function LeadsNew() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[1, 2, 3].map((i) => <div key={i} className="h-44 rounded-2xl bg-slate-100 animate-pulse" />)}
             </div>
-          ) : filtered.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm py-16 text-center text-slate-400">
-              <Target className="mx-auto mb-3 h-9 w-9 text-slate-200" />
-              {search
-                ? <span className="italic">{t("leads.no_match", { query: search })}</span>
-                : <span className="italic">{t("leads.empty")}</span>}
-            </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filtered.map((l) => (
-                <LeadCard
-                  key={l.id}
-                  lead={l}
-                  busy={busyId === l.id}
-                  onOpen={() => setLocation(`/agent/leads/${l.id}`)}
-                  onStatus={(s) => quickStatus(l, s)}
-                  onDraft={() => setDraftTarget({ type: "lead", id: l.id, name: l.name, phone: l.phone, interest: l.insurance_interest })}
-                />
-              ))}
+            <div className={firstPaint ? "content-in" : undefined} onAnimationEnd={() => setFirstPaint(false)}>
+              {filtered.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm py-16 text-center text-slate-400">
+                  <Target className="mx-auto mb-3 h-9 w-9 text-slate-200" />
+                  {search
+                    ? <span className="italic">{t("leads.no_match", { query: search })}</span>
+                    : <span className="italic">{t("leads.empty")}</span>}
+                </div>
+              ) : (
+                <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {reduced || filtered.length > MAX_ANIMATED_CARDS ? filtered.map(leadCard) : (
+                    // Keyed by filter and search, so changing either swaps the list at once.
+                    <AnimatePresence key={`${filter}|${search}`} mode="popLayout" initial={false}>
+                      {filtered.map((l) => (
+                        <motion.div
+                          key={l.id}
+                          layout="position"
+                          layoutDependency={moves}
+                          exit={{ opacity: 0, scale: 0.96, pointerEvents: "none" }}
+                          transition={{ duration: 0.22, ease: EASE }}
+                          className="grid grid-cols-1"
+                        >
+                          {leadCard(l)}
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </>
