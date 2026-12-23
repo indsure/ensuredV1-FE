@@ -362,7 +362,7 @@ export default function SachAIChat() {
 
       {/* Chat Window */}
       {open && (
-        <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 w-[95vw] md:w-[400px] h-[600px] max-h-[80vh] md:max-h-[85vh] bg-white border border-[var(--color-border-main)] shadow-2xl z-50 rounded-xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 fade-in duration-300 font-sans">
+        <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 w-[95vw] md:w-[400px] h-[600px] max-h-[80vh] md:max-h-[85vh] bg-white border border-[var(--color-border-main)] shadow-2xl z-50 rounded-xl flex flex-col overflow-hidden pop-in origin-bottom-right font-sans">
 
           {/* Header */}
           <div className="bg-[var(--color-green-primary)] p-4 flex items-center justify-between shrink-0">

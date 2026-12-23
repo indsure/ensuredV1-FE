@@ -560,6 +560,28 @@
 }
 
 /* =========================================
+   MENUS AND POP-UPS OPENING (components/ui)
+   -----------------------------------------
+   A menu grows out of the control that opened it: pair .pop-in
+   with an origin-(--radix-...-transform-origin) class. Opening
+   only, on purpose: a closing animation would keep the menu
+   mounted, and the page behind it blocked, after the choice is
+   made. Reduced motion is handled by the motion floor above.
+   ========================================= */
+.pop-in { animation: pop-in 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+.dialog-in { animation: dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.backdrop-in { animation: backdrop-in 160ms ease-out; }
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.92); }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+@keyframes backdrop-in {
+  from { opacity: 0; }
+}
+
+/* =========================================
    NUMERALS
    -----------------------------------------
    Rupee figures that animate or sit in a column must not
