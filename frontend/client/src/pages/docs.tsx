@@ -157,7 +157,7 @@ function Block({ block, firstImage }: { block: DocBlock; firstImage: boolean }) 
       return (
         <div className="my-6 flex flex-col gap-3">
           {block.items.map((f, i) => (
-            <details key={i} className="group rounded-xl border border-[var(--color-border-light)] bg-white open:shadow-sm">
+            <details key={i} className="ease-details group rounded-xl border border-[var(--color-border-light)] bg-white open:shadow-sm">
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-5 py-3 text-lg font-semibold text-[var(--color-navy-900)]">
                 <span>{f.q}</span>
                 <ChevronRight className="h-5 w-5 shrink-0 text-[var(--color-text-secondary)] transition-transform group-open:rotate-90" aria-hidden="true" />

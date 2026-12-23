@@ -511,7 +511,7 @@ export default function PortfolioPage() {
   if (!data && !loadErr) return <PortfolioSkeleton />;
 
   return (
-    <div className="min-h-screen bg-[var(--color-cream-main)] text-[var(--color-text-main)] overflow-x-clip">
+    <div className="content-in min-h-screen bg-[var(--color-cream-main)] text-[var(--color-text-main)] overflow-x-clip">
       <UnlockPdfDialog file={locked?.file ?? null} onUnlocked={(_, f) => locked?.done(f)} onCancel={() => locked?.done(null)} />
       {/* App bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--color-border-light)] bg-[var(--color-cream-main)]/85 backdrop-blur-md">
@@ -1147,13 +1147,13 @@ export default function PortfolioPage() {
                 aria-checked={data.renewalRemindersEnabled}
                 aria-label={t("pf.reminders")}
                 onClick={() => toggleReminders(!data.renewalRemindersEnabled)}
-                className={`shrink-0 relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] w-14 h-8 rounded-full transition-colors ${
+                className={`group/reminders shrink-0 relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] w-14 h-8 rounded-full transition-colors ${
                   data.renewalRemindersEnabled ? "bg-[var(--color-teal-600)]" : "bg-[var(--color-border-medium)]"
                 }`}
               >
                 <span
-                  className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${
-                    data.renewalRemindersEnabled ? "translate-x-6" : ""
+                  className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-[width,translate] group-active/reminders:w-7 ${
+                    data.renewalRemindersEnabled ? "translate-x-6 group-active/reminders:translate-x-5" : ""
                   }`}
                 />
               </button>

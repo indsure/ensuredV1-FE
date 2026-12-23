@@ -17,7 +17,7 @@ function Skeleton({
   ...props
 }: SkeletonProps) {
   const baseStyles = {
-    background: "linear-gradient(90deg, var(--gray-200) 0%, var(--gray-300) 50%, var(--gray-200) 100%)",
+    background: "linear-gradient(90deg, var(--color-gray-200) 0%, var(--color-gray-300) 50%, var(--color-gray-200) 100%)",
     backgroundSize: "200% 100%",
     animation: "shimmer 2s infinite linear",
   }
@@ -43,7 +43,7 @@ function Skeleton({
           <div
             key={index}
             className={cn(
-              "animate-shimmer rounded-md bg-gray-200 dark:bg-gray-700",
+              "rounded-md bg-gray-200 dark:bg-gray-700",
               variantStyles[variant],
               index === lines - 1 && "w-3/4", // Last line shorter
               className
@@ -59,7 +59,7 @@ function Skeleton({
   return (
     <div
       className={cn(
-        "animate-shimmer rounded-md bg-gray-200 dark:bg-gray-700",
+        "rounded-md bg-gray-200 dark:bg-gray-700",
         variantStyles[variant],
         className
       )}

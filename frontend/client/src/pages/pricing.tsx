@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { teamWaLink } from "@/components/app/portfolio-utils";
 import { Link } from "wouter";
 import { Check, Minus, ShieldCheck, ArrowRight, Plus } from "lucide-react";
-import { Reveal, Stagger, RevealItem } from "@/components/motion";
+import { GlidePill, Reveal, Stagger, RevealItem } from "@/components/motion";
 import { Section, SectionHeading, Eyebrow, CTA } from "@/components/marketing";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
@@ -163,6 +163,7 @@ export default function Pricing() {
   // Annual is the default view: it is the better deal and the price the reel
   // and prerendered copy both quote.
   const [annual, setAnnual] = useState(true);
+  const billingPillId = useId();
   const { t } = useLanguage();
 
   return (
@@ -218,12 +219,13 @@ export default function Pricing() {
                       key={opt.label}
                       onClick={() => setAnnual(opt.on)}
                       aria-pressed={active}
-                      className={`flex min-h-11 items-center gap-2 rounded-full px-5 text-[15px] transition-colors ${
+                      className={`relative isolate flex min-h-11 items-center gap-2 rounded-full px-5 text-[15px] transition-colors ${
                         active
-                          ? "bg-[var(--color-cta)] font-bold text-white"
+                          ? "font-bold text-white"
                           : "font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-navy-900)]"
                       }`}
                     >
+                      {active && <GlidePill id={billingPillId} radius={9999} className="bg-[var(--color-cta)]" />}
                       {t(opt.label)}
                       {opt.note ? (
                         <span className={active ? "text-white/85" : "text-[var(--color-teal-700)]"}>
@@ -414,7 +416,7 @@ export default function Pricing() {
             <Stagger className="flex flex-col gap-3">
               {faqs.map((f) => (
                 <RevealItem key={f.q}>
-                  <details className="group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 open:border-[var(--color-teal-600)]/30">
+                  <details className="ease-details group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 open:border-[var(--color-teal-600)]/30">
                     <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-[17px] font-semibold text-[var(--color-navy-900)]">
                       {t(f.q)}
                       <Plus

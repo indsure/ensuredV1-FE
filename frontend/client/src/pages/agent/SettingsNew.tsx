@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import DeleteAgentAccount from "@/components/agent/DeleteAgentAccount"
@@ -13,7 +13,7 @@ import { toast } from "@/hooks/use-toast"
 import WhatsAppConnectCard from "@/features/whatsapp/WhatsAppConnectCard" // WHATSAPP-PLUGIN
 import { useLanguage } from "@/i18n/LanguageContext"
 import { downloadAccountExport, type ExportProgress } from "@/lib/exportDownload"
-import { ExportProgressBar } from "@/components/ExportProgressBar"
+import { DownloadButton } from "@/components/ExportProgressBar"
 
 type AgentProfile = {
   id: string;
@@ -242,15 +242,13 @@ export default function SettingsNew() {
           <p className="text-sm text-slate-600 max-w-prose">
             {t("settings.your_data_desc")}
           </p>
-          <Button
+          <DownloadButton
+            progress={exportProgress}
+            busy={exporting}
             onClick={exportAccount}
-            disabled={exporting}
-            variant="outline"
-            className="font-bold"
-          >
-            {exporting ? t("settings.preparing") : t("settings.download")}
-          </Button>
-          <ExportProgressBar progress={exportProgress} />
+            label={t("settings.download")}
+            className={buttonVariants({ variant: "outline", className: "font-bold" })}
+          />
         </CardContent>
       </Card>
 

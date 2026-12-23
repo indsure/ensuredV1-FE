@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { downloadAccountExport, type ExportProgress } from "@/lib/exportDownload";
-import { ExportProgressBar } from "@/components/ExportProgressBar";
+import { DownloadButton } from "@/components/ExportProgressBar";
 import { clearSessionKeys } from "@/lib/clearSessionKeys";
 
 // The server only deletes when it receives this exact phrase (accountData.ts).
@@ -187,16 +187,14 @@ export default function Account() {
             <Download className="w-5 h-5 text-[var(--color-teal-600)]" aria-hidden="true" /> {t("cflow.ac_export_h")}
           </h2>
           <p className="text-base text-[var(--color-text-secondary)]">{t("cflow.ac_export_body")}</p>
-          <button
-            type="button"
+          <DownloadButton
+            progress={exportProgress}
+            busy={exporting}
             onClick={() => void downloadData()}
-            disabled={exporting}
-            className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--color-cta)] px-6 text-base font-bold text-white hover:bg-[var(--color-cta-hover)] disabled:opacity-50"
-          >
-            {exporting ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
-            {exporting ? t("cflow.ac_exporting") : t("cflow.ac_export_cta")}
-          </button>
-          <ExportProgressBar progress={exportProgress} />
+            label={t("cflow.ac_export_cta")}
+            icon={<Download className="w-4 h-4" aria-hidden="true" />}
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--color-cta)] px-6 text-base font-bold text-white hover:bg-[var(--color-cta-hover)]"
+          />
           {exportErr && <p role="alert" className="text-sm font-medium text-red-700">{exportErr}</p>}
         </section>
 

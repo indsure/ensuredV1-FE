@@ -20,7 +20,7 @@ export function PageFaq({ route, className = "" }: { route: string; className?: 
         {items.map(([q, a]) => (
           <details
             key={q}
-            className="group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 open:border-[var(--color-teal-600)]/30"
+            className="ease-details group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 open:border-[var(--color-teal-600)]/30"
           >
             <summary className="flex min-h-11 cursor-pointer list-none items-start justify-between gap-4 text-[17px] font-semibold text-[var(--color-navy-900)]">
               {t(q)}

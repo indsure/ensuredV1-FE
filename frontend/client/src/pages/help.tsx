@@ -212,7 +212,7 @@ export default function Help() {
             <Stagger className="flex flex-col gap-3">
               {faqItems.map((f) => (
                 <RevealItem key={f.q}>
-                  <details className="group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 open:border-[var(--color-teal-600)]/30">
+                  <details className="ease-details group rounded-xl border border-[var(--color-border-light)] bg-white px-5 py-4 open:border-[var(--color-teal-600)]/30">
                     <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-[17px] font-semibold text-[var(--color-navy-900)]">
                       {t(f.q)}
                       <Plus

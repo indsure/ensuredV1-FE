@@ -411,7 +411,7 @@ export default function VehiclePage() {
           </h2>
 
           <div className="space-y-3">
-            <details className="group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <details className="ease-details group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
               <summary className="flex min-h-11 items-center justify-between gap-3 cursor-pointer list-none">
                 <span className="text-base font-semibold text-[#0F1419] dark:text-[#FAFBFC]">{t("lobp.q_how")}</span>
                 <ChevronDown className="w-5 h-5 text-gray-500 group-open:rotate-180 transition-transform" />
@@ -421,7 +421,7 @@ export default function VehiclePage() {
               </p>
             </details>
 
-            <details className="group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <details className="ease-details group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
               <summary className="flex min-h-11 items-center justify-between gap-3 cursor-pointer list-none">
                 <span className="text-base font-semibold text-[#0F1419] dark:text-[#FAFBFC]">{t("lobp.q_safe")}</span>
                 <ChevronDown className="w-5 h-5 text-gray-500 group-open:rotate-180 transition-transform" />
@@ -431,7 +431,7 @@ export default function VehiclePage() {
               </p>
             </details>
 
-            <details className="group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <details className="ease-details group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
               <summary className="flex min-h-11 items-center justify-between gap-3 cursor-pointer list-none">
                 <span className="text-base font-semibold text-[#0F1419] dark:text-[#FAFBFC]">{t("lobp.q_custom")}</span>
                 <ChevronDown className="w-5 h-5 text-gray-500 group-open:rotate-180 transition-transform" />
@@ -441,7 +441,7 @@ export default function VehiclePage() {
               </p>
             </details>
 
-            <details className="group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <details className="ease-details group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
               <summary className="flex min-h-11 items-center justify-between gap-3 cursor-pointer list-none">
                 <span className="text-base font-semibold text-[#0F1419] dark:text-[#FAFBFC]">{t("lobp.q_download")}</span>
                 <ChevronDown className="w-5 h-5 text-gray-500 group-open:rotate-180 transition-transform" />
@@ -451,7 +451,7 @@ export default function VehiclePage() {
               </p>
             </details>
 
-            <details className="group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <details className="ease-details group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
               <summary className="flex min-h-11 items-center justify-between gap-3 cursor-pointer list-none">
                 <span className="text-base font-semibold text-[#0F1419] dark:text-[#FAFBFC]">{t("lobp.q_disagree")}</span>
                 <ChevronDown className="w-5 h-5 text-gray-500 group-open:rotate-180 transition-transform" />
