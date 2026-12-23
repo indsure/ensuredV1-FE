@@ -3,7 +3,10 @@ import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
 import { scoreMotorPolicy } from "@shared/motorScore";
 import { isoDay } from "./lifePremium";
 import type { LifeListRow } from "./lifeList";
-import { niceName, planLabel, type LicOlderItem, type LicRow } from "./lic";
+import { niceName, planLabel, type LicRow, type LicSavedDetails, type LicSavedItem } from "./lic";
+import { LIC_EXPORT as H, LIC_EXPORT_PAYS as HP, LIC_MODE_WORDS } from "./licColumns";
+import { getTranslator } from "@/i18n";
+import { relevant } from "@shared/licBenefits";
 
 /** Minimal shape the exporter needs from a policy row. */
 export interface ExportablePolicy {
@@ -59,14 +62,14 @@ function baseRow(p: ExportablePolicy): Record<string, any> {
   };
 }
 
-const LIC_MODE: Record<LicRow["mode"], string> = { Y: "Yearly", H: "Half-yearly", Q: "Quarterly", M: "Monthly", S: "Single premium" };
+const LIC_MODE = LIC_MODE_WORDS;
 const LIC_STATUS: Record<LicRow["status"], string> = {
   paid: "Paid", part_paid: "Part paid", due: "Due soon", in_grace: "In grace", past_grace: "Past grace",
 };
 const LIC_FLAG: Record<string, string> = { LP: "Last premium", MT: "Matures after this premium", FY: "First year", ST: "2nd or 3rd year" };
 
 /** LIC policies in the Policies sheet: the same columns as every other row. */
-function licBaseRow(r: LicRow | LicOlderItem): Record<string, any> {
+function licBaseRow(r: LicRow): Record<string, any> {
   return {
     Customer: niceName(r.holderName),
     Type: "LIC",
@@ -80,15 +83,51 @@ function licBaseRow(r: LicRow | LicOlderItem): Record<string, any> {
   };
 }
 
-/** LIC policies in their own sheet, with what the LIC sheets actually say. */
-function licFullRow(r: LicRow): Record<string, any> {
+const SOURCE_WORDS: Record<LicSavedDetails["source"], string> = { typed: "Typed by you", excel: "Your Excel file", photo: "Policy bond photo" };
+const lastSheetWords = (r: LicSavedItem) =>
+  r.lastSheet ? `Last on ${r.lastSheet.kind === "due" ? "Premium due list" : "Commission sheet"} of ${r.lastSheet.period}` : "";
+
+/** This sheet has always been in English, whatever language the portal is in. */
+const en = getTranslator("en");
+
+/**
+ * Saved columns, shared by both kinds of LIC row. Header names are the importer's (licColumns).
+ * `relevant` drops what does not belong to the kind of policy: a pension has no sum assured.
+ */
+function savedCols(saved: LicSavedDetails | undefined) {
+  const d = saved && relevant(saved);
+  const once = (kind: string | null | undefined, amount: number | null | undefined) =>
+    kind === "none" ? "Nothing" : amount == null ? "" : kind === "at_least" ? `At least ${amount}` : amount;
+  return {
+    [H.sumAssured]: d?.sumAssured ?? "",
+    [H.maturity]: d?.maturity ?? "",
+    [H.dob]: saved?.dob ?? "",
+    [H.nominee]: saved?.nomineeName ?? "",
+    [H.nomineeRelation]: saved?.nomineeRelation ?? "",
+    [H.payingTerm]: d?.payingTerm ?? "",
+    [HP.kind]: d?.benefitKind ? en(`lic_pays.kind_${d.benefitKind}`) : "",
+    [HP.amount]: d?.payoutAmount ?? "",
+    [HP.every]: d?.payoutEveryMonths ? en(`lic_pays.every_${d.payoutEveryMonths}`) : "",
+    [HP.start]: d?.payoutStart ?? "",
+    [HP.until]: d?.payoutUntil === "life" ? en("lic_pays.until_life") : d?.payoutEnd ?? "",
+    [HP.death]: once(d?.deathKind, d?.deathAmount),
+    [HP.atMaturity]: once(d?.maturityKind, d?.maturityAmount),
+    [HP.state]: d?.policyState ? en(`lic_pays.state_${d.policyState}`) : "",
+  };
+}
+
+/**
+ * LIC policies in their own sheet, with what the LIC sheets say and the details the agent saved.
+ * The headers are the ones the Excel import reads, so this sheet can be filled in and imported.
+ */
+function licFullRow(r: LicRow, d?: LicSavedDetails): Record<string, any> {
   const unpaid = r.status !== "paid";
   return {
-    Customer: niceName(r.holderName),
-    "Policy number": r.policyNo,
-    Plan: planLabel(r.planNo),
-    Pays: LIC_MODE[r.mode] ?? r.mode,
-    "Premium (each instalment)": r.instPrem,
+    [H.name]: niceName(r.holderName),
+    [H.policyNo]: r.policyNo,
+    [H.plan]: planLabel(r.planNo),
+    [H.mode]: LIC_MODE[r.mode] ?? r.mode,
+    [H.premium]: r.instPrem,
     "Premiums owed": r.dueCount,
     Status: LIC_STATUS[r.status],
     "Still due": unpaid ? r.stillDue : 0,
@@ -96,32 +135,52 @@ function licFullRow(r: LicRow): Record<string, any> {
     "Unpaid since": unpaid ? r.fup : "",
     "Due date": unpaid ? r.dueDate : "",
     "Grace ends": unpaid ? r.graceEnds : "",
-    "Policy term (years)": r.chosenTerm ?? "",
-    "Commencement date": r.doc,
+    [H.term]: r.chosenTerm ?? (d ? relevant(d).term : null) ?? "",
+    [H.commencement]: r.doc,
     Note: r.flag ? LIC_FLAG[r.flag] ?? r.flag : "",
     "Estimated commission": r.estComm,
+    ...savedCols(d),
+    [H.source]: d ? `LIC sheet, ${SOURCE_WORDS[d.source] ?? d.source}` : "LIC sheet",
   };
 }
 
-/** A policy on an older sheet only: same columns, no due or payment figures for today. */
-function licOlderFullRow(r: LicOlderItem): Record<string, any> {
+/** A saved policy that is not on this month's due list: same columns, no due or payment figures. */
+function licSavedFullRow(r: LicSavedItem, d?: LicSavedDetails): Record<string, any> {
+  const state = { running: "Not on this month's due list", paid_up: "Paid-up", ended: "Matured", surrendered: "Surrendered", claimed: "Claim paid" };
   return {
-    Customer: niceName(r.holderName),
-    "Policy number": r.policyNo,
-    Plan: planLabel(r.planNo),
-    Pays: r.mode ? LIC_MODE[r.mode] ?? r.mode : "",
-    "Premium (each instalment)": r.instPrem,
+    [H.name]: niceName(r.holderName),
+    [H.policyNo]: r.policyNo,
+    [H.plan]: r.planNo != null ? planLabel(r.planNo) : "",
+    [H.mode]: r.mode ? LIC_MODE[r.mode] ?? r.mode : "",
+    [H.premium]: r.premium ?? "",
     "Premiums owed": "",
-    Status: "Not on the newest due list",
+    Status: r.view.state === "ended" && r.view.kind === "pension" ? "Pension ended" : r.view.state === "ended" && r.view.kind === "cover_only" ? "Cover ended" : state[r.view.state],
     "Still due": "",
     "Paid so far": "",
     "Unpaid since": "",
     "Due date": "",
     "Grace ends": "",
-    "Policy term (years)": r.term ?? "",
-    "Commencement date": r.commenced,
-    Note: `Last on ${r.lastSheet.kind === "due" ? "Premium due list" : "Commission sheet"} of ${r.lastSheet.period}`,
+    [H.term]: relevant(d ?? r).term ?? "",
+    [H.commencement]: d?.commencement ?? "",
+    Note: lastSheetWords(r),
     "Estimated commission": "",
+    ...savedCols(d),
+    [H.source]: r.source === "sheet" ? "LIC sheet" : r.lastSheet ? `LIC sheet, ${SOURCE_WORDS[r.source] ?? r.source}` : SOURCE_WORDS[r.source] ?? r.source,
+  };
+}
+
+/** A saved policy in the Policies sheet: the same columns as every other row. */
+function licSavedBaseRow(r: LicSavedItem): Record<string, any> {
+  return {
+    Customer: niceName(r.holderName),
+    Type: "LIC",
+    Insurer: "LIC",
+    "Plan / Policy": r.planNo != null ? planLabel(r.planNo) : "",
+    "Policy ID": r.policyNo,
+    "Expiry": relevant(r).maturity ?? "",
+    "Sum Insured": relevant(r).sumAssured ?? "",
+    Score: "",
+    Created: "",
   };
 }
 
@@ -138,7 +197,10 @@ export async function exportPoliciesToExcel(
   // single field set, so it falls through to the base columns below.
   typeFilter: "all" | "others" | "lic" | InsuranceType,
   licRows: LicRow[] = [],
-  licOlder: LicOlderItem[] = []
+  /** Saved LIC policies not on this month's due list, in list order (2026-12-17). */
+  licSaved: LicSavedItem[] = [],
+  /** Every saved policy's full details, matched by policy number. */
+  licDetails: LicSavedDetails[] = []
 ): Promise<void> {
   // xlsx is ~280 kB and only ever runs on this one click, so it is pulled in
   // here rather than at the top of the file. Statically imported it rode along
@@ -160,12 +222,25 @@ export async function exportPoliciesToExcel(
   } else {
     data = rows.map(baseRow);
   }
-  data = [...data, ...licRows.map(licBaseRow), ...licOlder.map(licBaseRow)];
+  const detail = new Map(licDetails.map((d) => [d.policyNo, d]));
+  data = [
+    ...data,
+    ...licRows.map((r) => {
+      const row = licBaseRow(r);
+      const saved = detail.get(r.policyNo);
+      const sum = saved && relevant(saved).sumAssured;
+      return sum != null ? { ...row, "Sum Insured": sum } : row;
+    }),
+    ...licSaved.map(licSavedBaseRow),
+  ];
 
   const wb = XLSX.utils.book_new();
   // Under the LIC chip the Policies sheet would only repeat the LIC one, so it is left out.
   if (typeFilter !== "lic") XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "Policies");
-  const licSheet = [...licRows.map(licFullRow), ...licOlder.map(licOlderFullRow)];
+  const licSheet = [
+    ...licRows.map((r) => licFullRow(r, detail.get(r.policyNo))),
+    ...licSaved.map((r) => licSavedFullRow(r, detail.get(r.policyNo))),
+  ];
   if (licSheet.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(licSheet), "LIC");
 
   const stamp = new Date().toISOString().slice(0, 10);

@@ -2,11 +2,14 @@ import { Link } from "wouter";
 import { ExternalLink, MessageCircle } from "lucide-react";
 
 import { useLanguage } from "@/i18n/LanguageContext";
-import { dayText, inr, niceName, planLabel, reminderHref, monthText, type LicRow, type LicOlderItem } from "@/lib/lic";
+import { licPaysWords } from "@/lib/licPays";
+import { dayText, inr, niceName, planLabel, reminderHref, monthText, type LicRow, type LicSavedItem } from "@/lib/lic";
 
 // LIC policies inside the My Policies list (founder, 2026-11-28). They come from LIC's own
 // sheets, not from a policy check, so they have no score, report, views or delete: the actions
 // are a WhatsApp reminder and the LIC page, where the sheets themselves are managed.
+// Saved policies (typed or imported, 2026-12-17) that are not on this month's due list have no
+// due date and no status: LIC's due list is the only source of "due" and "paid" (decision D2).
 
 const CHIP: Record<LicRow["status"], string> = {
   past_grace: "bg-red-50 text-red-800 border-red-200",
@@ -128,23 +131,27 @@ export function LicMobileCards({ rows, advisor, onOpen }: { rows: LicRow[]; advi
   );
 }
 
-/** What the "Next premium" cell says for a policy on an older sheet only: never a due date. */
-function useOlderText() {
+/** What the "Next premium" cell says for a saved policy: never a due date (D2). */
+function useSavedText() {
   const { t, locale } = useLanguage();
-  return (r: LicOlderItem) => ({
-    note: t(`lic.last_on_${r.lastSheet.kind}`, { month: monthText(r.lastSheet.period, locale), batch: r.lastSheet.batch ?? 1 }),
-    premium: `${inr(r.instPrem, locale)}${r.mode ? ` · ${t(`lic.mode_${r.mode}`)}` : ""}`,
+  const w = licPaysWords(t, locale);
+  return (r: LicSavedItem) => ({
+    note: w.stateNote(r.view)
+      ?? (r.lastSheet ? t(`lic.last_on_${r.lastSheet.kind}`, { month: monthText(r.lastSheet.period, locale), batch: r.lastSheet.batch ?? 1 })
+        : t("lic_add.list_not_on_due")),
+    premium: r.premium != null && (r.mode || r.lastSheet) ? `${inr(r.premium, locale)}${r.mode ? ` · ${t(`lic.mode_${r.mode}`)}` : ""}` : null,
+    tag: w.tag(r.view.kind),
   });
 }
 
-export function LicOlderTableRow({ r, showScore, showRecommendation, onOpen }: {
-  r: LicOlderItem;
+export function LicSavedTableRow({ r, showScore, showRecommendation, onOpen }: {
+  r: LicSavedItem;
   showScore: boolean;
   showRecommendation: boolean;
   onOpen: () => void;
 }) {
   const { t } = useLanguage();
-  const text = useOlderText()(r);
+  const text = useSavedText()(r);
   return (
         <tr className="hover:bg-slate-50/60 transition-colors cursor-pointer" onClick={onOpen}>
           <td className="px-6 py-4" data-label={t("policies.col_customer")} data-cell="title">
@@ -158,10 +165,11 @@ export function LicOlderTableRow({ r, showScore, showRecommendation, onOpen }: {
           </td>
           <td className="px-6 py-4 text-slate-600" data-label={t("policies.col_insurer")}>
             <div>LIC</div>
-            <div className="text-xs text-slate-500">{planLabel(r.planNo)}</div>
+            {r.planNo != null && <div className="text-xs text-slate-500">{planLabel(r.planNo)}</div>}
+            {text.tag && <div className="text-sm font-semibold text-teal-800">{text.tag}</div>}
           </td>
           <td className="px-6 py-4" data-label={t("policies.col_next_premium")}>
-            <div className="text-sm font-semibold tabular-nums text-slate-800">{text.premium}</div>
+            {text.premium && <div className="text-sm font-semibold tabular-nums text-slate-800">{text.premium}</div>}
             <div className="text-xs text-slate-500">{text.note}</div>
           </td>
           {showScore && <td className="px-6 py-4" data-label={t("policies.col_score")}><span className="text-slate-300 text-sm">—</span></td>}
@@ -183,25 +191,26 @@ export function LicOlderTableRow({ r, showScore, showRecommendation, onOpen }: {
   );
 }
 
-export function LicOlderMobileCards({ rows, onOpen }: { rows: LicOlderItem[]; onOpen: (policyNo: string) => void }) {
+export function LicSavedMobileCards({ rows, onOpen }: { rows: LicSavedItem[]; onOpen: (policyNo: string) => void }) {
   const { t } = useLanguage();
-  const textOf = useOlderText();
+  const textOf = useSavedText();
   if (rows.length === 0) return null;
   return (
     <ul className="mt-3 space-y-3">
       {rows.map((r) => {
         const text = textOf(r);
         return (
-          <li key={`lic-older-${r.policyNo}`} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+          <li key={`lic-saved-${r.policyNo}`} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-base font-bold text-slate-900">{niceName(r.holderName)}</div>
-                <div className="text-sm text-slate-600">{planLabel(r.planNo)}</div>
+                <div className="text-sm text-slate-600">{r.planNo != null ? planLabel(r.planNo) : t("lic.policy_no", { no: r.policyNo })}</div>
               </div>
               <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold uppercase text-slate-600">{t("layout.type_lic")}</span>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold tabular-nums text-slate-900">{text.premium}</span>
+              {text.tag && <span className="text-sm font-semibold text-teal-800">{text.tag}</span>}
+              {text.premium && <span className="text-sm font-bold tabular-nums text-slate-900">{text.premium}</span>}
               <span className="text-sm text-slate-600">{text.note}</span>
             </div>
             <div className="mt-3">

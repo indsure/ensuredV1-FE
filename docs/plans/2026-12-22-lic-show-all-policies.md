@@ -40,7 +40,3 @@ tests, scripts/dev-db/check-lic-all.mts 23/23 (real routes, made-up PDFs, in-mem
 portal build, demo click-through in English and Hindi, desktop and 375 px.
 Not checked: a signed-in advisor on the live server. Roll-out: server first (licRoutes.ts and the new
 services/lic/allPolicies.ts), then pr-6. No SQL.
-
-Live site (main): the same change without the parts main does not have (policies added by hand or Excel).
-There, Home, My Policies and the Excel file read the older-sheet policies through licOlderItems in lib/lic.ts.
-scripts/dev-db/check-lic-all.mts needs memory-db.mjs, so it stays on pr-6; run against this version it passed 23/23.

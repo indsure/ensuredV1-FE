@@ -16,7 +16,7 @@ import { FreePlanBanner } from "@/components/agent/PaidOnly";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { LicDueCard } from "@/components/agent/LicDueCard";
 import { GlidePill } from "@/components/motion";
-import { fetchLicOverview, licOlderItems, type LicOlderItem, type LicOverview } from "@/lib/lic";
+import { fetchLicOverview, fetchSavedPolicies, licSavedItems, todayLocalIso, type LicOverview, type LicSavedItem } from "@/lib/lic";
 import { typeLabel } from "@/lib/insuranceTypes";
 import { fullInr, renewalBuckets, shortInr as shortInrFor } from "@/lib/business";
 import {
@@ -77,8 +77,8 @@ export default function DashboardNew() {
   const [failed, setFailed] = useState<Failed[]>([]);
   // LIC sheets (null = none uploaded, or the read failed: the tiles then count checked policies only).
   const [lic, setLic] = useState<LicOverview | null>(null);
-  // LIC policies on an older sheet only (counted even with no due list).
-  const [licOlder, setLicOlder] = useState<LicOlderItem[]>([]);
+  // LIC policies not on this month's due list: typed, imported, or on an older sheet (counted even with no due list).
+  const [licSaved, setLicSaved] = useState<LicSavedItem[]>([]);
   // An LIC read failed: with no checked policies we cannot say "No policies yet", so we offer a retry.
   const [licFailed, setLicFailed] = useState(false);
   // null until loaded, and stays null if the table is not there yet (migration 039).
@@ -121,7 +121,7 @@ export default function DashboardNew() {
 
       // Side blocks. Each one failing only empties its own block.
       const t0 = startOfDay(new Date());
-      const [cust, leads, prospects, q, f, st, rep, held, licRes] = await Promise.allSettled([
+      const [cust, leads, prospects, q, f, st, rep, held, licRes, savedRes] = await Promise.allSettled([
         fetchAllRows<Person>((from, to) =>
           supabase.from("customers").select("id, name, phone, dob").eq("agent_id", agentId).order("id").range(from, to)),
         fetchLeads(agentId),
@@ -141,10 +141,15 @@ export default function DashboardNew() {
           supabase.from("clients").select("id, customer_id, client_phone, holder_details")
             .eq("agent_id", agentId).eq("status", "done").not("holder_details", "is", null).order("id").range(from, to)),
         fetchLicOverview(),
+        fetchSavedPolicies(),
       ]);
       setLic(licRes.status === "fulfilled" && licRes.value.dueList ? licRes.value : null);
-      setLicOlder(licRes.status === "fulfilled" ? licOlderItems(licRes.value.older) : []);
-      setLicFailed(licRes.status === "rejected");
+      setLicFailed(licRes.status === "rejected" || savedRes.status === "rejected");
+      setLicSaved(licSavedItems(
+        savedRes.status === "fulfilled" ? savedRes.value.policies : [],
+        savedRes.status === "fulfilled" ? savedRes.value.today : todayLocalIso(),
+        licRes.status === "fulfilled" ? licRes.value.older : [],
+      ));
       setReplaced(rep.status === "fulfilled" ? rep.value : new Set());
       setStatuses(st.status === "fulfilled" ? st.value : null);
       setPeople(cust.status === "fulfilled" ? new Map(cust.value.map((p) => [p.id, p])) : new Map());
@@ -212,7 +217,7 @@ export default function DashboardNew() {
 
   const today = useMemo(() => startOfDay(new Date()), [rows]);
   // LIC policies count in the tiles and the by-type list; s.money (renewal chart) stays checked-only.
-  const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? [], licOlder), [rows, today, lic, licOlder]);
+  const s = useMemo(() => withLic(summarise(rows, today), lic?.rows ?? [], licSaved), [rows, today, lic, licSaved]);
   const due = useMemo(() => dueList(rows, today, { replaced }), [rows, today, replaced]);
   const { late, week, month } = useMemo(() => splitDue(due), [due]);
   const byType = (list: Due[]) => (typeFilter === "all" ? list : list.filter((d) => d.type === typeFilter));
@@ -287,7 +292,7 @@ export default function DashboardNew() {
   // An advisor whose whole book is LIC has no `clients` rows. The LIC card, the tiles, leads and
   // birthdays are true for them; the renewals, charts and family blocks read checked policies only,
   // so they would say "nothing due" next to unpaid LIC premiums, and are left out.
-  const hasLic = (lic?.rows.length ?? 0) > 0 || licOlder.length > 0;
+  const hasLic = (lic?.rows.length ?? 0) > 0 || licSaved.length > 0;
   const licOnly = rows.length === 0 && hasLic;
   const hasBook = rows.length > 0 || hasLic;
 
@@ -383,6 +388,8 @@ export default function DashboardNew() {
                   ? t("ahome.t_premium_hint_missing", { count: s.missingPremium })
                   : s.paidUp > 0
                     ? t("ahome.t_premium_hint_paidup", { count: s.paidUp })
+                    : s.licNoPremium > 0
+                      ? t(s.licNoPremium === 1 ? "ahome.t_premium_hint_no_more_one" : "ahome.t_premium_hint_no_more", { count: s.licNoPremium })
                     : t("ahome.t_premium_hint_all", { total: s.inForce })}
               />
             )}
@@ -764,6 +771,7 @@ export default function DashboardNew() {
             <b className="text-slate-600">{t("ahome.note_title")}</b> {t(licOnly ? "ahome.note_body_lic" : "ahome.note_body", { priced: s.priced, total: s.inForce })}
             {s.missingPremium > 0 && <> {t(licOnly ? "ahome.note_missing_lic" : "ahome.note_missing", { count: s.missingPremium })}</>}
             {s.paidUp > 0 && <> {t("ahome.note_paidup", { count: s.paidUp })}</>}
+            {s.licNoPremium > 0 && <> {t("ahome.note_lic_no_premium", { count: s.licNoPremium })}</>}
             {s.noFamily > 0 && <> {t("ahome.note_nofamily", { count: s.noFamily })}</>}
             {s.noDate > 0 && <> {t("ahome.note_nodate", { count: s.noDate })}</>}
             {!licOnly && <> {t("ahome.note_rules")}</>}

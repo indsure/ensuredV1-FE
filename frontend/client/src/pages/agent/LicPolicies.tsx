@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "wouter";
-import { FileUp, MessageCircle, Search, Trash2 } from "lucide-react";
+import { Link, useSearch } from "wouter";
+import { FileUp, MessageCircle, Plus, Search, Trash2 } from "lucide-react";
 
 import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -8,13 +8,18 @@ import { toast } from "@/hooks/use-toast";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { OlderFacts } from "@/components/agent/LicOlderFacts";
 import { LicUploadPanel } from "@/components/agent/LicUploadPanel";
+import { LicAddPanel } from "@/components/agent/LicAddPanel";
+import { fetchBondDrafts, fetchImports, licErrorText, removeImport, type BondDraftRef, type LicImport } from "@/lib/licBonds";
+import { licPaysWords } from "@/lib/licPays";
+import { licIncoming, licView, relevant } from "@shared/licBenefits";
 import {
-  dayText, fetchLicOverview, inr, monthText, niceName, planLabel, reminderHref, removeLicUpload,
-  type LicMode, type LicOlderPolicy, type LicOverview, type LicRow, type LicStatus,
+  dayText, fetchLicOverview, fetchSavedPolicies, inr, monthText, niceName, planLabel, reminderHref, removeLicUpload, todayLocalIso,
+  type LicMode, type LicOlderPolicy, type LicOverview, type LicRow, type LicSavedPolicy, type LicStatus,
 } from "@/lib/lic";
 
 // Policies > LIC (founder, 2026-11-28): the agent uploads LIC's Premium Due list and Commission
-// sheet, and this shows who has not paid yet, longest unpaid first.
+// sheet, and this shows who has not paid yet, longest unpaid first. Policies typed by hand or
+// imported from Excel (2026-12-17) that are not on this month's due list are listed below it.
 
 type StatusFilter = "unpaid" | "past_grace" | "in_grace" | "part_paid" | "paid" | "all";
 type ModeFilter = "all" | LicMode;
@@ -34,6 +39,12 @@ export default function LicPolicies() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showUpload, setShowUpload] = useState(false);
+  const search = useSearch();
+  const [showAdd, setShowAdd] = useState(() => new URLSearchParams(search).get("add") === "1");
+  const [drafts, setDrafts] = useState<BondDraftRef[]>([]);
+  const [saved, setSaved] = useState<LicSavedPolicy[]>([]);
+  const [savedToday, setSavedToday] = useState(todayLocalIso());
+  const [imports, setImports] = useState<LicImport[]>([]);
   const [status, setStatus] = useState<StatusFilter>("unpaid");
   const [mode, setMode] = useState<ModeFilter>("all");
   const [q, setQ] = useState("");
@@ -42,9 +53,19 @@ export default function LicPolicies() {
     setLoading(true);
     setError(null);
     try {
-      const d = await fetchLicOverview();
+      // Saved policies, drafts and imports never block the due list: each one failing stays empty.
+      const [d, dr, sv, im] = await Promise.all([
+        fetchLicOverview(),
+        fetchBondDrafts().catch(() => [] as BondDraftRef[]),
+        fetchSavedPolicies().catch(() => ({ policies: [] as LicSavedPolicy[], today: todayLocalIso() })),
+        fetchImports().catch(() => [] as LicImport[]),
+      ]);
       setData(d);
-      if (!d.dueList) setShowUpload(true);
+      setDrafts(dr);
+      setSaved(sv.policies);
+      setSavedToday(sv.today);
+      setImports(im);
+      if (!d.dueList && !sv.policies.length) setShowUpload(true);
     } catch (e: any) {
       setError(e?.message || t("lic.load_failed"));
     } finally {
@@ -79,9 +100,13 @@ export default function LicPolicies() {
     });
   }, [rows, status, mode, q]);
 
-  // Policies on older sheets only: no policy shows twice.
+  // Policies on older sheets only, and saved ones that are on no sheet: no policy shows twice.
   const older = data?.older ?? [];
-  const allCount = new Set(rows.map((r) => r.policyNo)).size + older.length;
+  const savedOnly = useMemo(() => {
+    const onOlder = new Set((data?.older ?? []).map((o) => o.policyNo));
+    return saved.filter((b) => !onOlder.has(b.policyNo));
+  }, [data, saved]);
+  const allCount = new Set(rows.map((r) => r.policyNo)).size + older.length + savedOnly.length;
 
   const cm = data?.latestCommission;
   const processedOn = (cm?.totals?.processedOn as string | null) ?? null;
@@ -109,24 +134,55 @@ export default function LicPolicies() {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowUpload((v) => !v)}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-bold text-white hover:bg-[#0B5F59]"
-        >
-          <FileUp className="h-4 w-4" />
-          {t("lic.upload_button")}
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => setShowAdd((v) => !v)}
+            aria-expanded={showAdd}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0F766E] bg-white px-5 text-sm font-bold text-[#0F766E] hover:bg-teal-50"
+          >
+            <Plus className="h-4 w-4" />
+            {t("lic_add.button")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowUpload((v) => !v)}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-bold text-white hover:bg-[#0B5F59]"
+          >
+            <FileUp className="h-4 w-4" />
+            {t("lic.upload_button")}
+          </button>
+        </div>
       </header>
 
-      {showUpload && <LicUploadPanel onDone={load} onClose={data?.dueList ? () => setShowUpload(false) : undefined} />}
+      {drafts.length > 0 && (
+        <section aria-labelledby="lic-drafts" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <h2 id="lic-drafts" className="text-base font-bold text-amber-950">
+            {t(drafts.length === 1 ? "lic_add.drafts_one" : "lic_add.drafts", { count: drafts.length })}
+          </h2>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {drafts.map((d) => (
+              <li key={d.id}>
+                <Link href={`/agent/lic/check/${d.id}`} className="inline-flex min-h-[44px] items-center rounded-xl bg-white px-4 text-sm font-bold text-amber-950 ring-1 ring-amber-300 hover:bg-amber-100">
+                  {d.holderName ? niceName(d.holderName) : d.policyNo ? t("lic.policy_no", { no: d.policyNo }) : t("lic_add.draft_no_number")}
+                  {" · "}{dayText(d.createdAt, locale)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm text-amber-950">{t("lic_add.drafts_note", { days: 7 })}</p>
+        </section>
+      )}
+
+      {showAdd && <LicAddPanel onClose={() => setShowAdd(false)} onImported={() => { setShowAdd(false); void load(); }} />}
+      {showUpload && <LicUploadPanel onDone={load} onClose={data?.dueList || saved.length ? () => setShowUpload(false) : undefined} />}
 
       {loading && !data ? (
         <div className="h-40 animate-pulse rounded-2xl bg-slate-100" />
       ) : error ? (
         <InlineErrorState message={error} onRetry={load} />
       ) : !data?.dueList ? (
-        <EmptyState hasCommission={!!cm} />
+        saved.length && !older.length ? null : <EmptyState hasCommission={!!cm} onAdd={() => setShowAdd(true)} />
       ) : (
         <>
           <p className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">
@@ -197,7 +253,9 @@ export default function LicPolicies() {
 
       {older.length > 0 && <OlderList policies={older} month={data?.dueList?.period ?? null} />}
 
-      {data && data.uploads.length > 0 && <History uploads={data.uploads} onRemoved={load} />}
+      {savedOnly.length > 0 && <SavedList policies={savedOnly} today={savedToday} />}
+
+      {data && (data.uploads.length > 0 || imports.length > 0) && <History uploads={data.uploads} imports={imports} onRemoved={load} />}
     </div>
   );
 }
@@ -311,7 +369,7 @@ function OlderList({ policies, month }: { policies: LicOlderPolicy[]; month: str
         )}
       </div>
       {found.length === 0 ? (
-        <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">{t("lic.older_none")}</div>
+        <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">{t("lic_add.saved_none")}</div>
       ) : (
         <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {found.slice(0, shownCount).map((b) => (
@@ -340,24 +398,116 @@ function OlderList({ policies, month }: { policies: LicOlderPolicy[]; month: str
       {found.length > shownCount && (
         <button type="button" onClick={() => setShownCount((n) => n + PAGE)}
           className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50">
-          {t("lic.older_more", { count: Math.min(PAGE, found.length - shownCount), left: found.length - shownCount })}
+          {t("lic_add.show_more", { count: Math.min(PAGE, found.length - shownCount), left: found.length - shownCount })}
         </button>
       )}
     </section>
   );
 }
 
+/* ── saved policies not on this month's due list ─────────────────────── */
+
 const PAGE = 50;
+
+/** Emptied first, so a detail that does not belong to the kind stays empty after `relevant`. */
+const LIST_BLANK = { sumAssured: null, maturity: null, premium: null, mode: null } as Pick<LicSavedPolicy, "sumAssured" | "maturity" | "premium" | "mode">;
+
+function SavedList({ policies, today }: { policies: LicSavedPolicy[]; today: string }) {
+  const { t, locale } = useLanguage();
+  const w = licPaysWords(t, locale);
+  const [q, setQ] = useState("");
+  const [shownCount, setShownCount] = useState(PAGE);
+  const found = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return needle ? policies.filter((b) => `${b.holderName} ${b.policyNo}`.toLowerCase().includes(needle)) : policies;
+  }, [policies, q]);
+  const chip = (b: LicSavedPolicy) =>
+    b.source === "excel" ? t("lic_add.chip_excel") : b.source === "photo" ? t("lic_add.chip_photo") : t("lic_add.chip_typed");
+  return (
+    <section aria-labelledby="lic-saved" className="space-y-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 id="lic-saved" className="text-lg font-bold text-slate-900">{t("lic_add.saved_title", { count: policies.length })}</h2>
+          <p className="text-sm text-slate-600">{t("lic_add.saved_sub")}</p>
+        </div>
+        {policies.length > 5 && (
+          <div className="relative sm:w-72">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setShownCount(PAGE); }}
+              placeholder={t("lic.search")} aria-label={t("lic_add.saved_search")}
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D9488]/30" />
+          </div>
+        )}
+      </div>
+      {found.length === 0 ? (
+        <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">{t("lic_add.saved_none")}</div>
+      ) : (
+        <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          {found.slice(0, shownCount).map((raw) => {
+            // Only what belongs to this kind of policy: a pension has no sum assured or maturity.
+            const b = { ...raw, ...LIST_BLANK, ...relevant(raw) };
+            const view = licView(raw, today);
+            const pays = licIncoming(raw, today);
+            const state = view.state === "running" ? null : w.stateNote(view);
+            const tag = w.tag(view.kind);
+            return (
+            <li key={b.policyNo} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+              <Link href={`/agent/lic/policy/${b.policyNo}`} className="text-base font-bold text-slate-900 underline-offset-2 hover:text-[#0F766E] hover:underline">
+                {niceName(b.holderName) || t("lic.policy_no", { no: b.policyNo })}
+              </Link>
+              <div className="mt-0.5 text-sm text-slate-600">{t("lic.policy_no", { no: b.policyNo })}</div>
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                {b.planNo != null && <div className="col-span-2"><dt className="sr-only">{t("lic.plan")}</dt><dd className="text-slate-800">{planLabel(b.planNo)}</dd></div>}
+                {b.sumAssured != null && view.state !== "paid_up" && <div><dt className="sr-only">{t("lic_photo.f_sumAssured")}</dt><dd className="text-slate-700">{t("lic_photo.sum_short", { amount: inr(b.sumAssured, locale) })}</dd></div>}
+                {b.maturity && <div><dt className="sr-only">{t(view.kind === "cover_only" ? "lic_pays.f_coverEnds" : "lic_photo.f_maturity")}</dt><dd className="text-slate-700">{t(view.kind === "cover_only" ? "lic_pays.cover_ends_on" : "lic_photo.matures_on", { date: dayText(b.maturity, locale) })}</dd></div>}
+                {b.premium != null && b.mode && <div className="col-span-2"><dt className="sr-only">{t("lic_photo.f_premium")}</dt><dd className="text-slate-700">{inr(b.premium, locale)} · {t(`lic.mode_${b.mode}`)}</dd></div>}
+                {pays && <div className="col-span-2"><dt className="sr-only">{t("lic_pays.card_title")}</dt><dd className="font-semibold text-slate-800">{w.line(pays)}</dd></div>}
+              </dl>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {tag && <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-sm font-semibold text-teal-800">{tag}</span>}
+                <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-semibold text-slate-700">{chip(raw)}</span>
+                {state && <span className="text-sm font-semibold text-slate-700">{state}</span>}
+              </div>
+            </li>
+            );
+          })}
+        </ul>
+      )}
+      {found.length > shownCount && (
+        <button type="button" onClick={() => setShownCount((n) => n + PAGE)}
+          className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50">
+          {t("lic_add.show_more", { count: Math.min(PAGE, found.length - shownCount), left: found.length - shownCount })}
+        </button>
+      )}
+    </section>
+  );
+}
 
 /* ── history ─────────────────────────────────────────────────────────── */
 
-function History({ uploads, onRemoved }: { uploads: LicOverview["uploads"]; onRemoved: () => void }) {
+function History({ uploads, imports, onRemoved }: { uploads: LicOverview["uploads"]; imports: LicImport[]; onRemoved: () => void }) {
   const { t, locale } = useLanguage();
   const [confirmId, setConfirmId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [confirmImport, setConfirmImport] = useState<string | null>(null);
+  const [busyImport, setBusyImport] = useState<string | null>(null);
   // Newest first from the server. The same month's due list uploaded again: only the newest is used.
   const replaced = (u: LicOverview["uploads"][number], i: number) =>
     u.kind === "due" && uploads.slice(0, i).some((x) => x.kind === "due" && x.period === u.period && x.agentCode === u.agentCode);
+
+  async function dropImport(id: string) {
+    setBusyImport(id);
+    try {
+      const r = await removeImport(id);
+      toast({ title: t(r.removed === 1 ? "lic_add.import_removed_one" : "lic_add.import_removed", { count: r.removed }) });
+      setConfirmImport(null);
+      onRemoved();
+    } catch (e) {
+      toast({ title: licErrorText(t, e, "lic_add.import_remove_failed"), variant: "destructive" });
+    } finally {
+      setBusyImport(null);
+    }
+  }
 
   async function remove(id: number) {
     setBusyId(id);
@@ -412,6 +562,46 @@ function History({ uploads, onRemoved }: { uploads: LicOverview["uploads"]; onRe
             </li>
           );
         })}
+        {imports.map((im) => {
+          const name = t("lic_add.h_import", { file: im.filename });
+          return (
+            <li key={im.id} className="py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="break-all text-sm font-bold text-slate-900">{name}</div>
+                  <div className="text-sm text-slate-600">
+                    {t(im.rowCount === 1 ? "lic_add.h_import_meta_one" : "lic_add.h_import_meta", { count: im.rowCount, date: dayText(im.createdAt, locale) })}
+                  </div>
+                </div>
+                {confirmImport !== im.id && (
+                  <button type="button" onClick={() => setConfirmImport(im.id)} aria-label={t("lic.remove_label", { name })}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-600 hover:bg-red-50 hover:text-red-700">
+                    <Trash2 className="h-4 w-4" />
+                    {t("lic.remove")}
+                  </button>
+                )}
+              </div>
+              {confirmImport === im.id && (
+                <div role="alertdialog" aria-label={name} className="mt-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-950">
+                  <p className="font-bold">{t(im.removable === 1 ? "lic_add.remove_import_q_one" : "lic_add.remove_import_q", { count: im.removable })}</p>
+                  {im.edited > 0 && <p className="mt-1">{t(im.edited === 1 ? "lic_add.remove_import_kept_one" : "lic_add.remove_import_kept", { count: im.edited })}</p>}
+                  {im.linked > 0 && <p className="mt-1">{t(im.linked === 1 ? "lic_add.remove_import_links_one" : "lic_add.remove_import_links", { count: im.linked })}</p>}
+                  <p className="mt-1">{t("lic_add.remove_import_safe")}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => dropImport(im.id)} disabled={busyImport === im.id}
+                      className="min-h-[44px] rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+                      {busyImport === im.id ? "…" : t("lic.remove_yes")}
+                    </button>
+                    <button type="button" onClick={() => setConfirmImport(null)}
+                      className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700">
+                      {t("common.cancel")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <p className="mt-3 text-sm text-slate-600">{t("lic.history_note")}</p>
     </section>
@@ -420,12 +610,16 @@ function History({ uploads, onRemoved }: { uploads: LicOverview["uploads"]; onRe
 
 /* ── small parts ─────────────────────────────────────────────────────── */
 
-function EmptyState({ hasCommission }: { hasCommission: boolean }) {
+function EmptyState({ hasCommission, onAdd }: { hasCommission: boolean; onAdd: () => void }) {
   const { t } = useLanguage();
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-6 text-sm text-slate-700 shadow-sm">
       <p className="text-base font-bold text-slate-900">{t(hasCommission ? "lic.empty_need_due" : "lic.empty_title")}</p>
       <p className="mt-2">{t("lic.empty_body")}</p>
+      <p className="mt-2">
+        {t("lic_add.empty_or")}{" "}
+        <button type="button" onClick={onAdd} className="min-h-[44px] font-bold text-[#0F766E] underline">{t("lic_add.empty_or_button")}</button>
+      </p>
       <p className="mt-2">
         <Link href="/agent/lic-plans" className="font-bold text-[#0F766E] underline">{t("lic.empty_directory")}</Link>
       </p>

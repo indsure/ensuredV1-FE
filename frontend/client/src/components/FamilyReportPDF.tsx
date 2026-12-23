@@ -17,9 +17,12 @@ import { differenceInCalendarDays, format } from "date-fns";
 
 import { BRAND_FOOTER, BrandMasthead, C, getPdfLogoSrc, type PdfBrand } from "@/components/PolicyPDFDocument";
 import { formatAmount } from "@/lib/customers";
-import { licYearlyPremium, payerName, planLabel } from "@/lib/lic";
+import { getTranslator } from "@/i18n";
+import { licMoneyComingIn, licRefFigures, payerName, planLabel } from "@/lib/lic";
+import { licPaysWords } from "@/lib/licPays";
 import { isPdfFontSafe, nameAsImage } from "@/lib/pdfBrand";
 import type { FamilyReportData } from "@/lib/familyReportData";
+import { incomingTotals } from "@shared/licBenefits";
 import { buildTodo, joinNames, renewingOn, type PolicyCard, type SharedProblemKey, type TodoItem } from "@shared/familyReport";
 
 const ORANGE = "#9A3412";
@@ -76,6 +79,10 @@ const PROBLEM: Record<SharedProblemKey, [string, string]> = {
 /** The same labels mid-sentence ("Ask about term life and motor"). */
 const ASK_NAME: Record<string, string> = { health: "health", term: "term life", life: "life savings or LIC", motor: "motor" };
 const TYPE: Record<string, string> = { health: "Health", motor: "Motor", life: "Life", term: "Term", travel: "Travel", property: "Property", fire: "Fire", marine: "Marine", contractor_all_risk: "Contractor all risk", other: "Other" };
+
+/** The LIC sentences the web report uses, always in English here (D3). */
+const tEn = getTranslator("en");
+const licWords = licPaysWords(tEn, "en");
 
 const day = (iso: string) => format(new Date(`${iso.slice(0, 10)}T00:00:00`), "d MMM yyyy");
 const names = (xs: string[]) => joinNames(xs);
@@ -154,6 +161,8 @@ function Card({ c }: { c: PolicyCard }) {
 
 export function FamilyReportPDF({ data, brand }: { data: FamilyReportData; brand: PdfBrand | null }) {
   const { customer, model, stats, calc, lic, people, licToday, familyCustomers } = data;
+  const coming = licMoneyComingIn(lic, licToday);
+  const comingTotal = incomingTotals(coming.map((x) => x.pays));
   const firstRenewal = stats.nextPremium?.date?.slice(0, 10) ?? null;
   const daysLeft = firstRenewal ? differenceInCalendarDays(new Date(`${firstRenewal}T00:00:00`), new Date()) : null;
   const renewing = renewingOn(model, firstRenewal);
@@ -251,17 +260,47 @@ export function FamilyReportPDF({ data, brand }: { data: FamilyReportData; brand
           <View wrap={false}>
             <Text style={s.h2}>LIC policies</Text>
             {lic.map((p) => {
-              const yearly = p.current ? licYearlyPremium(p.current) : null;
+              const { view, yearly, cover: sum } = licRefFigures(p, licToday);
+              const state = view?.state === "paid_up" ? tEn("lic_pays.ask_lic_short") : view && !p.current ? licWords.stateNote(view) : null;
               const due = p.current?.dueDate
                 ? (p.current.status !== "paid" && p.current.dueDate < licToday ? `overdue since ${day(p.current.dueDate)}` : p.current.status === "paid" ? `paid for ${day(p.current.dueDate)}` : `next due ${day(p.current.dueDate)}`)
                 : null;
               return (
                 <View key={p.policyNo} style={[s.card, { paddingVertical: 8 }]}>
                   <Safe text={payerName(p.holderName)} style={s.holder} pt={13} weight={700} maxW={330} />
-                  <Text style={s.meta}>{[planLabel(p.planNo), p.policyNo, yearly != null ? `${formatAmount(yearly)} a year` : null, due].filter(Boolean).join(" · ")}</Text>
+                  <Text style={s.meta}>{[planLabel(p.planNo), p.policyNo, sum != null ? `sum assured ${formatAmount(sum)}` : null, yearly != null ? `${formatAmount(yearly)} a year` : null, state, due].filter(Boolean).join(" · ")}</Text>
                 </View>
               );
             })}
+          </View>
+        )}
+
+        {coming.length > 0 && (
+          <View>
+            <View wrap={false}>
+              <Text style={s.h2}>{tEn("lic_pays.coming_title")}</Text>
+              {(comingTotal.now > 0 || comingTotal.later > 0) && (
+                <View style={[s.figs, { marginTop: 0, marginBottom: 8 }]}>
+                  {comingTotal.now > 0 && <View style={s.fig}><Text style={s.figLabel}>{tEn("lic_pays.coming_now")}</Text><Text style={[s.figValue, { color: C.tealDeep }]}>{tEn("lic_pays.coming_a_year", { amount: licWords.money(comingTotal.now) })}</Text></View>}
+                  {comingTotal.later > 0 && <View style={s.fig}><Text style={s.figLabel}>{tEn("lic_pays.coming_later")}</Text><Text style={[s.figValue, { color: C.tealDeep }]}>{tEn("lic_pays.coming_a_year", { amount: licWords.money(comingTotal.later) })}</Text></View>}
+                </View>
+              )}
+            </View>
+            {coming.map(({ policy: p, pays }) => {
+              const death = licWords.onDeath(pays.death, pays.afterBoth);
+              const share = p.saved ? licWords.shareNote(p.saved) : null;
+              return (
+                <View key={p.policyNo} style={[s.card, { paddingVertical: 8 }]} wrap={false}>
+                  <Safe text={payerName(p.holderName)} style={s.holder} pt={13} weight={700} maxW={330} />
+                  <Text style={s.meta}>{[planLabel(p.planNo), p.policyNo].join(" · ")}</Text>
+                  <Text style={{ fontSize: 11.5, fontWeight: 700, color: C.ink, marginTop: 3 }}>{licWords.line(pays)}</Text>
+                  <Text style={{ fontSize: 10.5 }}>{[licWords.when(pays), death ? tEn("lic_pays.death_line", { amount: death }) : null].filter(Boolean).join(". ")}</Text>
+                  {pays.guaranteedTill && <Text style={{ fontSize: 10.5 }}>{tEn("lic_pays.guaranteed_till", { date: licWords.day(pays.guaranteedTill) })}</Text>}
+                  {share && <Safe text={share} style={{ fontSize: 10.5 }} pt={10.5} maxW={460} />}
+                </View>
+              );
+            })}
+            <Text style={s.micro}>{tEn("lic_pays.coming_note")}{coming.some((x) => x.pays.perYear == null) ? ` ${tEn("lic_pays.coming_rare")}` : ""}</Text>
           </View>
         )}
 

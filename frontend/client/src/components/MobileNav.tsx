@@ -37,6 +37,11 @@ export function MobileNav() {
     return null;
   }
 
+  // A client's LIC page, from a link their advisor sent: one page to read, not our website.
+  if (location.startsWith('/shared/lic/')) {
+    return null;
+  }
+
   // Same for /start, the reel campaign page: this bar would sit over its CTA
   // on a phone and offer four ways off the page before the visitor signs up.
   if (location === '/start') {

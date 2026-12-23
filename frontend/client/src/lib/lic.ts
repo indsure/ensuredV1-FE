@@ -4,6 +4,7 @@
 import { apiFetch, apiJson, apiOk } from "@/lib/api";
 import { isPlaygroundMode } from "@/lib/playground/mode";
 import { assertCrmWritable } from "@/lib/entitlement";
+import { licIncoming, licView, type LicFacts, type LicIncoming, type LicView } from "@shared/licBenefits";
 import { getLicPlan } from "@shared/licPlans";
 
 export type LicMode = "Y" | "H" | "Q" | "M" | "S";
@@ -86,18 +87,94 @@ export interface LicOverview {
   today?: string;
 }
 
-/** A policy on an older sheet only, as Home and My Policies count it: no due date and no status. */
-export interface LicOlderItem extends LicOlderPolicy {
-  /** A year's premium. Null for single premium, or when no sheet says how often it is paid. */
-  yearly: number | null;
+/**
+ * An LIC policy's details as the agent saved them: typed by hand or imported from Excel (047 + 052),
+ * with what it pays (054). The 054 details are missing until the server has them.
+ */
+export interface LicSavedBond extends LicFacts {
+  id: string;
+  policyNo: string;
+  holderName: string | null;
+  planNo: number | null;
+  term: number | null;
+  payingTerm: number | null;
+  sumAssured: number | null;
+  mode: LicMode | null;
+  premium: number | null;
+  commencement: string | null;
+  maturity: string | null;
+  dob: string | null;
+  nomineeName: string | null;
+  nomineeRelation: string | null;
+  source: "photo" | "typed" | "excel";
+  confirmedAt: string | null;
+  customerId?: string | null;
 }
 
-export function licOlderItems(older: LicOlderPolicy[] = []): LicOlderItem[] {
-  return older.map((o) => {
-    const n = o.mode ? PER_YEAR[o.mode] : null;
+/** A saved policy that is not on this month's due list (GET /api/lic/saved-policies). */
+export interface LicSavedPolicy extends LicFacts {
+  policyNo: string;
+  holderName: string;
+  planNo: number | null;
+  term: number | null;
+  sumAssured: number | null;
+  mode: LicMode | null;
+  premium: number | null;
+  maturity: string | null;
+  /** "sheet": nothing saved, known from an older LIC sheet only. */
+  source: LicSavedBond["source"] | "sheet";
+  confirmedAt: string | null;
+  customerId: string | null;
+  /** On an older Premium Due list or a Commission sheet (not this month's due list). */
+  onAnySheet: boolean;
+}
+
+export async function fetchSavedPolicies(): Promise<{ policies: LicSavedPolicy[]; today: string }> {
+  const r = await apiJson<{ policies: LicSavedPolicy[]; today?: string }>(apiFetch("/api/lic/saved-policies"));
+  return { policies: r.policies ?? [], today: r.today ?? todayLocalIso() };
+}
+
+/** Every saved policy's full details, for the Excel export only. */
+export type LicSavedDetails = Omit<LicSavedBond, "id" | "customerId">;
+
+export async function fetchSavedDetails(): Promise<LicSavedDetails[]> {
+  // `details` is what servers before 2026-12-21 called it; in production it was always stripped.
+  const r = await apiJson<{ saved?: LicSavedDetails[]; details?: LicSavedDetails[] }>(apiFetch("/api/lic/saved-details"));
+  return r.saved ?? r.details ?? [];
+}
+
+/**
+ * A saved policy as Home and My Policies count it: no due date and no LIC status. `view` holds the
+ * cover, premium and "still running?" that every page shares (shared/licBenefits.ts).
+ */
+export interface LicSavedItem extends LicSavedPolicy {
+  view: LicView;
+  /** The newest LIC sheet that carries it, when one does. */
+  lastSheet?: LicOlderPolicy["lastSheet"] | null;
+}
+
+export function licSavedItems(policies: LicSavedPolicy[], today: string, older: LicOlderPolicy[] = []): LicSavedItem[] {
+  // One row per policy number (founder, 2026-12-22): a policy that is saved AND on an older sheet
+  // is one policy. What the agent saved wins; the sheet fills what they left empty.
+  const sheet = new Map(older.map((o) => [o.policyNo, o]));
+  const rows: LicSavedPolicy[] = policies.map((p) => {
+    const o = sheet.get(p.policyNo);
+    return o ? { ...p, planNo: p.planNo ?? o.planNo, mode: p.mode ?? o.mode, premium: p.premium ?? o.instPrem } : p;
+  });
+  const have = new Set(policies.map((p) => p.policyNo));
+  for (const o of older) {
+    if (have.has(o.policyNo)) continue;
+    rows.push({
+      policyNo: o.policyNo, holderName: o.holderName, planNo: o.planNo, term: o.term, sumAssured: null, mode: o.mode,
+      premium: o.instPrem, maturity: null, source: "sheet", confirmedAt: null, customerId: o.customerId ?? null, onAnySheet: true,
+    });
+  }
+  return rows.map((p) => {
+    const o = sheet.get(p.policyNo);
+    const view = licView(p, today);
     // LIC's own marks: "last premium" and "matures after this premium" leave nothing more to pay.
-    const paidUp = o.flag === "LP" || o.flag === "MT";
-    return { ...o, yearly: paidUp ? 0 : n ? o.instPrem * n : null };
+    const noMore = o?.flag === "LP" || o?.flag === "MT";
+    return { ...p, lastSheet: o?.lastSheet ?? null, view: noMore ? { ...view, yearly: null, once: null, nothingDue: true } : view };
   });
 }
 
@@ -142,6 +219,7 @@ export interface LicPolicyDetail {
   payments: LicPayment[];
   customerId?: string | null;
   today: string;
+  bond?: LicSavedBond | null;
   /** What its newest older sheet says, when it is not on the newest due list. */
   older?: LicOlderPolicy | null;
 }
@@ -150,18 +228,32 @@ export async function fetchLicPolicy(policyNo: string): Promise<LicPolicyDetail>
   return apiJson<LicPolicyDetail>(apiFetch(`/api/lic/policies/${encodeURIComponent(policyNo)}`));
 }
 
-/** One row per LIC policy number in the advisor's sheets, with its customer. */
+/** The saved details the policy index sends with each policy (typed or imported). */
+export interface LicSavedFacts extends LicFacts {
+  sumAssured: number | null;
+  maturity: string | null;
+  premium: number | null;
+  mode: LicMode | null;
+  source: LicSavedBond["source"];
+}
+
+/** One row per LIC policy number in the advisor's sheets or saved details, with its customer. */
 export interface LicPolicyRef {
   policyNo: string;
   holderName: string;
-  planNo: number;
+  /** Null only for saved details with no plan number. */
+  planNo: number | null;
   customerId: string | null;
   /** Its row on the newest Premium Due list (null when it is not on that list). */
   current?: LicRow | null;
+  /** Details the agent typed or imported (null when none are saved). */
+  saved?: LicSavedFacts | null;
+  /** On none of the agent's LIC sheets: known only from the saved details. */
+  savedOnly?: boolean;
 }
 
 export async function fetchLicPolicyIndex(): Promise<{ policies: LicPolicyRef[]; today: string }> {
-  const r = await apiJson<{ policies: LicPolicyRef[]; today?: string }>(apiFetch("/api/lic/policy-index"));
+  const r = await apiJson<{ policies: LicPolicyRef[]; today?: string }>(apiFetch("/api/lic/policy-index?saved=1"));
   return { policies: r.policies ?? [], today: r.today ?? todayLocalIso() };
 }
 
@@ -212,6 +304,29 @@ export function licYearlyPremium(r: LicRow): number | null {
   return n ? r.instPrem * n : null;
 }
 
+/**
+ * One linked LIC policy's figures for the customer page and the family report. LIC's own due list
+ * wins for the premium; cover and "still running?" come from the saved details (LIC's sheets carry
+ * no sum assured). A policy on this month's due list is running, whatever was typed.
+ */
+export function licRefFigures(p: LicPolicyRef, today: string): { view: LicView | null; closed: boolean; yearly: number | null; cover: number | null } {
+  const view = p.saved ? licView(p.saved, today) : null;
+  return {
+    view,
+    closed: !p.current && !!view?.closed,
+    yearly: p.current ? licYearlyPremium(p.current) : view?.yearly ?? null,
+    cover: view?.cover ?? null,
+  };
+}
+
+/** What a customer's or family's LIC policies will still pay them, soonest first. */
+export function licMoneyComingIn(lic: LicPolicyRef[], today: string): { policy: LicPolicyRef; pays: LicIncoming }[] {
+  return lic
+    .map((policy) => ({ policy, pays: policy.saved ? licIncoming(policy.saved, today) : null }))
+    .filter((x): x is { policy: LicPolicyRef; pays: LicIncoming } => x.pays != null)
+    .sort((a, b) => (a.pays.date ?? "9999").localeCompare(b.pays.date ?? "9999") || a.policy.policyNo.localeCompare(b.policy.policyNo));
+}
+
 /* ── display helpers ─────────────────────────────────────────────────── */
 
 const intl = (locale: string) => (locale === "hi" ? "hi-IN" : "en-IN");
@@ -231,8 +346,8 @@ export function monthText(yyyyMm: string, locale = "en", long = false): string {
 }
 
 /** LIC prints names in capitals; show them the way people write them. */
-export function niceName(raw: string): string {
-  return raw
+export function niceName(raw: string | null | undefined): string {
+  return (raw ?? "")
     .toLowerCase()
     .replace(/\(la\)/g, " (LA)")
     .replace(/\(pr?\)/g, " (PR)")
@@ -242,12 +357,14 @@ export function niceName(raw: string): string {
 }
 
 /** Who to address in a reminder: the proposer (PR) pays for a child's (LA) policy. */
-export function payerName(raw: string): string {
+export function payerName(raw: string | null | undefined): string {
+  if (!raw) return "";
   const m = raw.match(/\(LA\)\s*(.+?)\s*\(PR?\)?\s*$/i);
   return niceName(m ? m[1] : raw.replace(/\((LA|PR?)\)/gi, " "));
 }
 
-export function planLabel(planNo: number): string {
+export function planLabel(planNo: number | null | undefined): string {
+  if (planNo == null) return "LIC";
   const p = getLicPlan(planNo);
   return p ? `${p.name} (${planNo})` : `LIC plan ${planNo}`;
 }
@@ -271,8 +388,11 @@ export function reminderHref(row: LicRow, locale: string, advisor?: string | nul
 
 /**
  * A customer's portfolio numbers with their linked LIC policies added in (founder, 2026-11-30).
- * LIC's sheets carry premium, frequency and due date but no sum assured, so LIC adds nothing to
- * cover. Shared by the customer page and the family report so the two can never disagree.
+ * Premium: from this month's due list row, else from saved details (premium x frequency).
+ * Cover (D5, 2026-12-17): LIC's sheets carry no sum assured, so only a saved sum assured counts.
+ * A closed policy (matured, surrendered, claim paid) counts as a policy but not as in force, premium
+ * or cover, and a pension never counts as cover (shared/licBenefits.ts).
+ * Shared by the customer page and the family report so the two can never disagree.
  */
 export function mergeLicStats(
   s: import("@/lib/customers").PortfolioStats,
@@ -283,16 +403,23 @@ export function mergeLicStats(
   const byType = { ...s.byType, lic: linkedLic.length };
   let totalPremium = s.totalPremium;
   let pricedCount = s.pricedCount;
+  let inForceCount = s.inForceCount;
+  let totalSumInsured = s.totalSumInsured;
+  let totalBaseCover = s.totalBaseCover;
   let nextPremium: { date: string; policyId: string; lic?: boolean } | null = s.nextPremium;
   for (const p of linkedLic) {
     const row = p.current;
-    if (!row) continue;
-    const yearly = licYearlyPremium(row);
+    const { closed, yearly, cover } = licRefFigures(p, licToday);
+    if (!closed) inForceCount++;
     if (yearly != null) {
       totalPremium = (totalPremium ?? 0) + yearly;
       pricedCount++;
     }
-    if (row.status !== "paid" && row.dueDate >= licToday && (!nextPremium || row.dueDate < nextPremium.date.slice(0, 10))) {
+    if (cover != null) {
+      totalSumInsured = (totalSumInsured ?? 0) + cover;
+      totalBaseCover = (totalBaseCover ?? 0) + cover;
+    }
+    if (row && row.status !== "paid" && row.dueDate >= licToday && (!nextPremium || row.dueDate < nextPremium.date.slice(0, 10))) {
       nextPremium = { date: row.dueDate, policyId: p.policyNo, lic: true };
     }
   }
@@ -302,7 +429,20 @@ export function mergeLicStats(
     byType,
     totalPremium,
     pricedCount,
-    inForceCount: s.inForceCount + linkedLic.length,
+    inForceCount,
+    totalSumInsured,
+    totalBaseCover,
     nextPremium,
   };
+}
+
+/**
+ * Linked LIC policies whose sum assured is not typed yet: cover leaves them out, and the page says
+ * so. Not a pension (it has no cover), a closed policy, or a paid-up one (LIC has lowered its cover).
+ */
+export function licWithoutCover(linkedLic: LicPolicyRef[], licToday: string): number {
+  return linkedLic.filter((p) => {
+    const { view, closed, cover } = licRefFigures(p, licToday);
+    return cover == null && !closed && !view?.noCoverToShow && view?.state !== "paid_up";
+  }).length;
 }

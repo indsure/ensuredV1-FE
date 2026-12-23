@@ -27,8 +27,8 @@ import {
 } from "../services/accountData";
 
 describe("the table map covers what the database actually holds", () => {
-  it("carries all 38 advisor tables (agent_preferred_plans from 034, LIC sheets from 043, families from 044, LIC links from 045, broker tagging from 050, commission from 051, own brokers from 053)", () => {
-    assert.equal(AGENT_TABLES.length, 38);
+  it("carries all 40 advisor tables (agent_preferred_plans from 034, LIC sheets from 043, families from 044, LIC links from 045, LIC policy details from 047, broker tagging from 050, commission from 051, LIC Excel imports from 052, own brokers from 053)", () => {
+    assert.equal(AGENT_TABLES.length, 41);
   });
 
   it("carries all four consumer tables (individual_check_log from 030, calculator_reports.user_id from 033)", () => {
@@ -58,6 +58,7 @@ describe("deletion order is foreign-key safe", () => {
     ["public_reports", "clients"],
     ["family_dismissals", "customers"],
     ["lic_policy_customers", "customers"],
+    ["lic_policy_bonds", "lic_bond_imports"],
     ["policy_change_log", "clients"],
     ["commission_payments", "policy_commissions"],
     ["commission_shares", "policy_commissions"],

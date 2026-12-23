@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 
 import { pool } from "./lib/db";
 import { parseLicSheet, LicParseError, type LicSheet } from "./services/lic/parseSheets";
+import { benefitProbe, savedDetailsSql, savedListSql } from "./services/lic/bondColumns";
 import { matchDueList, todayIST, type MatchDueRow, type MatchPaidRow } from "./services/lic/match";
 import { olderPolicies, previousDuePeriods, uploadChanges, type DueWithSheet, type PaidWithSheet } from "./services/lic/allPolicies";
 
@@ -27,6 +28,9 @@ const PAID_COLS = `policy_no AS "policyNo", plan_no AS "planNo", term, to_char(d
   premium::float8 AS premium, commission::float8 AS commission`;
 
 export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
+  /** Is 054 (what the policy pays) on the database? Its columns are read only when they exist. */
+  const benefits = benefitProbe(pool);
+
   /** The caller, if they are an advisor. Consumers get 403. */
   async function requireAgent(req: any, res: any): Promise<string | null> {
     const userId = await verifyJwt(req, res);
@@ -61,6 +65,37 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
       if (e?.code === "42P01") return new Map();
       throw e;
     }
+  }
+
+  /**
+   * Saved policy details, typed by the agent or imported from Excel (migration 047). Before 047 is
+   * run there are none. Works before 052 and 054 are run: it reads their columns only if present.
+   */
+  async function savedBonds(agentId: string, policyNo?: string): Promise<any[]> {
+    try {
+      return (await benefits.run((has054) => pool.query(savedDetailsSql(has054), [agentId, policyNo ?? null]))).rows;
+    } catch (e: any) {
+      if (e?.code === "42P01") return [];
+      throw e;
+    }
+  }
+
+  /** Only what a list needs, for every saved policy (no date of birth, nominee or marks). */
+  async function savedList(agentId: string): Promise<any[]> {
+    try {
+      return (await benefits.run((has054) => pool.query(savedListSql(has054), [agentId]))).rows;
+    } catch (e: any) {
+      if (e?.code === "42P01") return [];
+      throw e;
+    }
+  }
+
+  /** Policy numbers on the agent's newest Premium Due list. */
+  async function onLatestDueList(agentId: string): Promise<Set<string>> {
+    const due = await latestDue(agentId);
+    if (!due) return new Set();
+    const r = await pool.query(`SELECT DISTINCT policy_no FROM lic_due_rows WHERE upload_id = $1 AND agent_id = $2`, [due.id, agentId]);
+    return new Set(r.rows.map((x: any) => x.policy_no as string));
   }
 
   async function allPaid(agentId: string): Promise<MatchPaidRow[]> {
@@ -117,6 +152,51 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
     }
   });
 
+  /* ── Read: saved policies that are not on this month's due list ────── */
+
+  // Typed by the agent or imported from Excel: paid up, not due this month, or never on a sheet.
+  // The overview stays exactly as it was (Home's due card and the WhatsApp bot read it); this list
+  // is for the LIC page, My Policies, Home's counts and the Excel export. List fields only.
+  app.get("/api/lic/saved-policies", async (req, res) => {
+    const agentId = await requireAgent(req, res);
+    if (!agentId) return;
+    try {
+      const [list, onDue, links, onSheets] = await Promise.all([
+        savedList(agentId),
+        onLatestDueList(agentId),
+        customerLinks(agentId),
+        pool.query(
+          `SELECT policy_no FROM lic_due_rows WHERE agent_id = $1 UNION SELECT policy_no FROM lic_paid_rows WHERE agent_id = $1`,
+          [agentId],
+        ),
+      ]);
+      const anySheet = new Set(onSheets.rows.map((x: any) => x.policy_no as string));
+      const policies = list
+        .filter((b) => !onDue.has(b.policyNo))
+        .map((b) => ({ ...b, holderName: b.holderName || `LIC ${b.policyNo}`, customerId: links.get(b.policyNo) ?? null, onAnySheet: anySheet.has(b.policyNo) }))
+        .sort((a, b) => String(a.holderName).localeCompare(String(b.holderName)) || a.policyNo.localeCompare(b.policyNo));
+      res.json({ today: todayIST(), policies });
+    } catch (e: any) {
+      console.error("[lic] saved list failed:", e?.message);
+      res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load your LIC policies. Please try again." });
+    }
+  });
+
+  // Every saved policy's full details, read only when the agent downloads their own Excel export.
+  app.get("/api/lic/saved-details", async (req, res) => {
+    const agentId = await requireAgent(req, res);
+    if (!agentId) return;
+    try {
+      const rows = await savedBonds(agentId);
+      // Not `details`: in production index.ts removes any answer key of that name, so the export's
+      // saved columns came out empty (found 2026-12-21).
+      res.json({ saved: rows.map(({ id: _id, marks: _marks, ...d }) => d) });
+    } catch (e: any) {
+      console.error("[lic] saved details failed:", e?.message);
+      res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load your LIC policies. Please try again." });
+    }
+  });
+
   /* ── Read: one policy (the details page) ────────────────────────────── */
 
   app.get("/api/lic/policies/:policyNo", async (req, res) => {
@@ -156,12 +236,13 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
         const sheets = await allSheetRows(agentId, policyNo);
         older = olderPolicies(sheets.due, sheets.paid, due?.id ?? null)[0] ?? null;
       }
-      if (!row && !older && payments.rows.length === 0) {
+      const bond = (await savedBonds(agentId, policyNo))[0] ?? null;
+      if (!row && !older && !bond) {
         res.status(404).json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." });
         return;
       }
       const customerId = (await customerLinks(agentId)).get(policyNo) ?? null;
-      res.json({ policy: row, dueList: due, payments: payments.rows, customerId, today: todayIST(), older });
+      res.json({ policy: row, dueList: due, payments: payments.rows, customerId, today: todayIST(), bond, older });
     } catch (e: any) {
       console.error("[lic] policy read failed:", e?.message);
       res.status(500).json({ error: "LIC_READ_FAILED", message: "Could not load this policy. Please try again." });
@@ -205,12 +286,29 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
           if (!current.has(row.policyNo)) current.set(row.policyNo, row);
         }
       }
+      // Saved details (typed or imported, migration 047): sum assured and maturity for policies on
+      // the sheets, and, only when the portal asks with ?saved=1, the policies that are on no sheet
+      // at all. Portals built before 2026-12-17 do not ask: they expect a plan number on every row.
+      const withSavedOnly = req.query.saved === "1";
+      const savedRows = await savedList(agentId);
+      const saved = new Map<string, any>();
+      for (const b of savedRows) {
+        const { policyNo: _no, holderName: _name, planNo: _plan, confirmedAt: _at, ...facts } = b;
+        saved.set(b.policyNo, facts);
+      }
+      const seen = new Set(r.rows.map((p: any) => p.policyNo as string));
+      for (const b of savedRows) {
+        if (withSavedOnly && !seen.has(b.policyNo)) r.rows.push({ policyNo: b.policyNo, holderName: b.holderName, planNo: b.planNo, savedOnly: true });
+      }
       res.json({
         today: todayIST(),
         policies: r.rows.map((p: any) => ({
           ...p,
+          // A sheet row can carry an empty name; the customer page needs text.
+          holderName: p.holderName || `LIC ${p.policyNo}`,
           customerId: links.get(p.policyNo) ?? null,
           current: current.get(p.policyNo) ?? null,
+          saved: saved.get(p.policyNo) ?? null,
         })),
       });
     } catch (e: any) {
@@ -243,13 +341,17 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
              OR EXISTS (SELECT 1 FROM lic_paid_rows WHERE agent_id = $1 AND policy_no = $2) AS ok`,
         [agentId, policyNo],
       );
-      if (!own.rows[0]?.ok) {
-        res.status(404).json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." });
-        return;
-      }
+      // Clearing a link is always allowed: it only touches the agent's own row, and a policy whose
+      // sheets or saved details were removed must not leave a link that can never be undone.
       if (customerId === null) {
         await pool.query(`DELETE FROM lic_policy_customers WHERE agent_id = $1 AND policy_no = $2`, [agentId, policyNo]);
         res.json({ ok: true, customerId: null });
+        return;
+      }
+      // Typed or imported details (on no sheet) make it the agent's own too.
+      if (!own.rows[0]?.ok && (await savedBonds(agentId, policyNo)).length) own.rows[0].ok = true;
+      if (!own.rows[0]?.ok) {
+        res.status(404).json({ error: "NOT_FOUND", message: "This policy is not in your LIC sheets." });
         return;
       }
       const c = await pool.query(`SELECT 1 FROM customers WHERE id = $1 AND agent_id = $2`, [customerId, agentId]);
@@ -437,9 +539,9 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
       }
       // Which of its policies were already here, and whether this sheet is the newer one.
       try {
-        const sheets = await allSheetRows(agentId);
+        const [sheets, saved] = await Promise.all([allSheetRows(agentId), savedList(agentId)]);
         const other = <T extends { uploadId: number | string }>(x: T) => String(x.uploadId) !== String(uploadId);
-        result.changes = uploadChanges(sheet, sheets.due.filter(other), sheets.paid.filter(other), new Set());
+        result.changes = uploadChanges(sheet, sheets.due.filter(other), sheets.paid.filter(other), new Set(saved.map((b) => b.policyNo as string)));
       } catch (e: any) {
         console.warn("[lic] upload changes failed:", e?.message);
       }

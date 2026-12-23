@@ -20,7 +20,9 @@ import { toast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { dateLocale, tOr } from "@/i18n";
 import { formatAmount } from "@/lib/customers";
-import { inr, licYearlyPremium, payerName, planLabel } from "@/lib/lic";
+import LicMoneyComingIn from "@/components/agent/LicMoneyComingIn";
+import { inr, licRefFigures, payerName, planLabel } from "@/lib/lic";
+import { licPaysWords } from "@/lib/licPays";
 import { buildPdfBrand, fileStem, myAdvisorIdentity } from "@/lib/pdfBrand";
 import { loadFamilyReport, type FamilyReportData } from "@/lib/familyReportData";
 import { buildTodo, joinNames, renewingOn, type PolicyCard, type SharedProblem, type TodoItem } from "@shared/familyReport";
@@ -231,7 +233,8 @@ export default function CustomerReport() {
                 <h2 className="mb-2 text-2xl font-extrabold text-slate-900">{fr("lic_title")}</h2>
                 <ul className="divide-y divide-slate-200 border-t border-slate-200">
                   {lic.map((p) => {
-                    const yearly = p.current ? licYearlyPremium(p.current) : null;
+                    const { view, yearly, cover: sum } = licRefFigures(p, licToday);
+                    const state = view && !p.current ? licPaysWords(t, locale).stateNote(view) : null;
                     const overdue = !!p.current && p.current.status !== "paid" && p.current.dueDate < licToday;
                     return (
                       <li key={p.policyNo} className="flex flex-wrap items-center justify-between gap-2 py-4">
@@ -240,7 +243,9 @@ export default function CustomerReport() {
                           <p className="text-base text-slate-600">{planLabel(p.planNo)} · {p.policyNo}</p>
                         </div>
                         <div className="text-right text-base text-slate-700">
+                          {sum != null && <p>{fr("lic_sum", { amount: inr(sum, locale) })}</p>}
                           {yearly != null && <p>{fr("lic_yearly", { amount: inr(yearly, locale) })}</p>}
+                          {view?.state === "paid_up" ? <p>{t("lic_pays.ask_lic_short")}</p> : state && <p>{state}</p>}
                           {p.current?.dueDate && (
                             overdue
                               ? <p className="font-semibold text-red-800">{fr("lic_overdue", { date: day(p.current.dueDate) })}</p>
@@ -255,6 +260,9 @@ export default function CustomerReport() {
                 </ul>
               </section>
             )}
+
+            {/* PENSIONS AND INCOME FROM LIC */}
+            <LicMoneyComingIn lic={lic} today={licToday} note="coming_note" titleClass="text-2xl font-extrabold text-slate-900" />
 
             {/* CALCULATOR */}
             <section className="rounded-2xl bg-slate-50 p-5 sm:p-6">

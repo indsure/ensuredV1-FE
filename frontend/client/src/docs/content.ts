@@ -221,7 +221,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "**WhatsApp**, **Call** and **Draft WhatsApp message** reach them from here. **Upload policy**, **Add by hand** and **Open a claim** start those for this person.",
               "**Policies**, **Total Cover**, **Next Premium** and **Health Score** at a glance. **View policy** jumps to the policy that renews next.",
               "**Calculate Cover Need** runs the Cover Calculator for this person and keeps the result on their page.",
-              "**Portfolio** lists every policy they hold, including LIC policies you have linked to them. To link one, press **Link policy** and pick it from the list. LIC sheets do not show the sum assured, so LIC policies are not added to **Total Cover**.",
+              "**Portfolio** lists every policy they hold, including LIC policies you have linked to them. To link one, press **Link policy** and pick it from the list. LIC sheets do not show the sum assured. Once you add it to an LIC policy ([Add LIC policies](/docs/lic#add)), it counts in **Total Cover**. A pension has no life cover, so its page shows the money coming in instead.",
               "**Claims** shows any claim you are running for them.",
               "**Edit** changes their details, including the date of birth, so their birthday shows on Home.",
             ],
@@ -604,7 +604,7 @@ export const DOC_SECTIONS: DocSection[] = [
         slug: "lic",
         nav: "LIC premium due",
         title: "LIC premium due",
-        description: "Upload LIC's Premium due list and Commission sheet to IndSure and see which LIC customers have not paid yet, past grace or still in grace.",
+        description: "Upload LIC's Premium due list and Commission sheet to IndSure and see which LIC customers have not paid yet. Add other LIC policies by hand or from Excel.",
         lead: "Upload the two sheets LIC gives you, and see who has not paid yet.",
         blocks: [
           { t: "img", name: "lic", alt: "The LIC policies screen with tiles for not paid, past grace period, still in grace and paid, above a list of LIC policies.", caption: "Policies, then LIC." },
@@ -650,10 +650,85 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "p",
             text: "Open the policy and choose the customer it belongs to, or press **Link policy** on the customer's page. The link stays when you upload next month's sheets. LIC sheets carry no phone number, so **Remind on WhatsApp** asks you who to send it to. Customers are on the paid plan, so on the Free plan you see your LIC policies but cannot link them to a customer.",
           },
+          { t: "h2", text: "Add one policy by hand", id: "add" },
+          {
+            t: "p",
+            text: "Some policies are not on your Premium due list, for example fully paid or yearly ones. And LIC's sheets do not show the sum assured, maturity date or nominee. You can add these yourself.",
+          },
+          {
+            t: "steps",
+            items: [
+              "Open **Policies**, then **LIC**, and press **Add policies**. Choose **Type one policy**.",
+              "Type the details from the policy bond. The policy number and the name are needed. Everything else can be added later.",
+              "What you type is kept as you go, so you can leave and come back. Press **Save these details** when you are done.",
+              "For a policy already on your LIC sheets, open it and press **Add details** instead. The policy number is filled in for you.",
+            ],
+          },
+          { t: "p", text: "To change a policy you already saved, open it and press **Edit**. Nothing changes until you press **Save changes**. If you leave the page first, your changes wait for you until you close or reload the browser tab." },
+          { t: "note", tone: "tip", text: "If a value looks odd, such as a sum assured that is not a round amount or a maturity date before the start date, a note shows under the box. It is a reminder to check, and you can still save." },
+          { t: "h2", text: "Pensions, yearly income and money back", id: "pays" },
+          {
+            t: "p",
+            text: "After the plan number, **What does this policy pay?** asks what the policy gives: a pension, yearly income, money back, a lump sum at the end, or money only on death. Pick one and the form shows only the boxes that kind of policy needs. You can leave it out and fill in the form as before.",
+          },
+          {
+            t: "list",
+            items: [
+              "**How was it paid for?** Once, for some years only, or for the whole policy term.",
+              "**What it pays**: the amount paid each time, how often, the first payment date, and whether it is for life or until a date.",
+              "**On death** and, for plans that have one, **Cover and maturity**: type the amounts printed on the bond or told to you by LIC.",
+              "**Is the policy still running?** Mark it paid-up, surrendered or claim paid, and it stops counting where it should.",
+            ],
+          },
+          {
+            t: "p",
+            text: "The policy's page then shows what was paid in, what has been received so far going by the dates, the next payment, and what the family gets on death. If the policy is linked to a customer, their page and their family report show **Money coming in from LIC**.",
+          },
+          { t: "note", tone: "note", text: "IndSure only adds up what you typed. It never fills in a bonus, a return or a pension rate, and it does not check with LIC that a payment was made. LIC's own statement is final. A pension bought with one payment is not counted in your yearly premium." },
+          { t: "h2", text: "Show a client their policy on one page", id: "client-page" },
+          {
+            t: "p",
+            text: "For a pension or yearly income that has started, the policy's page has a **Show this to the client** button. It opens one simple page: what was paid in, what has been received so far, what the family gets on death, and the net benefit if the claim came today. This page is on the paid plan.",
+          },
+          {
+            t: "steps",
+            items: [
+              "Move the slider to an age, for example 85. The page shows what will have been received by then, with a row for every five years.",
+              "Press **Download PDF** for a one-page copy with your name on top.",
+              "To send it, check the **Name to show**, pick English or Hindi, and press **Make a link**. Then press **Share on WhatsApp** or **Copy link**.",
+            ],
+          },
+          {
+            t: "list",
+            items: [
+              "Your client opens the link without signing in. It never shows the policy number, date of birth, nominee or the second person's name.",
+              "The link works for 90 days. If you change the policy's details, the page changes too. **Stop sharing** ends it at once, and so does removing or replacing the policy's details.",
+              "If the bond says **at least** an amount on death, the page shows today's figures only, because the later amounts are not certain.",
+            ],
+          },
+          { t: "h2", text: "Import from Excel", id: "excel" },
+          {
+            t: "steps",
+            items: [
+              "Press **Add policies**, then **Download the template**. Fill in one policy in each row. **Policy number** and **Name** are needed.",
+              "Press **Import from Excel** and choose your file (.xlsx, .xls or .csv, up to 2,000 policies). Your own sheet works too, if it has a policy number column and a name column.",
+              "IndSure checks every row before anything is added, and shows how many are ready, how many already have saved details, and which rows could not be read and why.",
+              "Press **Download the skipped rows** to fix those rows in Excel and import them again. Then press **Add** to add the rest.",
+            ],
+          },
+          {
+            t: "list",
+            items: [
+              "An import never changes details you already saved. Those rows are skipped and listed.",
+              "If Excel turned a policy number into something like 9.12E+08, that row is skipped. Format the column as Text, type the number again and import that row.",
+              "Policies you add show under **Policies you added** on the LIC page, in **Policies** with the LIC filter, on Home, and on the customer's page once you link them. Their sum assured counts in the customer's **Total Cover**.",
+              "IndSure does not track whether these policies are paid. Only LIC's Premium due list shows that.",
+            ],
+          },
           { t: "h2", text: "Uploaded the wrong file?", id: "remove" },
           {
             t: "p",
-            text: "Under **Sheets you uploaded**, press **Remove** next to it and upload the right one. Removing a sheet only removes what was read from it.",
+            text: "Under **Sheets you uploaded**, press **Remove** next to it and upload the right one. Removing a sheet only removes what was read from it. An Excel import is listed there too: **Remove** takes away the policies that file added. Policies from it that you changed since are kept.",
           },
           { t: "cards", slugs: ["lic-plans", "customers"] },
         ],
@@ -968,7 +1043,7 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "Sharing a report with your client is free on every plan.",
               "Comparing plans from our list is free on every plan.",
-              "LIC premium due and the LIC Plan Directory are free on every plan, including Free. Linking an LIC policy to a customer needs the paid plan, like Customers.",
+              "LIC premium due and the LIC Plan Directory are free on every plan, including Free. Linking an LIC policy to a customer, and the one-page view you can share with a client, need the paid plan.",
               "Customers, leads, renewals, the Cover Calculator, WhatsApp drafts and every other tool are on the paid plan.",
             ],
           },
@@ -1055,11 +1130,12 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "faq",
             items: [
               { q: "I am an LIC agent. How does IndSure help?", a: "Upload the Premium due list and Commission sheet LIC gives you, and IndSure shows which customers have not paid yet, who is past the grace period, and lets you remind them on WhatsApp. See [LIC premium due](/docs/lic)." },
-              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks. Linking an LIC policy to a customer needs the paid plan, because Customers is on the paid plan." },
+              { q: "Do I need a paid plan for the LIC tools?", a: "No. LIC premium due and the LIC Plan Directory work on every plan, including Free. Uploading LIC sheets does not use your policy checks. Linking an LIC policy to a customer, and the one-page view you can share with a client, need the paid plan." },
               { q: "Does reading LIC sheets use a policy check?", a: "No. LIC sheets do not use a policy check." },
               { q: "Can I upload a photo of the sheet?", a: "No. Upload the PDF from the LIC agent portal. A photo or a scan cannot be read, and the sheet is not saved." },
               { q: "A customer paid, but shows as not paid. Why?", a: "LIC sends commission sheets in batches. Upload the next batch and the payment shows. See [LIC premium due](/docs/lic#provisional)." },
-              { q: "Why is there no cover for my LIC policies?", a: "LIC's Premium due list and Commission sheet do not show the sum assured, so LIC policies are not counted in a customer's Total Cover." },
+              { q: "Why is there no cover for my LIC policies?", a: "LIC's Premium due list and Commission sheet do not show the sum assured. Add it to the policy by hand or from Excel, and it counts in the customer's Total Cover. See [Add one policy by hand](/docs/lic#add)." },
+              { q: "Can I add LIC policies that are not on my Premium due list?", a: "Yes. On the LIC page press **Add policies**, then type one policy or import many from Excel. See [Import from Excel](/docs/lic#excel)." },
               { q: "What is plan 936 on my due list?", a: "Look up any plan number in the [LIC Plan Directory](/docs/lic-plans)." },
             ],
           },

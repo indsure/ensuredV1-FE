@@ -33,6 +33,28 @@ function onDay(ym: Ym, day: number): string {
   return `${ym}-${String(Math.min(day, lastDay(ym))).padStart(2, "0")}`;
 }
 
+/**
+ * One pension typed in by the advisor (2026-12-21), so the demo shows what a policy pays. Invented,
+ * like everything here; the dates move with today, so it has always paid twice and pays again soon.
+ */
+function savedPension(today: string) {
+  const start = dayAdd(today, 40);
+  const on = (year: number) => `${year}${start.slice(4).replace("-02-29", "-02-28")}`;
+  const next = Number(start.slice(0, 4));
+  return {
+    id: "demo-pension-1", policyNo: "515027746", holderName: "VIKRAM SINGH", planNo: 857,
+    term: null, payingTerm: null, sumAssured: null, mode: "S" as LicMode, premium: 1000000,
+    commencement: on(next - 3), maturity: null, dob: "1968-01-25", nomineeName: "RITU SINGH", nomineeRelation: "Wife",
+    source: "typed" as const, confirmedAt: `${dayAdd(today, -20)}T10:30:00.000Z`,
+    benefitKind: "pension" as const, annuityOption: null, defermentYears: 0, payoutAmount: 65000, payoutEveryMonths: 12,
+    payoutStart: on(next - 2), payoutUntil: "life" as const, payoutEnd: null, guaranteedYears: null, yearlyIncreasePct: null,
+    secondName: null, secondShare: null, deathKind: "exact" as const, deathAmount: 1000000,
+    maturityKind: null, maturityAmount: null, accruedKind: null, accruedAmount: null, accruedAsOf: null,
+    policyState: null, stateDate: null,
+  };
+}
+const PENSION_CUSTOMER = "cust-3";
+
 interface DemoPolicy {
   policyNo: string;
   holderName: string;
@@ -132,6 +154,7 @@ function build(): void {
     for (const back of p.history ?? []) pay(ymAdd(P, -back), oldSheet(back), -3);
     if (p.customerId) STATE.links.set(p.policyNo, p.customerId);
   }
+  STATE.links.set(savedPension(today).policyNo, PENSION_CUSTOMER);
 
   const created = (daysAgo: number) => `${dayAdd(today, -daysAgo)}T10:30:00.000Z`;
   const cmRows = STATE.paidRows.filter((r) => r.uploadId === cmUploadId);
@@ -221,6 +244,10 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
   const method = String(init?.method || "GET").toUpperCase();
   const today = todayIST();
   const live = new Set(STATE.uploads.map((u) => u.id));
+  const pension = savedPension(today);
+  const pensionCustomer = STATE.links.get(pension.policyNo) ?? null;
+  // The list answers leave these out, as the server's do.
+  const { id: _id, dob: _dob, nomineeName: _n, nomineeRelation: _r, annuityOption: _o, accruedKind: _k, accruedAmount: _a, accruedAsOf: _s, ...pensionFacts } = pension;
 
   if (path === "/api/lic/overview") {
     const due = dueListMeta();
@@ -240,9 +267,12 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
     }
     return json({
       today,
-      policies: [...seen.values()].map((p) => ({
-        ...p, customerId: STATE.links.get(p.policyNo) ?? null, current: current.get(p.policyNo) ?? null,
-      })),
+      policies: [
+        ...[...seen.values()].map((p) => ({
+          ...p, customerId: STATE.links.get(p.policyNo) ?? null, current: current.get(p.policyNo) ?? null,
+        })),
+        { policyNo: pension.policyNo, holderName: pension.holderName, planNo: pension.planNo, customerId: pensionCustomer, current: null, saved: pensionFacts, savedOnly: true },
+      ],
     });
   }
 
@@ -258,6 +288,9 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
   const one = path.match(/^\/api\/lic\/policies\/(\d{6,12})$/);
   if (one) {
     const no = one[1];
+    if (no === pension.policyNo) {
+      return json({ policy: null, dueList: dueListMeta(), payments: [], customerId: pensionCustomer, today, bond: pension });
+    }
     const policy = matched().rows.find((r) => r.policyNo === no) ?? null;
     const payments = STATE.paidRows
       .filter((p) => p.policyNo === no && live.has(p.uploadId))
@@ -280,6 +313,15 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
 
   if (path === "/api/lic/uploads") {
     return json({ error: "DEMO", message: "Uploading LIC sheets is not part of the demo. Sign up free to upload your own." }, 400);
+  }
+
+  // Policies typed by hand or imported from Excel: the demo shows the screens but keeps none.
+  if (path === "/api/lic/saved-policies") return json({ today, policies: [{ ...pensionFacts, customerId: pensionCustomer, onAnySheet: false }] });
+  if (path === "/api/lic/saved-details") return json({ saved: [pension] });
+  if (path === "/api/lic/bonds/drafts") return json({ drafts: [], keepDays: 7 });
+  if (path === "/api/lic/bonds/imports") return json({ imports: [] });
+  if (path.startsWith("/api/lic/bonds")) {
+    return json({ error: "DEMO", message: "Adding LIC policies is not saved in the demo. Sign up free to add your own." }, 400);
   }
 
   return json({ error: "not_found" }, 404);

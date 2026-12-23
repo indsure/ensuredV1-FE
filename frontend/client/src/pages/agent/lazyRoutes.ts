@@ -22,6 +22,8 @@ export const LicPlanDirectory = lazyWithPreload(() => import("@/pages/agent/LicP
 export const AgentHospitals = lazyWithPreload(() => import("@/pages/hospitals"));
 export const LicPolicies = lazyWithPreload(() => import("@/pages/agent/LicPolicies"));
 export const LicPolicyDetail = lazyWithPreload(() => import("@/pages/agent/LicPolicyDetail"));
+export const LicPolicySheet = lazyWithPreload(() => import("@/pages/agent/LicPolicySheet"));
+export const LicBondCheck = lazyWithPreload(() => import("@/pages/agent/LicBondCheck"));
 export const AddPolicy = lazyWithPreload(() => import("@/pages/agent/AddPolicy"));
 export const SetBrokers = lazyWithPreload(() => import("@/pages/agent/SetBrokers"));
 export const Earnings = lazyWithPreload(() => import("@/pages/agent/Earnings"));
@@ -87,6 +89,7 @@ const NAV_ROUTES: PreloadableComponent<any>[] = [
 const DETAIL_ROUTES: PreloadableComponent<any>[] = [
   PolicyDetail,
   LicPolicyDetail,
+  LicBondCheck,
   CustomerDetail,
   LeadDetail,
   ClaimDetail,

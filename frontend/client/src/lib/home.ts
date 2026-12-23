@@ -29,7 +29,7 @@ import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
 import { readFrequency } from "@/lib/policyValue";
 import { LATE_WINDOW_DAYS, nextLifePremium } from "@/lib/lifePremium";
 import { ONE_TIME_TYPES, inForce, parseAmount, toMoney, type BusinessRow, type PolicyMoney } from "@/lib/business";
-import { licYearlyPremium, type LicOlderItem, type LicRow } from "@/lib/lic";
+import { licYearlyPremium, type LicRow, type LicSavedItem } from "@/lib/lic";
 
 const DAY = 86_400_000;
 const LIFE_TYPES = new Set(["life", "term"]);
@@ -341,18 +341,22 @@ export function summarise(rows: HomeRow[], today: Date) {
  *  - NOT Base cover: LIC sheets carry no sum assured.
  *  - NOT top insurers or top families: those stay about checked policies.
  * `s.money` is left as it was, because the renewal chart reads it.
+ * Saved policies (typed or imported, 2026-12-17) that are not on this month's due list count the
+ * same way, from their saved premium and frequency; a closed one is not in force and is left out.
+ * A pension bought with one payment, and a policy whose premiums are over, are in force but have no
+ * premium to add: `licNoPremium` counts them, so they are not called "no premium on file".
  */
-export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[], older: LicOlderItem[] = []) {
-  const seen = new Map<string, { customerId: string | null; book: number | null }>();
+export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[], saved: LicSavedItem[] = []) {
+  const seen = new Map<string, { customerId: string | null; book: number | null; nothingDue?: boolean }>();
   for (const r of licRows) {
     if (!seen.has(r.policyNo)) seen.set(r.policyNo, { customerId: r.customerId ?? null, book: licYearlyPremium(r) ?? (r.instPrem > 0 ? r.instPrem : null) });
   }
-  // Policies on an older sheet only (founder, 2026-12-22), each once.
-  for (const o of older) {
-    if (!seen.has(o.policyNo)) seen.set(o.policyNo, { customerId: o.customerId ?? null, book: o.yearly ?? (o.mode === "S" && o.instPrem ? o.instPrem : null) });
+  for (const p of saved) {
+    if (p.view.closed || seen.has(p.policyNo)) continue;
+    seen.set(p.policyNo, { customerId: p.customerId, book: p.view.yearly ?? p.view.once, nothingDue: p.view.nothingDue });
   }
   const lic = Array.from(seen.values());
-  if (lic.length === 0) return { ...s, licCount: 0, checkedInForce: s.inForce };
+  if (lic.length === 0) return { ...s, licCount: 0, licNoPremium: 0, checkedInForce: s.inForce };
 
   const familyIds = new Set(s.money.map((p) => p.customerId).filter(Boolean) as string[]);
   let familyPremium = 0;
@@ -367,10 +371,15 @@ export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[], olde
   let priced = s.priced;
   let missingPremium = s.missingPremium;
   let licPremium = 0;
+  let licNoPremium = 0;
   for (const r of lic) {
     const book = r.book;
     if (r.customerId) familyIds.add(r.customerId);
-    if (book == null) { missingPremium++; continue; }
+    if (book == null) {
+      if (r.nothingDue) licNoPremium++;
+      else missingPremium++;
+      continue;
+    }
     totalPremium += book;
     licPremium += book;
     priced++;
@@ -388,6 +397,7 @@ export function withLic(s: ReturnType<typeof summarise>, licRows: LicRow[], olde
     inForce: s.inForce + lic.length,
     checkedInForce: s.inForce,
     licCount: lic.length,
+    licNoPremium,
     priced,
     missingPremium,
     totalPremium,
