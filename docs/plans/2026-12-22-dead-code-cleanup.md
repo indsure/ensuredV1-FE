@@ -106,3 +106,13 @@ Independent critic, 2026-12-22, on ab2a95c5. Verdict: safe to push, no blocker. 
 | Hospital script accepted a partial folder | Fixed in code: it stops before writing |
 | Stale comments and notes | Fixed: `rules.md`, `routes.ts`. Accepted: a comment in `shared/policy.ts`, a hint in the parked `backend/src`, empty headings in one marketing file. No effect |
 | Plan not committed | Fixed: committed with the review fixes |
+
+## 11. Rebuilt on new main (2026-12-23)
+
+`main` moved to 3c059bde (LIC release), so the candidate was rebuilt as `release/prod-cleanup-2026-12-23`: the same six commits, no conflicts.
+
+- Removed translations (84 per language), files (101), endpoints (12) and packages scanned again: nothing on the new `main` uses them.
+- Backend tests 1252 pass, 0 fail, 1 skipped. Bot tests 399 pass. Type checks, guard, env-contract and production build pass.
+- Every prerendered page has the same content as the build of 3c059bde. The only public files gone are the PDF, three images and ten help screenshots in section 4.
+- Demo portal: 34 addresses in English and 14 in Hindi open with no page errors.
+- Not repeated: the admin app build. Its files are the same as in the first candidate.
