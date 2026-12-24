@@ -131,6 +131,10 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
       ]);
       const latestCommission = uploads.rows.find((u: any) => u.kind === "commission") ?? null;
       const [sheets, links] = await Promise.all([allSheetRows(agentId), customerLinks(agentId)]);
+      // `rowCount` is what the PDF held; the difference is what the agent deleted since.
+      const kept = new Map<string, number>();
+      for (const r of [...sheets.due, ...sheets.paid]) kept.set(String(r.uploadId), (kept.get(String(r.uploadId)) ?? 0) + 1);
+      for (const u of uploads.rows) u.deletedRows = Math.max(0, u.rowCount - (kept.get(String(u.id)) ?? 0));
       // Policies on an older sheet only, each once from its newest sheet (founder, 2026-12-22). They
       // are kept out of `rows` and `totals`: Home's due card and the WhatsApp bot read those as
       // "on this month's list", and an older sheet does not say whether the policy is paid now.
@@ -375,6 +379,45 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
     }
   });
 
+  /* ── Write: delete one policy ───────────────────────────────────────── */
+
+  // Off every sheet, with its typed or imported details (drafts too, or the draft card would keep it
+  // alive), its customer link and, by cascade from the details, the client's shared page. The sheets
+  // stay even when empty: removing the newest due list would make last month's the current one and
+  // show people who have paid as unpaid. Plan: docs/plans/2026-12-24-lic-delete-policy.md
+  app.delete("/api/lic/policies/:policyNo", async (req, res) => {
+    const agentId = await requireAgent(req, res);
+    if (!agentId) return;
+    const policyNo = String(req.params.policyNo || "");
+    if (!/^\d{6,12}$/.test(policyNo)) {
+      res.status(400).json({ error: "BAD_POLICY_NO" });
+      return;
+    }
+    const client = await pool.connect();
+    try {
+      const mine = [agentId, policyNo];
+      await client.query("BEGIN");
+      const due = await client.query(`DELETE FROM lic_due_rows WHERE agent_id = $1 AND policy_no = $2 RETURNING 1`, mine);
+      const paid = await client.query(`DELETE FROM lic_paid_rows WHERE agent_id = $1 AND policy_no = $2 RETURNING 1`, mine);
+      const typed = await client.query(`DELETE FROM lic_policy_bonds WHERE agent_id = $1 AND policy_no = $2 RETURNING 1`, mine);
+      if (due.rows.length + paid.rows.length + typed.rows.length === 0) {
+        await client.query("ROLLBACK");
+        // Its own code: the portal reads it as "already gone", which a server without this route must not trigger.
+        res.status(404).json({ error: "LIC_POLICY_NOT_FOUND", message: "This policy is not in your LIC list." });
+        return;
+      }
+      await client.query(`DELETE FROM lic_policy_customers WHERE agent_id = $1 AND policy_no = $2`, mine);
+      await client.query("COMMIT");
+      res.json({ ok: true });
+    } catch (e: any) {
+      await client.query("ROLLBACK").catch(() => {});
+      console.error("[lic] policy delete failed:", e?.message);
+      res.status(500).json({ error: "LIC_DELETE_FAILED", message: "Could not delete this policy. Please try again." });
+    } finally {
+      client.release();
+    }
+  });
+
   /* ── Write: upload a sheet ──────────────────────────────────────────── */
 
   app.post(
@@ -418,16 +461,19 @@ export function registerLicRoutes(app: Express, verifyJwt: VerifyJwt): void {
       const sha = crypto.createHash("sha256").update(file.buffer).digest("hex");
       const dup = await pool.query(
         `SELECT kind, period, batch, created_at AS "createdAt", to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'FMDD Mon YYYY') AS "savedOn",
-                to_char(to_date(period, 'YYYY-MM'), 'FMMonth YYYY') AS "monthName"
+                to_char(to_date(period, 'YYYY-MM'), 'FMMonth YYYY') AS "monthName",
+                row_count > (SELECT count(*) FROM lic_due_rows d WHERE d.upload_id = lic_uploads.id)
+                          + (SELECT count(*) FROM lic_paid_rows p WHERE p.upload_id = lic_uploads.id) AS "someDeleted"
            FROM lic_uploads WHERE agent_id = $1 AND file_sha256 = $2`,
         [agentId, sha],
       );
       if (dup.rows.length) {
-        const { savedOn, monthName, ...upload } = dup.rows[0];
+        const { savedOn, monthName, someDeleted, ...upload } = dup.rows[0];
         const what = upload.kind === "due" ? "Premium due list" : `Commission sheet, batch ${upload.batch ?? 1}`;
         res.status(409).json({
           error: "ALREADY_UPLOADED",
-          message: `This sheet is already here: ${what}, ${monthName}, uploaded on ${savedOn}. Nothing was changed.`,
+          message: `This sheet is already here: ${what}, ${monthName}, uploaded on ${savedOn}. Nothing was changed.${
+            someDeleted ? " You deleted some of its policies. To read the whole sheet again, first remove it under Sheets you uploaded." : ""}`,
           upload,
         });
         return;

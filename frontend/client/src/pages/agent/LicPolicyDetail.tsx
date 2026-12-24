@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
-import { MessageCircle, Pencil, Plus } from "lucide-react";
+import { MessageCircle, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { useAgent } from "@/context/AgentContext";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -9,6 +9,7 @@ import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { OlderFacts } from "@/components/agent/LicOlderFacts";
 import CustomerTagCard from "@/components/agent/CustomerTagCard";
 import LicPaysCard from "@/components/agent/LicPaysCard";
+import { useLicDelete } from "@/components/agent/useLicDelete";
 import { toast } from "@/hooks/use-toast";
 import { licErrorText, startTypedBond } from "@/lib/licBonds";
 import {
@@ -21,7 +22,7 @@ import { getLicPlan } from "@shared/licPlans";
 // One LIC policy, opened from My Policies or Policies > LIC (founder, 2026-11-28). Laid out like
 // the policy details form. What comes from LIC's own sheets is read-only (the place to change it
 // is the next sheet); the details the agent typed or imported (2026-12-17) have their own card
-// with an Edit button. A policy on no sheet shows only those.
+// with an Edit button. A policy on no sheet shows only those. Delete (2026-12-24) removes all of it.
 
 const STATUS_CHIP: Record<string, string> = {
   past_grace: "bg-red-50 text-red-800 border-red-200",
@@ -31,8 +32,11 @@ const STATUS_CHIP: Record<string, string> = {
   paid: "bg-teal-50 text-teal-800 border-teal-200",
 };
 
+const LIST = "/agent/policies?type=lic";
+
 export default function LicPolicyDetail() {
   const { policyNo = "" } = useParams<{ policyNo: string }>();
+  const [, navigate] = useLocation();
   const { t, locale } = useLanguage();
   const { agent } = useAgent();
   const [data, setData] = useState<Detail | null>(null);
@@ -47,6 +51,7 @@ export default function LicPolicyDetail() {
     }
   }, [policyNo, t]);
   useEffect(() => { void load(); }, [load]);
+  const del = useLicDelete({ onGone: () => navigate(LIST) });
 
   const p = data?.policy ?? null;
   const pay = data?.payments ?? [];
@@ -64,7 +69,7 @@ export default function LicPolicyDetail() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-10">
-      <BackLink to="/agent/policies?type=lic" label={t("lic.back_to_list")} />
+      <BackLink to={LIST} label={t("lic.back_to_list")} />
 
       {error ? (
         <InlineErrorState message={error} onRetry={load} />
@@ -187,8 +192,20 @@ export default function LicPolicyDetail() {
             )}
           </section>
           </>)}
+
+          <button
+            type="button"
+            onClick={() => del.ask({ policyNo, holderName: holder, onSheet: !!(p || old || pay.length) })}
+            disabled={del.busyNo !== null}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-red-200 bg-white px-5 text-sm font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+            {del.busyNo !== null ? t("policy_detail.deleting") : t("policies.delete_policy")}
+          </button>
         </>
       )}
+
+      {del.dialog}
     </div>
   );
 }

@@ -88,6 +88,8 @@ const STATE = {
   paidRows: [] as (MatchPaidRow & { holderName: string; cbo: string; uploadId: number })[],
   uploads: [] as any[],
   links: new Map<string, string>(),
+  /** The typed pension was deleted (it is built fresh for every answer, so it needs a flag). */
+  pensionGone: false,
 };
 
 function build(): void {
@@ -232,6 +234,13 @@ function olderList() {
   return olderPolicies(s.due, s.paid, dueListMeta()?.id ?? null).map((p) => ({ ...p, customerId: STATE.links.get(p.policyNo) ?? null }));
 }
 
+/** The sheets with how many of their rows were deleted, as the server answers. */
+function uploadList() {
+  const s = sheetRows();
+  const all = [...s.due, ...s.paid];
+  return STATE.uploads.map((u) => ({ ...u, deletedRows: Math.max(0, u.rowCount - all.filter((r) => r.uploadId === u.id).length) }));
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
@@ -252,11 +261,11 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
   if (path === "/api/lic/overview") {
     const due = dueListMeta();
     const latestCommission = STATE.uploads.find((u) => u.kind === "commission") ?? null;
-    if (!due) return json({ dueList: null, latestCommission, uploads: STATE.uploads, rows: [], totals: null, older: olderList(), today });
+    if (!due) return json({ dueList: null, latestCommission, uploads: uploadList(), rows: [], totals: null, older: olderList(), today });
     const m = matched();
     const before = previousDuePeriods(sheetRows().due, due.id);
     const rows = m.rows.map((r) => ({ ...r, customerId: STATE.links.get(r.policyNo) ?? null, previousPeriod: before.get(r.policyNo) ?? null }));
-    return json({ dueList: due, latestCommission, uploads: STATE.uploads, rows, totals: m.totals, older: olderList(), today });
+    return json({ dueList: due, latestCommission, uploads: uploadList(), rows, totals: m.totals, older: olderList(), today });
   }
 
   if (path === "/api/lic/policy-index") {
@@ -271,7 +280,7 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
         ...[...seen.values()].map((p) => ({
           ...p, customerId: STATE.links.get(p.policyNo) ?? null, current: current.get(p.policyNo) ?? null,
         })),
-        { policyNo: pension.policyNo, holderName: pension.holderName, planNo: pension.planNo, customerId: pensionCustomer, current: null, saved: pensionFacts, savedOnly: true },
+        ...(STATE.pensionGone ? [] : [{ policyNo: pension.policyNo, holderName: pension.holderName, planNo: pension.planNo, customerId: pensionCustomer, current: null, saved: pensionFacts, savedOnly: true }]),
       ],
     });
   }
@@ -286,9 +295,21 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
   }
 
   const one = path.match(/^\/api\/lic\/policies\/(\d{6,12})$/);
+  if (one && method === "DELETE") {
+    const no = one[1];
+    const others = <T extends { policyNo: string }>(rows: T[]) => rows.filter((r) => r.policyNo !== no);
+    const total = () => STATE.dueRows.length + STATE.olderDue.length + STATE.paidRows.length + (STATE.pensionGone ? 0 : 1);
+    const had = total();
+    STATE.dueRows = others(STATE.dueRows);
+    STATE.olderDue = others(STATE.olderDue);
+    STATE.paidRows = others(STATE.paidRows);
+    if (no === pension.policyNo) STATE.pensionGone = true;
+    STATE.links.delete(no);
+    return total() < had ? json({ ok: true }) : json({ error: "LIC_POLICY_NOT_FOUND", message: "This policy is not in your LIC list." }, 404);
+  }
   if (one) {
     const no = one[1];
-    if (no === pension.policyNo) {
+    if (no === pension.policyNo && !STATE.pensionGone) {
       return json({ policy: null, dueList: dueListMeta(), payments: [], customerId: pensionCustomer, today, bond: pension });
     }
     const policy = matched().rows.find((r) => r.policyNo === no) ?? null;
@@ -316,8 +337,8 @@ export function playgroundLicApi(url: string, init?: any): Response | null {
   }
 
   // Policies typed by hand or imported from Excel: the demo shows the screens but keeps none.
-  if (path === "/api/lic/saved-policies") return json({ today, policies: [{ ...pensionFacts, customerId: pensionCustomer, onAnySheet: false }] });
-  if (path === "/api/lic/saved-details") return json({ saved: [pension] });
+  if (path === "/api/lic/saved-policies") return json({ today, policies: STATE.pensionGone ? [] : [{ ...pensionFacts, customerId: pensionCustomer, onAnySheet: false }] });
+  if (path === "/api/lic/saved-details") return json({ saved: STATE.pensionGone ? [] : [pension] });
   if (path === "/api/lic/bonds/drafts") return json({ drafts: [], keepDays: 7 });
   if (path === "/api/lic/bonds/imports") return json({ imports: [] });
   if (path.startsWith("/api/lic/bonds")) {

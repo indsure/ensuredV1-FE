@@ -706,6 +706,12 @@ export const DOC_SECTIONS: DocSection[] = [
               "If the bond says **at least** an amount on death, the page shows today's figures only, because the later amounts are not certain.",
             ],
           },
+          { t: "h2", text: "Delete one policy", id: "delete" },
+          {
+            t: "p",
+            text: "Press the bin on the policy's card, or open the policy and press **Delete policy** at the bottom. It leaves all your lists, with its payment and commission records, any details you typed, its customer link and any page you shared with the client. The customer and your other policies stay. This cannot be undone.",
+          },
+          { t: "note", tone: "note", text: "If you later upload a sheet that has the policy, it shows again. To remove a whole sheet, use **Remove** under **Sheets you uploaded**." },
           { t: "h2", text: "Import from Excel", id: "excel" },
           {
             t: "steps",

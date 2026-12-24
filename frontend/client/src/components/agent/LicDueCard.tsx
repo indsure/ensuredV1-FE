@@ -6,7 +6,8 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { inr, monthText, niceName, planLabel, reminderHref, type LicOverview } from "@/lib/lic";
 
 /**
- * Home: LIC premium due. Hidden until the advisor has a Premium Due list, and hidden if the
+ * Home: LIC premium due. Hidden until the advisor has a Premium Due list, when every policy on it
+ * was deleted (an empty list has not "all paid"), and hidden if the
  * read fails: Home has its own error states, and an LIC card that errors for an advisor who
  * never uploaded a sheet would be noise. The LIC page itself shows the error with a retry.
  * Home reads the LIC sheets once (its tiles count LIC policies too) and passes them in.
@@ -15,7 +16,7 @@ export function LicDueCard({ data }: { data: LicOverview | null }) {
   const { t, locale } = useLanguage();
   const { agent } = useAgent();
 
-  if (!data?.dueList || !data.totals) return null;
+  if (!data?.dueList || !data.totals || data.rows.length === 0) return null;
   const tt = data.totals;
   const top = data.rows.filter((r) => r.status !== "paid").slice(0, 3);
   const graceCount = tt.inGrace.count + tt.notYetDue.count;
