@@ -10,6 +10,7 @@ import { getApiBase } from "@/lib/queryClient"
 import { useAgent } from "@/context/AgentContext"
 import { InlineErrorState } from "@/components/agent/InlineErrorState"
 import { LicTableRow, LicMobileCards, LicSavedTableRow, LicSavedMobileCards } from "@/components/agent/LicPolicyRows"
+import { useLicDelete } from "@/components/agent/useLicDelete"
 import { fetchLicOverview, fetchSavedDetails, fetchSavedPolicies, licDays, licIsDueSoon, licSavedItems, licYearlyPremium, planLabel, todayLocalIso, type LicRow, type LicSavedItem } from "@/lib/lic"
 import { canOpenShare } from "@shared/dataEntryShare"
 import { ShareLinkPopover } from "@/components/agent/ShareLinkPopover"
@@ -364,20 +365,32 @@ export default function PoliciesNew() {
   // LIC policies not on this month's due list (typed, imported, or on an older sheet): a third kind of
   // row, with no due date and no status (decision D2, critic finding 9).
   const [licSaved, setLicSaved] = useState<LicSavedItem[]>([]);
+  /** `again`: a second read never empties the list because one of the two calls failed. */
+  const loadLic = useCallback(async (isLive: () => boolean, again = false) => {
+    // Read together: a policy that is saved and on an older sheet is one row (founder, 2026-12-22).
+    const [ov, sv] = await Promise.allSettled([fetchLicOverview(), fetchSavedPolicies()]);
+    if (!isLive()) return;
+    const o = ov.status === "fulfilled" ? ov.value : null;
+    const s = sv.status === "fulfilled" ? sv.value : null;
+    if (again && !(o && s)) return;
+    const today = o?.today ?? s?.today ?? todayLocalIso();
+    if (o) setLicRows(o.rows ?? []);
+    setLicToday(today);
+    setLicSaved(licSavedItems(s?.policies ?? [], today, o?.older));
+  }, []);
   useEffect(() => {
     let live = true;
-    // Read together: a policy that is saved and on an older sheet is one row (founder, 2026-12-22).
-    void Promise.allSettled([fetchLicOverview(), fetchSavedPolicies()]).then(([ov, sv]) => {
-      if (!live) return;
-      const o = ov.status === "fulfilled" ? ov.value : null;
-      const s = sv.status === "fulfilled" ? sv.value : null;
-      const today = o?.today ?? s?.today ?? todayLocalIso();
-      if (o) setLicRows(o.rows ?? []);
-      setLicToday(today);
-      setLicSaved(licSavedItems(s?.policies ?? [], today, o?.older));
-    });
+    void loadLic(() => live);
     return () => { live = false; };
-  }, []);
+  }, [loadLic]);
+
+  const licDelete = useLicDelete({
+    onGone: (no) => {
+      setLicRows(prev => prev.filter(r => r.policyNo !== no));
+      setLicSaved(prev => prev.filter(r => r.policyNo !== no));
+    },
+    onFailed: () => void loadLic(() => true, true),
+  });
 
   async function handleDelete(id: string) {
     if (!agent?.agentId) return;
@@ -916,6 +929,7 @@ export default function PoliciesNew() {
                       <LicSavedTableRow
                         key={`lic-saved-${it.s.policyNo}`}
                         r={it.s}
+                        del={licDelete}
                         showScore={showScore}
                         showRecommendation={showRecommendation}
                         onOpen={() => setLocation(`/agent/lic/policy/${it.s.policyNo}`)}
@@ -927,6 +941,7 @@ export default function PoliciesNew() {
                       <LicTableRow
                         key={`lic-${it.l.policyNo}-${it.l.fup}`}
                         r={it.l}
+                        del={licDelete}
                         showScore={showScore}
                         showRecommendation={showRecommendation}
                         advisor={agent?.name ?? null}
@@ -1136,6 +1151,7 @@ export default function PoliciesNew() {
         open={!!draftTarget}
         onClose={() => setDraftTarget(null)}
       />
+      {licDelete.dialog}
     </div>
   );
 }

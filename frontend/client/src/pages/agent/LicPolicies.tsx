@@ -9,6 +9,7 @@ import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { OlderFacts } from "@/components/agent/LicOlderFacts";
 import { LicUploadPanel } from "@/components/agent/LicUploadPanel";
 import { LicAddPanel } from "@/components/agent/LicAddPanel";
+import { LicDeleteButton, useLicDelete } from "@/components/agent/useLicDelete";
 import { fetchBondDrafts, fetchImports, licErrorText, removeImport, type BondDraftRef, type LicImport } from "@/lib/licBonds";
 import { licPaysWords } from "@/lib/licPays";
 import { licIncoming, licView, relevant } from "@shared/licBenefits";
@@ -23,6 +24,9 @@ import {
 
 type StatusFilter = "unpaid" | "past_grace" | "in_grace" | "part_paid" | "paid" | "all";
 type ModeFilter = "all" | LicMode;
+type LicDelete = ReturnType<typeof useLicDelete>;
+
+const BIN = "h-11 w-11 rounded-xl";
 
 const STATUS_CHIP: Record<LicStatus, string> = {
   past_grace: "bg-red-50 text-red-800 border-red-200",
@@ -74,6 +78,17 @@ export default function LicPolicies() {
   }, [t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Off the screen at once, then read again so the totals and the sheet history are right.
+  const del = useLicDelete({
+    onGone: (no) => {
+      const others = <T extends { policyNo: string }>(list: T[]) => list.filter((x) => x.policyNo !== no);
+      setData((d) => d && { ...d, rows: others(d.rows), older: d.older && others(d.older) });
+      setSaved(others);
+      void load();
+    },
+    onFailed: () => void load(),
+  });
 
   const rows = data?.rows ?? [];
   const counts = useMemo(() => {
@@ -239,30 +254,32 @@ export default function LicPolicies() {
 
           {shown.length === 0 ? (
             <div className="rounded-2xl border border-slate-100 bg-white p-10 text-center text-sm text-slate-500">
-              {counts.unpaid === 0 && status === "unpaid" ? t("lic.all_paid") : t("lic.none_match")}
+              {rows.length === 0 ? t("lic.list_empty") : counts.unpaid === 0 && status === "unpaid" ? t("lic.all_paid") : t("lic.none_match")}
             </div>
           ) : (
             <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
               {shown.map((r) => (
-                <RowCard key={`${r.policyNo}-${r.fup}`} r={r} advisor={agent?.name ?? null} listMonth={data?.dueList?.period ?? null} />
+                <RowCard key={`${r.policyNo}-${r.fup}`} r={r} del={del} advisor={agent?.name ?? null} listMonth={data?.dueList?.period ?? null} />
               ))}
             </ul>
           )}
         </>
       )}
 
-      {older.length > 0 && <OlderList policies={older} month={data?.dueList?.period ?? null} />}
+      {older.length > 0 && <OlderList policies={older} del={del} month={data?.dueList?.period ?? null} />}
 
-      {savedOnly.length > 0 && <SavedList policies={savedOnly} today={savedToday} />}
+      {savedOnly.length > 0 && <SavedList policies={savedOnly} del={del} today={savedToday} />}
 
       {data && (data.uploads.length > 0 || imports.length > 0) && <History uploads={data.uploads} imports={imports} onRemoved={load} />}
+
+      {del.dialog}
     </div>
   );
 }
 
 /* ── one policy ──────────────────────────────────────────────────────── */
 
-function RowCard({ r, advisor, listMonth }: { r: LicRow; advisor: string | null; listMonth: string | null }) {
+function RowCard({ r, del, advisor, listMonth }: { r: LicRow; del: LicDelete; advisor: string | null; listMonth: string | null }) {
   const { t, locale } = useLanguage();
   // Only the term the client chose (from a commission sheet). LIC's own Tm on the due list
   // is 100 minus entry age for whole-life plans, so showing it would mislead.
@@ -323,17 +340,20 @@ function RowCard({ r, advisor, listMonth }: { r: LicRow; advisor: string | null;
           {r.flag === "LP" && <span className="text-sm font-semibold text-violet-800">{t("lic.flag_lp")}</span>}
           {r.flag === "MT" && <span className="text-sm font-semibold text-violet-800">{t("lic.flag_mt")}</span>}
         </div>
-        {r.status !== "paid" && (
-          <a
-            href={reminderHref(r, locale, advisor)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#0F766E] px-4 text-sm font-bold text-[#0F766E] hover:bg-teal-50"
-          >
-            <MessageCircle className="h-4 w-4" />
-            {t("lic.remind")}
-          </a>
-        )}
+        <div className="ml-auto flex items-center gap-2">
+          {r.status !== "paid" && (
+            <a
+              href={reminderHref(r, locale, advisor)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#0F766E] px-4 text-sm font-bold text-[#0F766E] hover:bg-teal-50"
+            >
+              <MessageCircle className="h-4 w-4" />
+              {t("lic.remind")}
+            </a>
+          )}
+          <LicDeleteButton del={del} className={BIN} target={{ policyNo: r.policyNo, holderName: r.holderName, onSheet: true }} />
+        </div>
       </div>
     </li>
   );
@@ -342,7 +362,7 @@ function RowCard({ r, advisor, listMonth }: { r: LicRow; advisor: string | null;
 /* ── policies on an older sheet, not on the newest due list ──────────── */
 
 /** Each once, from its newest sheet. No status and no reminder: an old sheet cannot say who has paid. */
-function OlderList({ policies, month }: { policies: LicOlderPolicy[]; month: string | null }) {
+function OlderList({ policies, del, month }: { policies: LicOlderPolicy[]; del: LicDelete; month: string | null }) {
   const { t, locale } = useLanguage();
   const [q, setQ] = useState("");
   const [shownCount, setShownCount] = useState(PAGE);
@@ -390,7 +410,10 @@ function OlderList({ policies, month }: { policies: LicOlderPolicy[]; month: str
               <span className="mt-2 inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-semibold text-slate-700">
                 {t(`lic.last_on_${b.lastSheet.kind}`, { month: monthText(b.lastSheet.period, locale), batch: b.lastSheet.batch ?? 1 })}
               </span>
-              <OlderFacts b={b} />
+              <div className="flex items-end justify-between gap-3">
+                <OlderFacts b={b} />
+                <LicDeleteButton del={del} className={BIN} target={{ policyNo: b.policyNo, holderName: b.holderName, onSheet: true }} />
+              </div>
             </li>
           ))}
         </ul>
@@ -412,7 +435,7 @@ const PAGE = 50;
 /** Emptied first, so a detail that does not belong to the kind stays empty after `relevant`. */
 const LIST_BLANK = { sumAssured: null, maturity: null, premium: null, mode: null } as Pick<LicSavedPolicy, "sumAssured" | "maturity" | "premium" | "mode">;
 
-function SavedList({ policies, today }: { policies: LicSavedPolicy[]; today: string }) {
+function SavedList({ policies, del, today }: { policies: LicSavedPolicy[]; del: LicDelete; today: string }) {
   const { t, locale } = useLanguage();
   const w = licPaysWords(t, locale);
   const [q, setQ] = useState("");
@@ -467,6 +490,7 @@ function SavedList({ policies, today }: { policies: LicSavedPolicy[]; today: str
                 {tag && <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-sm font-semibold text-teal-800">{tag}</span>}
                 <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-semibold text-slate-700">{chip(raw)}</span>
                 {state && <span className="text-sm font-semibold text-slate-700">{state}</span>}
+                <LicDeleteButton del={del} className={`ml-auto ${BIN}`} target={{ policyNo: b.policyNo, holderName: b.holderName, onSheet: b.onAnySheet }} />
               </div>
             </li>
             );
@@ -538,6 +562,9 @@ function History({ uploads, imports, onRemoved }: { uploads: LicOverview["upload
                 <div className="text-sm text-slate-600">
                   {t(u.rowCount === 1 ? "lic.h_meta_one" : "lic.h_meta", { count: u.rowCount, date: dayText(u.createdAt, locale), code: u.agentCode || "?" })}
                 </div>
+                {!!u.deletedRows && (
+                  <div className="text-sm text-slate-600">{t(u.deletedRows === 1 ? "lic.h_deleted_one" : "lic.h_deleted", { count: u.deletedRows })}</div>
+                )}
                 {replaced(u, i) && <div className="text-sm font-semibold text-amber-800">{t("lic.h_replaced")}</div>}
               </div>
               {confirmId === u.id ? (

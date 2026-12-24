@@ -71,7 +71,10 @@ export interface LicUpload {
   period: string;
   batch: number | null;
   agentCode: string;
+  /** Rows the PDF held when it was read. */
   rowCount: number;
+  /** Of those, rows the agent deleted since. Missing on an older server. */
+  deletedRows?: number;
   totals: Record<string, number | string | null>;
   createdAt: string;
 }
@@ -277,6 +280,18 @@ export async function uploadLicSheet(kind: LicSheetKind, file: File): Promise<Li
 
 export async function removeLicUpload(id: number): Promise<void> {
   await apiOk(apiFetch(`/api/lic/uploads/${id}`, { method: "DELETE" }));
+}
+
+/**
+ * Delete one LIC policy: off every sheet, with its saved details, customer link and shared page.
+ * Already gone (another tab, or a lost answer) counts as done. Any other failure throws.
+ */
+export async function deleteLicPolicy(policyNo: string): Promise<void> {
+  try {
+    await apiJson(apiFetch(`/api/lic/policies/${encodeURIComponent(policyNo)}`, { method: "DELETE" }));
+  } catch (e) {
+    if ((e as { code?: string })?.code !== "LIC_POLICY_NOT_FOUND") throw e;
+  }
 }
 
 /* ── list helpers (My Policies sorts and tabs) ───────────────────────── */

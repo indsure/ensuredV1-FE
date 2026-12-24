@@ -1,13 +1,15 @@
 import { Link } from "wouter";
 import { ExternalLink, MessageCircle } from "lucide-react";
 
+import { LicDeleteButton, type useLicDelete } from "@/components/agent/useLicDelete";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { licPaysWords } from "@/lib/licPays";
 import { dayText, inr, niceName, planLabel, reminderHref, monthText, type LicRow, type LicSavedItem } from "@/lib/lic";
 
 // LIC policies inside the My Policies list (founder, 2026-11-28). They come from LIC's own
-// sheets, not from a policy check, so they have no score, report, views or delete: the actions
-// are a WhatsApp reminder and the LIC page, where the sheets themselves are managed.
+// sheets, not from a policy check, so they have no score, report or views: the actions are a
+// WhatsApp reminder, the policy's page and delete (2026-12-24). Whole sheets are managed on the LIC
+// page. On phones delete is on the policy's page, as for every other policy.
 // Saved policies (typed or imported, 2026-12-17) that are not on this month's due list have no
 // due date and no status: LIC's due list is the only source of "due" and "paid" (decision D2).
 
@@ -30,8 +32,9 @@ function useDueText() {
   };
 }
 
-export function LicTableRow({ r, showScore, showRecommendation, advisor, onOpen }: {
+export function LicTableRow({ r, del, showScore, showRecommendation, advisor, onOpen }: {
   r: LicRow;
+  del: ReturnType<typeof useLicDelete>;
   showScore: boolean;
   showRecommendation: boolean;
   advisor: string | null;
@@ -88,6 +91,7 @@ export function LicTableRow({ r, showScore, showRecommendation, advisor, onOpen 
               >
                 <ExternalLink className="w-4 h-4" />
               </Link>
+              <LicDeleteButton del={del} className="h-10 w-10 md:h-9 md:w-9 rounded" target={{ policyNo: r.policyNo, holderName: r.holderName, onSheet: true }} />
             </div>
           </td>
         </tr>
@@ -144,8 +148,9 @@ function useSavedText() {
   });
 }
 
-export function LicSavedTableRow({ r, showScore, showRecommendation, onOpen }: {
+export function LicSavedTableRow({ r, del, showScore, showRecommendation, onOpen }: {
   r: LicSavedItem;
+  del: ReturnType<typeof useLicDelete>;
   showScore: boolean;
   showRecommendation: boolean;
   onOpen: () => void;
@@ -185,6 +190,7 @@ export function LicSavedTableRow({ r, showScore, showRecommendation, onOpen }: {
               >
                 <ExternalLink className="w-4 h-4" />
               </Link>
+              <LicDeleteButton del={del} className="h-10 w-10 md:h-9 md:w-9 rounded" target={{ policyNo: r.policyNo, holderName: r.holderName, onSheet: r.onAnySheet }} />
             </div>
           </td>
         </tr>
