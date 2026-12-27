@@ -15,6 +15,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { AIService } from "../services/aiService";
 import { extractStructuredData } from "../services/dataExtraction";
 import { deriveSharedColumns } from "../services/extractionFields";
+import { NO_DETAILS_MESSAGE } from "../../../shared/readValues";
 
 const readWith = (type: string, reply: Record<string, unknown> | string, text = "POLICY SCHEDULE") => {
   (AIService as any).generateContent = async () => (typeof reply === "string" ? reply : JSON.stringify(reply));
@@ -68,7 +69,33 @@ describe("term and life", () => {
   });
 });
 
+describe("a read that found nothing", () => {
+  const nothing = { policyholder_name: null, insurer: "N/A", policy_number: "Not mentioned in the document", premium: "-", field_sources: {} };
+
+  test("fails, so every lane gives the check back", async () => {
+    for (const type of ["motor", "term", "life"]) {
+      const r = await readWith(type, nothing);
+      assert.equal(r.status, "failed", type);
+      assert.equal(r.error, NO_DETAILS_MESSAGE);
+      assert.equal(r.data, undefined);
+    }
+  });
+
+  test("one detail is enough to keep the read", async () => {
+    assert.equal((await readWith("motor", { ...nothing, insurer: "Some General" })).status, "completed");
+  });
+
+  test("a good read starts with an empty list of corrections", async () => {
+    assert.deepEqual((await readWith("term", { insurer: "Some Life" })).data!._edited, []);
+    assert.equal("_edited" in (await readWith("travel", { insurer: "X" })).data!, false);
+  });
+});
+
 describe("other policy types are read exactly as before", () => {
+  test("an empty travel read is still accepted", async () => {
+    assert.equal((await readWith("travel", { insurer: null })).status, "completed");
+  });
+
   test("travel still uses the old cleaner", async () => {
     const r = await readWith("travel", { insurer: "X", sum_insured: "50000 USD", trip_end_date: "12/03/2026" });
     assert.equal(r.data!.sum_insured, 50000);

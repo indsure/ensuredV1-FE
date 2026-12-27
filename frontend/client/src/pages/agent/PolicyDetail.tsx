@@ -22,6 +22,7 @@ import ScanNotice, { isReadFromScan } from "@/components/ScanNotice";
 import { PolicyAuditReport } from "@/components/PolicyAuditReport";
 import { myAdvisorIdentity } from "@/lib/pdfBrand";
 import { isDataEntryType, typeLabel } from "@/lib/insuranceTypes";
+import { NO_DETAILS_MESSAGE, readsWithCare } from "@shared/readValues";
 import { daysUntil, toLifeRow, type LifeSourceRow } from "@/lib/lifeList";
 import { isoDay } from "@/lib/lifePremium";
 import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
@@ -668,6 +669,12 @@ export default function PolicyDetail() {
           {isDataEntry ? (
             policy.status === "done" ? (
               <div className="space-y-6">
+                {/* A re-read that failed leaves the details as they were. */}
+                {policy.error_message && readsWithCare(insuranceType) && (
+                  <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900" role="status">
+                    {t("policy_detail.reread_failed")}
+                  </p>
+                )}
                 {/* Motor only, and it renders nothing unless the document was
                     actually read. The summary sits above the fields it was
                     read from. */}
@@ -700,7 +707,7 @@ export default function PolicyDetail() {
               <Card className="border-slate-100 shadow-sm">
                 <CardContent className="p-8 text-center text-slate-400 text-sm italic">
                   {policy.status === "error"
-                    ? t("policy_detail.doc_unreadable")
+                    ? t(policy.error_message === NO_DETAILS_MESSAGE ? "policy_detail.no_details" : "policy_detail.doc_unreadable")
                     : t("policy_detail.doc_reading")}
                 </CardContent>
               </Card>
@@ -873,7 +880,7 @@ export default function PolicyDetail() {
                     {isDataEntry ? t("policy_detail.reread") : reportData ? t("policy_detail.rerun") : t("book.check_now")}
                   </Button>
                   <p className="text-xs text-slate-500">
-                    {isDataEntry ? t("policy_detail.reread_cost") : t("policy_detail.rerun_cost")} {t("book.reread_replaces")}
+                    {isDataEntry ? t("policy_detail.reread_cost") : t("policy_detail.rerun_cost")} {t(readsWithCare(insuranceType) ? "policy_detail.reread_keeps" : "book.reread_replaces")}
                   </p>
                   </>}
                   <Button variant="outline" className="w-full border-slate-200 bg-white" onClick={openClientEditor}>{t("policy_detail.edit_client")}</Button>

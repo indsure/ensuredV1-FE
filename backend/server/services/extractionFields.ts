@@ -11,7 +11,7 @@
  */
 
 import { HOLDER_CONTACT_RULE } from "../../../shared/holderDetails";
-import { readField } from "../../../shared/readValues";
+import { readField, readsWithCare } from "../../../shared/readValues";
 
 export type FieldType = "text" | "number" | "date" | "json";
 
@@ -405,7 +405,7 @@ export function deriveSharedColumns(
      so one value it cannot read fails the whole save, and it reads 12/03/2026
      as 3 December. Motor, term and life go through the same reader the
      document does; what it cannot read is left out of the column. */
-  const careful = type === "motor" || type === "life" || type === "term";
+  const careful = readsWithCare(type);
   for (const f of EXTRACTION_FIELDS[type]) {
     if (!f.shared) continue;
     const raw = careful ? readField(f.key, f.type, data[f.key]).value : data[f.key];

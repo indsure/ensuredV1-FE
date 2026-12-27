@@ -17,7 +17,8 @@ import {
 } from "./extractionFields";
 import { detectMotorAddOns, ADD_ON_FINDINGS_KEY } from "../../../shared/motorAddOns";
 import { valuationDateIso } from "../../../shared/policyNumbers";
-import { readField, parseReply } from "../../../shared/readValues";
+import { EDITED_KEY } from "./policyValueStore";
+import { NO_DETAILS_MESSAGE, parseReply, readField, readsWithCare } from "../../../shared/readValues";
 import { checkFieldSources, coerceLegacy, fillNextPremiumDate } from "./extractionEvidence";
 
 export interface ExtractionResult {
@@ -60,7 +61,7 @@ export async function extractStructuredData(
 
   // Motor, term and life read values through shared/readValues. The other lines
   // keep their previous reading until they are changed on their own.
-  const careful = type === "motor" || type === "life" || type === "term";
+  const careful = readsWithCare(type);
 
   let parsed: any;
   if (careful) {
@@ -89,6 +90,15 @@ export async function extractStructuredData(
       : coerceLegacy(parsed[f.key], f.type as FieldType);
     data[f.key] = c.value;
     if (c.unparsed !== null) unparsed[f.key] = c.unparsed;
+  }
+  if (careful) {
+    // Not one detail found is a failed read, so every caller gives the check back.
+    if (fields.every((f) => f.type === "json" || data[f.key] === null)) {
+      return { status: "failed", error: NO_DETAILS_MESSAGE };
+    }
+    // From here on the save endpoint notes each field the advisor changes, so a
+    // later re-read can keep it (policyValueStore.mergeReread).
+    data[EDITED_KEY] = [];
   }
   if (Object.keys(unparsed).length) data._unparsed = unparsed;
 

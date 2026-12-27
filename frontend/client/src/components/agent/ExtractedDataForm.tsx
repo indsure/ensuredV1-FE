@@ -9,7 +9,8 @@ import { toast } from "@/hooks/use-toast";
 import { getFields, typeLabel, type ExtractionField } from "@/lib/insuranceTypes";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { tOr } from "@/i18n";
-import { isCountField, originalWords, readNumber } from "@/lib/readValues";
+import { fieldsToCheck } from "@shared/readFlags";
+import { isCountField, originalWords, readNumber, readsWithCare } from "@shared/readValues";
 
 // Field labels are keyed by the label text, not the field key: the same key
 // carries different labels on different insurance types.
@@ -24,6 +25,13 @@ interface ExtractedDataFormProps {
 
 function toInputValue(v: any): string {
   if (v === null || v === undefined) return "";
+  return String(v);
+}
+
+/** A value from a later reading, written the way the advisor would. */
+function showValue(f: ExtractionField, v: any): string {
+  if (f.type === "date" && typeof v === "string") return v.split("-").reverse().join("/");
+  if (f.type === "number" && typeof v === "number" && !isCountField(f.key)) return v.toLocaleString("en-IN");
   return String(v);
 }
 
@@ -52,7 +60,12 @@ export default function ExtractedDataForm({
   // Motor, life and term numbers are read, not stripped: "1.5 lakh" is 150000,
   // "20 years" is 20, "approx 50k" is refused. Other lines keep their previous
   // reading; tightening them is a separate change.
-  const careful = insuranceType === "motor" || insuranceType === "life" || insuranceType === "term";
+  const careful = readsWithCare(insuranceType);
+  // Which boxes to look at, and why. Worked out from what is saved, so policies
+  // read before this existed are marked too.
+  const checks = useMemo(() => fieldsToCheck(insuranceType, fields, initialData), [insuranceType, fields, initialData]);
+  const untouched = (key: string) => (values[key] ?? "").trim() === toInputValue(initialData?.[key]).trim();
+  const toCheck = fields.filter((f) => checks[f.key] && untouched(f.key)).length;
 
   function setField(key: string, value: string) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -157,9 +170,19 @@ export default function ExtractedDataForm({
         <p className="text-sm text-slate-500">
           {t("xform.intro")}
         </p>
+        {toCheck > 0 && (
+          <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900" role="status">
+            {t("xform.check_count", { n: toCheck })}
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {fields.map((f) => {
-            const words = careful ? originalWords(f.key, f.type, initialData) : null;
+            // What to look at, in words, until the advisor changes the box.
+            const why = untouched(f.key) ? checks[f.key] : undefined;
+            const note = why === "unread"
+              ? t("xform.original_words", { words: originalWords(f.key, f.type, initialData) ?? "" })
+              : why && t(`xform.check_${why}`);
+            const again = untouched(f.key) ? initialData?._reread?.[f.key] : undefined;
             return (
             <div key={f.key} className="space-y-1.5">
               <label htmlFor={`xf-${f.key}`} className="text-xs font-black text-slate-400 uppercase tracking-widest">
@@ -171,14 +194,21 @@ export default function ExtractedDataForm({
                 inputMode={f.type === "number" ? "decimal" : undefined}
                 value={values[f.key] ?? ""}
                 onChange={(e) => setField(f.key, e.target.value)}
-                className="bg-slate-50 border-slate-200 focus:border-[#0D9488] font-medium h-11"
+                className={`focus:border-[#0D9488] font-medium h-11 ${note ? "bg-amber-50 border-amber-400" : "bg-slate-50 border-slate-200"}`}
                 aria-invalid={fieldErrors[f.key] ? true : undefined}
-                aria-describedby={words ? `xf-${f.key}-words` : undefined}
+                aria-describedby={note ? `xf-${f.key}-note` : undefined}
               />
-              {words && (
-                <p id={`xf-${f.key}-words`} className="text-sm text-amber-800 break-words">
-                  {t("xform.original_words", { words })}
-                </p>
+              {note && (
+                <p id={`xf-${f.key}-note`} className="text-sm text-amber-800 break-words">{note}</p>
+              )}
+              {again !== undefined && again !== null && (
+                <div className="text-sm text-slate-600 break-words">
+                  {t("xform.reread_found", { value: showValue(f, again) })}
+                  <button type="button" onClick={() => setField(f.key, toInputValue(again))}
+                    className="block min-h-11 font-semibold text-[#0f766e] underline underline-offset-2">
+                    {t("xform.use_this")}
+                  </button>
+                </div>
               )}
               {fieldErrors[f.key] && (
                 <p className="text-sm font-semibold text-rose-700" role="alert">{fieldErrors[f.key]}</p>

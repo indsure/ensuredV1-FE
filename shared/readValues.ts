@@ -14,13 +14,20 @@
  *  - What could not be understood is handed back in `unparsed`, word for word,
  *    so the advisor sees what the document said.
  *
- * Pure. Copied byte for byte to shared/readValues.ts (backend); a test fails if
- * the two differ.
+ * Pure. The backend and the portal both import this file.
  */
 
 import { parseIsoDate, parseRupees } from "./policyNumbers";
 
 export type ReadKind = "text" | "number" | "date" | "json";
+
+/** The policy types read this way. The others keep the older cleaner for now. */
+export const readsWithCare = (type: string): boolean => type === "motor" || type === "life" || type === "term";
+
+/** Shown to the advisor when a file gave no details at all. */
+export const NO_DETAILS_MESSAGE =
+  "We could not find any policy details in this file, so nothing was charged. Please check that it is the policy " +
+  "itself and that you picked the right policy type. You can also add the policy by hand.";
 
 export interface ReadValue {
   value: unknown;
@@ -41,7 +48,7 @@ const unread = (raw: unknown): ReadValue => ({
 const tidy = (s: string) => s.replace(/\u0000/g, "").replace(/\s+/g, " ").trim();
 
 /** Words that mean "there is no value here". "Nil" is not one: it can mean zero. */
-const PLACEHOLDER = /^(?:n\s?[./]?\s?a\.?|not (?:applicable|available|mentioned|stated|specified|provided|found)|none|null|undefined|[-\u2013\u2014]+)$/i;
+const PLACEHOLDER = /^(?:n\s?[./]?\s?a\.?|not (?:applicable|available|mentioned|stated|specified|provided|found)(?: in (?:the |this )?(?:document|policy|text|schedule))?\.?|none|null|undefined|unknown|[-\u2013\u2014]+)$/i;
 
 export const isPlaceholder = (raw: unknown): boolean =>
   typeof raw === "string" && (tidy(raw) === "" || PLACEHOLDER.test(tidy(raw)));

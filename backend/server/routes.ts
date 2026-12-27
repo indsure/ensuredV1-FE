@@ -16,7 +16,7 @@ import {
   isSupportedInsuranceType,
   SUPPORTED_INSURANCE_TYPES,
 } from "./services/extractionFields";
-import { changeInsuranceType, loadPolicyValueRows, saveExtractedData } from "./services/policyValueStore";
+import { changeInsuranceType, loadPolicyValueRows, saveExtractedData, saveReread } from "./services/policyValueStore";
 import { extractWordingProfile, hashText } from "./services/wordingCompare";
 import { logGeminiUsage, extractUsage } from "./services/geminiUsage";
 import { buildComparison, compareMany, type WordingProfile } from "./types/wordingProfile";
@@ -29,6 +29,7 @@ import { createZipWriter } from "./services/zipStream";
 import { companionUrls, listFolder } from "./services/storageWalk";
 import { auditShareBody, publicReportBody } from "./services/shareReport";
 import { scoreFromExtractedData } from "../../shared/motorScore";
+import { readsWithCare } from "../../shared/readValues";
 import { ADD_ON_FINDINGS_KEY } from "../../shared/motorAddOns";
 import { unworkedPushedLeadIds, deleteLeads } from "./services/connectRequests";
 import { shouldShowAdvisorPrompt, isAdvisorPromptAnswer, cleanConnectSource } from "../../shared/advisorPrompt";
@@ -6304,7 +6305,7 @@ export async function registerRoutes(
       const { id } = req.params;
 
       const clientRes = await pool.query(
-        "SELECT id, status, error_message, pdf_url, filename, insurance_type, report_data->'__companions' AS companions FROM clients WHERE id = $1 AND agent_id = $2",
+        "SELECT id, status, error_message, pdf_url, filename, insurance_type, report_data->'__companions' AS companions, extracted_data IS NOT NULL AS has_details FROM clients WHERE id = $1 AND agent_id = $2",
         [id, agentId]
       );
       if (clientRes.rows.length === 0) {
@@ -6399,9 +6400,14 @@ export async function registerRoutes(
       res.json({ ok: true, clientId: id, status: "processing" });
 
       // What a failed read writes. A failed change of type puts the row back instead.
+      // So does a failed re-read of a policy that already has its details: they are
+      // still right, and an error status would hide them. The message says it failed.
+      const keepsDetails = readsWithCare(insuranceType) && client.status === "done" && client.has_details;
       const failRow = (message: string | undefined) =>
         retype
           ? pool.query("UPDATE clients SET status = $1, error_message = $2 WHERE id = $3", [client.status, client.error_message ?? null, id])
+          : keepsDetails
+          ? pool.query("UPDATE clients SET status = 'done', error_message = $1 WHERE id = $2", [message ?? null, id])
           : pool.query("UPDATE clients SET status = 'error', error_message = $1 WHERE id = $2", [message ?? null, id]);
 
       // Background processing — mirrors the analyze flow with the stored file.
@@ -6438,48 +6444,13 @@ export async function registerRoutes(
               clientId: id,
             }, textSource);
             if (extraction.status === "completed") {
-              const shared = deriveSharedColumns(insuranceType, extraction.data);
-              /* The score has to be rewritten here too, and was not.
-                 Re-reading a document is the ONE path that exists to correct a
-                 policy read by an older scanner, so it is the path that most
-                 needs to write the number. Without this the re-read stored a
-                 fresh, correct add-on scan next to a stale `score` column: a
-                 real motor policy was re-read after the detector fix, the scan
-                 came back 9 of 9 decidable and worth 55, and the column stayed
-                 null. Same helper as both upload paths. */
-              const motorScore = scoreFromExtractedData(insuranceType, extraction.data);
-              await pool.query(
-                /* A re-read replaces what the document says, never what the
-                   advisor recorded. Evidence (payments, loans, quotes) and the
-                   old parameter blob are taken from the row as it is NOW, in
-                   SQL, so anything saved while the re-read ran survives, and
-                   the save revision moves on so a stale editor cannot
-                   overwrite the new reading. */
-                `UPDATE clients SET
-                  status = 'done',
-                  extracted_data = $1::jsonb
-                    || jsonb_strip_nulls(jsonb_build_object(
-                         'value_evidence', extracted_data->'value_evidence',
-                         'policy_parameters', extracted_data->'policy_parameters'))
-                    || jsonb_build_object('_rev', COALESCE((extracted_data->>'_rev')::int, 0) + 1),
-                  insurer = $2,
-                  policy_name = $3,
-                  expiry_date = $4,
-                  sum_insured = $5,
-                  policyholder_name = COALESCE(policyholder_name, $6),
-                  score = $8
-                WHERE id = $7`,
-                [
-                  JSON.stringify(extraction.data),
-                  shared.insurer ?? null,
-                  shared.policy_name ?? null,
-                  shared.expiry_date ?? null,
-                  shared.sum_insured ?? null,
-                  shared.policyholder_name ?? null,
-                  id,
-                  motorScore,
-                ]
-              );
+              /* A re-read replaces what the document says, never what the advisor
+                 changed or recorded (policyValueStore.mergeReread). The shared
+                 columns and the motor score are worked out again from the
+                 result, so the list and the policy page always agree. */
+              const saved = await saveReread(pool, agentId, id, insuranceType, extraction.data ?? {}, retype, { deriveSharedColumns, scoreFromExtractedData });
+              if (!saved) throw new Error("This policy was deleted while it was being read again.");
+              const shared = saved.shared;
               // Spent for good only once the new reading is saved.
               charged = false;
               await saveHolderAndLink({ clientId: id, agentId, holder: extraction.holder, holderName: shared.policyholder_name ?? null });

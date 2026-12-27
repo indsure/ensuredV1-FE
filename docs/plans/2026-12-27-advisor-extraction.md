@@ -15,7 +15,7 @@ corrections by reading again.
 
 ## 2. Steps
 
-1. **Numbers and dates.** One reader, `shared/readValues.ts` (copy in `frontend/client/src/lib/`),
+1. **Numbers and dates.** One reader, `shared/readValues.ts` (the portal imports the same file),
    used by the document read, the shared columns, the save endpoint and the review form.
 2. **Flags.** Required fields per type, "Please check" on missing or doubtful ones, an all-blank
    read fails and gives the check back, a re-read keeps the advisor's corrections.
@@ -39,6 +39,14 @@ corrections by reading again.
   25/03/2026, which used to fail the whole save. Nothing but a real ISO date reaches it now.
 - A field the advisor did not touch is sent back exactly as stored, so an old odd value never
   blocks a save.
+
+- Policies read before this change have no list of corrections. If one may have been saved by hand
+  (`_rev` above 0, or created before 2026-10-08 when saves began to be counted), a re-read keeps
+  every value it holds, fills only the blanks, and shows the new reading beside each value that
+  differs with a "Use this value" button. Amounts too small to be real are not kept.
+- Read as a different type: noted corrections carry over; on an older policy the new reading wins.
+- A failed re-read of a policy that already has details leaves it "done" with its details showing
+  and a note that the re-read failed. It used to turn into an error and hide them.
 
 ## 5. Unhappy paths
 
