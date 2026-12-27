@@ -26,6 +26,11 @@ describe("amounts", () => {
     assert.deepEqual(num(0), ok(0));
   });
 
+  test("a rupee sign the PDF turned into a stray letter or box", () => {
+    for (const s of ["n 85,000", "s85,000", "\u25a0 85,000", "n 85,000.00"]) assert.deepEqual(num(s, "idv"), ok(85000), s);
+    for (const s of ["n 85000", "x5", "< 85,000", "- 85,000", "ab 85,000"]) assert.deepEqual(num(s, "idv"), kept(s), s);
+  });
+
   test("not applicable is blank, never 0", () => {
     for (const s of ["N/A", "NA", "n.a.", "N. A.", "Not Applicable", "not available", "-", "--", "—", "", "  ", "None", "null", null, undefined]) {
       assert.deepEqual(num(s, "idv"), blank, String(s));
@@ -84,6 +89,13 @@ describe("dates", () => {
       "12/03/2026 23:59", "Midnight of 12/03/2026", "00:01 hrs on 12/03/2026", "12/03/2026 (Midnight)", "2026-03-12T00:00:00",
     ]) assert.deepEqual(readDate(s), ok("2026-03-12"), s);
     assert.deepEqual(readDate("5 Sept 2030"), ok("2030-09-05"));
+  });
+
+  test("two-digit years are read on motor dates and left alone on life dates", () => {
+    for (const s of ["07 Aug 25", "7th Aug 25", "07 Aug 25 12:00 AM", "07/08/25", "07-Aug-25", "07 Aug '25"]) {
+      assert.deepEqual(readField("policy_start_date", "date", s), ok("2025-08-07"), s);
+      assert.deepEqual(readField("start_date", "date", s), kept(s), s);
+    }
   });
 
   test("impossible or unclear dates are blank with their words", () => {

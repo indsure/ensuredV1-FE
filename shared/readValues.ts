@@ -86,12 +86,14 @@ function readPercent(s: string): number | null {
 /**
  * "Rs. 5,00,000", "5 lakh", "INR 12,345.50", "Rupees 5,00,000/- only",
  * "Rs. 5,00,000 (Rupees five lakh only)". Many insurer fonts carry the rupee
- * sign as a backtick, so that is a rupee sign here too.
+ * sign as a backtick, so that is a rupee sign here too. Others turn it into one
+ * stray letter or a box ("n 85,000"), accepted only before a full comma amount.
  */
 function readMoney(s: string): number | null {
   const t = s
     .replace(/\s*\([^()\d]*\)$/, "")
     .replace(/^(?:rupees|`)\s*/i, "")
+    .replace(/^[a-z\u25a0\u25a1\ufffd] ?(?=\d{1,3}(?:,\d{2,3})+(?:\.\d+)?(?:\/-)?$)/i, "")
     .replace(/\s*(?:rupees)?(?:\s*only)?\.?$/i, "");
   const p = parseRupees(t);
   return p.ok ? p.value : null;
@@ -136,12 +138,15 @@ function monthNumber(word: string): number | null {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** A motor policy starts and ends in this century, so "07 Aug 25" is 2025. */
+const MOTOR_DATES = new Set(["policy_start_date", "policy_expiry_date", "od_expiry_date", "tp_expiry_date"]);
+
 /**
  * A calendar date as YYYY-MM-DD. Slash, dash and dot dates are day first. A
- * two-digit year is not guessed: "98" is 1998 on an old life policy and 2098 to
- * a program.
+ * two-digit year is read on motor dates only (`shortYear`). On a life policy it
+ * is not guessed: "98" is 1998 on an old bond and 2098 to a program.
  */
-export function readDate(raw: unknown): ReadValue {
+export function readDate(raw: unknown, shortYear = false): ReadValue {
   if (raw === null || raw === undefined) return BLANK;
   if (typeof raw !== "string") return unread(raw);
   if (isPlaceholder(raw)) return BLANK;
@@ -169,12 +174,13 @@ export function readDate(raw: unknown): ReadValue {
     .replace(/\s+/g, " ")
     .trim();
 
-  const dmy = /^(\d{1,2}) ?([-/.]) ?(\d{1,2}) ?\2 ?(\d{4})$/.exec(t);
-  if (dmy) return settle(Number(dmy[4]), Number(dmy[3]), Number(dmy[1]));
-  const dMon = /^(\d{1,2})[ \-/.]*([a-z]{3,9})[ \-/.]*(\d{4})$/i.exec(t);
-  if (dMon) return settle(Number(dMon[3]), monthNumber(dMon[2]), Number(dMon[1]));
-  const monD = /^([a-z]{3,9})[ .]+(\d{1,2}) (\d{4})$/i.exec(t);
-  if (monD) return settle(Number(monD[3]), monthNumber(monD[1]), Number(monD[2]));
+  const year = (y: string) => (y.length === 4 ? Number(y) : shortYear ? 2000 + Number(y) : NaN);
+  const dmy = /^(\d{1,2}) ?([-/.]) ?(\d{1,2}) ?\2 ?(\d{4}|\d{2})$/.exec(t);
+  if (dmy) return settle(year(dmy[4]), Number(dmy[3]), Number(dmy[1]));
+  const dMon = /^(\d{1,2})[ \-/.']*([a-z]{3,9})[ \-/.']*(\d{4}|\d{2})$/i.exec(t);
+  if (dMon) return settle(year(dMon[3]), monthNumber(dMon[2]), Number(dMon[1]));
+  const monD = /^([a-z]{3,9})[ .]+(\d{1,2}) (\d{4}|\d{2})$/i.exec(t);
+  if (monD) return settle(year(monD[3]), monthNumber(monD[1]), Number(monD[2]));
 
   return unread(raw);
 }
@@ -195,7 +201,7 @@ function readText(raw: unknown): ReadValue {
 /** Read one field the document reader returned. Never throws. */
 export function readField(key: string, kind: ReadKind, raw: unknown): ReadValue {
   if (kind === "number") return readNumber(key, raw);
-  if (kind === "date") return readDate(raw);
+  if (kind === "date") return readDate(raw, MOTOR_DATES.has(key));
   if (kind === "json") return read(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null);
   return readText(raw);
 }
