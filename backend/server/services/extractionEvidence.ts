@@ -1,10 +1,8 @@
 /**
  * After the reader returns, before anything is stored.
  *
- * 1. Strict coercion. A number or date the reader returned in a shape outside
- *    the one grammar (shared/policyNumbers) is stored as null, and what it
- *    actually said is kept under `_unparsed` so a person can fix it. Nothing
- *    is cleaned up by deleting characters.
+ * 1. The older value cleaner, for the lines that still use it. Motor, term and
+ *    life read their values through shared/readValues instead.
  *
  * 2. Source excerpts. For each key figure the reader is asked for the exact
  *    words it read the value from. Here we check those words really appear in
@@ -21,7 +19,7 @@
  * No model call. Pure.
  */
 
-import { addMonthsIso, compareIso, parseIsoDate, parseRupees, parseWholeNumber } from "../../../shared/policyNumbers";
+import { addMonthsIso, compareIso, parseIsoDate, parseWholeNumber } from "../../../shared/policyNumbers";
 
 export type FieldKind = "text" | "number" | "date" | "json";
 
@@ -30,25 +28,10 @@ export interface CoerceOut {
   unparsed: string | null;
 }
 
-export function coerceStrict(value: unknown, type: FieldKind): CoerceOut {
-  if (value === null || value === undefined) return { value: null, unparsed: null };
-  if (typeof value === "string" && value.trim() === "") return { value: null, unparsed: null };
-  if (type === "json") return { value: value && typeof value === "object" && !Array.isArray(value) ? value : null, unparsed: null };
-  if (type === "number") {
-    const p = parseRupees(value);
-    return p.ok ? { value: p.value, unparsed: null } : { value: null, unparsed: String(value).slice(0, 120) };
-  }
-  if (type === "date") {
-    const p = parseIsoDate(value);
-    return p.ok ? { value: p.value, unparsed: null } : { value: null, unparsed: String(value).slice(0, 120) };
-  }
-  return { value: typeof value === "string" ? value.trim() : value, unparsed: null };
-}
-
 /**
- * The previous coercion, kept for the lines of business this change does not
- * cover (motor, travel, property...). Their numbers do not drive surrender
- * values, and tightening them is a separate change with its own blast radius.
+ * The previous coercion, kept for the lines not yet moved to shared/readValues
+ * (travel, property, fire, marine, contractor's all risk, other). It deletes
+ * characters, so "Rs. 5,00,000" becomes 0.5: do not use it for anything new.
  */
 export function coerceLegacy(value: unknown, type: FieldKind): CoerceOut {
   if (value === null || value === undefined) return { value: null, unparsed: null };

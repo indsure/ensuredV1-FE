@@ -11,8 +11,8 @@
  *  2. saveExtractedData: the body of PATCH /api/agent/clients/:id/extracted-data.
  *     - Only keys whose value actually changed are validated, so a row holding
  *       an old bad value can still be saved by a client that never touched it.
- *     - Numbers and dates use the one strict grammar (shared/policyNumbers).
- *       "Rs. 50,000" is stored as 50000; "approx 50k" is refused.
+ *     - Motor, life and term numbers and dates are read, never stripped:
+ *       "Rs. 50,000" is stored as 50000, "20 years" as 20; "approx 50k" is refused.
  *     - `value_evidence` (payments, loans, quotes) is merged record by record.
  *       A stored record is never dropped or rewritten by a save; a client that
  *       does not send `expected_rev` cannot change evidence at all.
@@ -25,6 +25,7 @@
  */
 
 import { parseIsoDate, parseRupees } from "../../../shared/policyNumbers";
+import { readNumber } from "../../../shared/readValues";
 import { EXTRACTION_FIELDS, isDataEntryType, mergeExtractedData } from "./extractionFields";
 
 export interface Db {
@@ -68,17 +69,20 @@ export function validatePatch(
     if (same(stored[key], value)) { clean[key] = stored[key]; continue; }
     const type = typeOf.get(key);
     if (value === null || value === "") { clean[key] = null; continue; }
-    // Strict values for life and term, whose numbers drive surrender values.
     // Other lines keep their previous behaviour; tightening them is a separate change.
-    if (insuranceType !== "life" && insuranceType !== "term") {
+    if (insuranceType !== "motor" && insuranceType !== "life" && insuranceType !== "term") {
       if (bytes(value) > MAX_JSON_FIELD_BYTES) { errors.push({ field: key, reason: "too_large" }); continue; }
       clean[key] = value;
       continue;
     }
     if (type === "number") {
-      const p = parseRupees(value);
-      if (!p.ok) { errors.push({ field: key, reason: p.reason }); continue; }
-      clean[key] = p.value;
+      const r = readNumber(key, value);
+      if (r.unparsed !== null) {
+        const p = parseRupees(value);
+        errors.push({ field: key, reason: p.ok ? "out_of_range" : p.reason });
+        continue;
+      }
+      clean[key] = r.value;
     } else if (type === "date") {
       const p = parseIsoDate(value);
       if (!p.ok) { errors.push({ field: key, reason: p.reason }); continue; }
@@ -176,6 +180,14 @@ export async function saveExtractedData(
     merged[EVIDENCE_KEY] = stored[EVIDENCE_KEY];
   }
   merged._rev = storedRev + 1;
+  // A field the advisor has now filled no longer needs the words we could not read.
+  if (stored._unparsed && typeof stored._unparsed === "object") {
+    const left = Object.fromEntries(
+      Object.entries(stored._unparsed).filter(([k]) => same(stored[k], merged[k]) || (merged[k] ?? null) === null)
+    );
+    if (Object.keys(left).length) merged._unparsed = left;
+    else delete merged._unparsed;
+  }
 
   const shared = deps.deriveSharedColumns(insuranceType, merged);
   const motorScore = deps.scoreFromExtractedData(insuranceType, merged);

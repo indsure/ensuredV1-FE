@@ -4248,9 +4248,6 @@ export async function registerRoutes(
                 job.status = "completed";
                 job.result = extraction.data;
 
-                // The OCR entry reserved at upload is now spent for good.
-                charged = null;
-
                 const shared = deriveSharedColumns(insuranceType, extraction.data);
                 /* Motor now carries a score, so a book of motor policies stops
                    showing an empty column beside the health ones. Null for every
@@ -4281,6 +4278,9 @@ export async function registerRoutes(
                     motorScore,
                   ]
                 );
+                // Spent for good only once the read is saved: if the save above
+                // throws, the catch below still gives the check back.
+                charged = null;
                 await saveHolderAndLink({ clientId, agentId, holder: extraction.holder, holderName: shared.policyholder_name ?? null });
               } else {
                 job.status = "failed";
@@ -6438,9 +6438,6 @@ export async function registerRoutes(
               clientId: id,
             }, textSource);
             if (extraction.status === "completed") {
-              // The OCR entry reserved for this re-read is now spent for good.
-              charged = false;
-
               const shared = deriveSharedColumns(insuranceType, extraction.data);
               /* The score has to be rewritten here too, and was not.
                  Re-reading a document is the ONE path that exists to correct a
@@ -6483,6 +6480,8 @@ export async function registerRoutes(
                   motorScore,
                 ]
               );
+              // Spent for good only once the new reading is saved.
+              charged = false;
               await saveHolderAndLink({ clientId: id, agentId, holder: extraction.holder, holderName: shared.policyholder_name ?? null });
               // The old type's report must not sit behind the new type's fields, and a
               // link the customer already holds must not start showing something else.

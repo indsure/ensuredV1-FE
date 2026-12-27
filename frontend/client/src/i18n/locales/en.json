@@ -2657,6 +2657,8 @@
     "saving": "Saving…",
     "save": "Save details",
     "bad_number": "{{field}}: write the amount like 50000 or 50,000.",
+    "bad_count": "{{field}}: write only the number, like 20.",
+    "original_words": "The document says \"{{words}}\". Please fill in the right value here.",
     "bad_date": "{{field}}: pick a date.",
     "stale": "This policy was changed somewhere else. Reload the page and try again."
   },
