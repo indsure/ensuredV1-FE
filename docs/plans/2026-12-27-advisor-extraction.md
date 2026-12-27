@@ -80,6 +80,9 @@ Number and date fields only. Right / wrong / blank. Text fields are not changed 
 
 - Real motor "before": 5 of the 8 would have failed to save at all, which blanks every field. Two of
   those five fail only when the reader also copies the words "Midnight of".
+- The printed values were typed in by hand for the real files and picked by pattern for the made-up
+  ones. "Before" shows no wrong values only because none of these files prints the shapes behind the
+  0.5 rupee and 3 December faults ("Rs. 5,00,000" on motor, a motor end date like 12/03/2026).
 - Two formats (two-digit motor year, stray letter for the rupee sign) were added after seeing them in
   these files, so 100% here is partly by construction. A new insurer can still print something new.
 - Real reads we do have: 10 saved term and life reads (6 of real policies, 4 of made-up ones), from
@@ -87,3 +90,21 @@ Number and date fields only. Right / wrong / blank. Text fields are not changed 
   blanks: maturity amount 1 of 4 life, last premium date 1 of 4 life and 2 of 2 real term, age 2 of 2
   real term.
 - Extra cost per policy: $0. No reader call was added in steps 1 and 2.
+
+**"Please check" flags on the 31 real policies** (values as printed, other required text present):
+
+- Jeevan Tarang, 7 bonds: first run showed two false flags each (term, maturity date). It is a
+  whole-life plan whose name does not say so. Fixed from our own LIC plan list; now none.
+- Bundled motor with separate own-damage and third-party end dates: one false flag, fixed.
+- Jeevan Anand, 7 bonds: maturity date still flagged. The bond does not print one, so the flag is
+  true, but the advisor will have to work it out.
+- Jeevan Saral, 1 bond: premium paying term flagged, not printed. One private life policy: maturity
+  date flagged, not found.
+- The rest come from two documents we hold or could read only in part.
+- Not allowed for yet: pension plans filed under Life have no sum assured or maturity date and will
+  be flagged for them.
+
+**Files not scored:** 10 LIC pension photos, 5 rider pages, 3 cover letters, 2 signature pages, 3 LIC
+agent lists, 3 password-locked PDFs, 2 files named .pdf that hold JSON, 1 made-up goods-carrier file
+that is a transporter's liability policy, 1 cleaned scooter sample with no figures in it. The Tata
+AIG car sample is pages 5 and 12 of 12 only. One made-up term file prints no premium after tax.
