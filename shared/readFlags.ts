@@ -17,6 +17,7 @@
  */
 
 import { compareIso, parseIsoDate } from "./policyNumbers";
+import { LIC_PLANS } from "./licPlans";
 import { ADD_ON_FINDINGS_KEY } from "./motorAddOns";
 import { readOwnDamage } from "./motorScore";
 import { originalWords, type ReadKind } from "./readValues";
@@ -74,6 +75,21 @@ export function isWholeLife(data: Data): boolean {
     || (typeof data.cover_till_age === "number" && data.cover_till_age >= 99);
 }
 
+const LIC_WHOLE_LIFE = LIC_PLANS.filter((p) => p.category === "Whole Life").map((p) => p.name.toLowerCase());
+
+/**
+ * Required fields this policy may leave off its schedule. A blank is fine; a
+ * value that is there is still checked.
+ *  - LIC's whole-life plans whose name does not say so. A Jeevan Tarang bond
+ *    prints no policy term and no maturity date.
+ *  - A bundled motor policy prints one end date per cover and no single one.
+ */
+function mayBeBlank(type: string, data: Data): string[] {
+  if (type === "motor") return blank(data.od_expiry_date) || blank(data.tp_expiry_date) ? [] : ["policy_expiry_date"];
+  const plan = words(data.plan_name).toLowerCase();
+  return LIC_WHOLE_LIFE.some((name) => plan.includes(name)) ? ["policy_term_years", "maturity_date", "cover_end_date"] : [];
+}
+
 /** Fields this kind of policy does not have, so neither a gap nor odd words there need a look. */
 function notExpected(type: string, data: Data): Set<string> {
   const out = new Set<string>();
@@ -95,6 +111,7 @@ export function fieldsToCheck(
   if (!required || !data || data.__by_hand === true) return out;
 
   const skip = notExpected(type, data);
+  const optional = mayBeBlank(type, data);
   const edited = new Set<string>(Array.isArray(data._edited) ? data._edited : []);
   const start = parseIsoDate(data[ENDS_AFTER[type].start]);
 
@@ -103,7 +120,7 @@ export function fieldsToCheck(
     const v = data[f.key];
     if (originalWords(f.key, f.type, data) !== null) { out[f.key] = "unread"; continue; }
     if (blank(v)) {
-      if (required.includes(f.key)) out[f.key] = "missing";
+      if (required.includes(f.key) && !optional.includes(f.key)) out[f.key] = "missing";
       continue;
     }
     if (edited.has(f.key)) continue; // the advisor has already looked at this one

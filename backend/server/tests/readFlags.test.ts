@@ -77,6 +77,19 @@ describe("policies that do not have a field", () => {
     assert.equal(isWholeLife({ cover_till_age: 99 }), true);
     assert.equal(isWholeLife({ cover_till_age: 75, plan_name: "Lifetime Income Plan" }), false);
   });
+
+  test("LIC whole-life plans whose name does not say so may leave the term and maturity date off", () => {
+    const bare = { ...life, policy_term_years: null, maturity_date: null };
+    for (const plan_name of ["LIC's Jeevan Tarang Policy (With Profits)", "JEEVAN UMANG"]) assert.deepEqual(check("life", { ...bare, plan_name }), {}, plan_name);
+    assert.deepEqual(check("life", { ...bare, plan_name: "Jeevan Anand" }), { policy_term_years: "missing", maturity_date: "missing" });
+    assert.deepEqual(check("life", { ...life, plan_name: "Jeevan Umang", maturity_date: "2008-03-15" }), { maturity_date: "before_start" });
+  });
+
+  test("a bundled motor policy with both end dates needs no single one", () => {
+    const both = { ...motor, policy_expiry_date: null, od_expiry_date: "2027-03-25", tp_expiry_date: "2029-03-25" };
+    assert.deepEqual(check("motor", both), {});
+    assert.deepEqual(check("motor", { ...both, od_expiry_date: null }), { policy_expiry_date: "missing" });
+  });
 });
 
 describe("doubtful", () => {
