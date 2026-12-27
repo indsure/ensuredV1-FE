@@ -33,7 +33,8 @@ corrections by reading again.
 
 ## 4. Rules that could surprise
 
-- Slash, dash and dot dates are day first. A two-digit year is never guessed: blank, words shown.
+- Slash, dash and dot dates are day first. A two-digit year is read on motor dates only ("07 Aug 25"
+  is 2025). On term and life it is never guessed: blank, words shown.
 - "N/A" is blank. "Nil" is blank with its words shown, except the no-claim bonus, where it is 0.
 - `clients.expiry_date` is a real date column. Postgres reads 12/03/2026 as 3 December and refuses
   25/03/2026, which used to fail the whole save. Nothing but a real ISO date reaches it now.
@@ -58,3 +59,31 @@ corrections by reading again.
 
 `readValues.test.ts`, `readFlags.test.ts`, `rereadKeepsEdits.test.ts`, plus the existing extraction,
 save and parity tests. The document reader is always stubbed: no test reaches it.
+
+## 7. Results after step 2 (2026-12-27)
+
+The document reader was not run, so this is **not** reading accuracy. It answers one question: if the
+reader hands back a value exactly as the document prints it, what do we store? If the reader follows
+our format instruction (plain number, YYYY-MM-DD), before and after are the same: all right. How often
+it does not follow it is unknown, because no motor read was ever saved.
+
+Number and date fields only. Right / wrong / blank. Text fields are not changed by steps 1 and 2.
+
+| Set | Policies | Before | After |
+|---|---|---|---|
+| Motor, real | 8 | 8 / 0 / 31 | 39 / 0 / 0 |
+| Term, real | 2 | 2 / 0 / 10 | 12 / 0 / 0 |
+| Life, real (19 are LIC photos) | 21 | 85 / 0 / 55 | 140 / 0 / 0 |
+| Motor, made up | 26 | 78 / 0 / 52 | 130 / 0 / 0 |
+| Term, made up | 52 | 0 / 0 / 311 | 311 / 0 / 0 |
+| Life, made up | 1 | 0 / 0 / 6 | 6 / 0 / 0 |
+
+- Real motor "before": 5 of the 8 would have failed to save at all, which blanks every field. Two of
+  those five fail only when the reader also copies the words "Midnight of".
+- Two formats (two-digit motor year, stray letter for the rupee sign) were added after seeing them in
+  these files, so 100% here is partly by construction. A new insurer can still print something new.
+- Real reads we do have: 10 saved term and life reads (6 of real policies, 4 of made-up ones), from
+  2026-11-24. Main money, term and date fields were all right, before and after. The misses are
+  blanks: maturity amount 1 of 4 life, last premium date 1 of 4 life and 2 of 2 real term, age 2 of 2
+  real term.
+- Extra cost per policy: $0. No reader call was added in steps 1 and 2.
