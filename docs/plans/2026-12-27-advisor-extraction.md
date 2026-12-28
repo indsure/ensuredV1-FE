@@ -136,3 +136,21 @@ This does not show how often the reader picks the wrong value. Only the full tes
 **Answer key:** typed by eye from page pictures, kept outside the repo, not yet checked by a person.
 
 **Cost log:** `GEMINI_PRICE_INPUT_PER_M` and `GEMINI_PRICE_OUTPUT_PER_M` are not set, so every call is logged at $0 and `GEMINI_DAILY_USD_CEILING` can never trip.
+
+## 28 December 2026: motor add-ons that were in the PDF and not on the card
+
+An advisor's SBI General car policy printed three add-ons, each answered "Yes", and the card showed none. The same PDF was read in two accounts on 24 December, so this was the code and not the file. Checked against every motor PDF with text on hand, four of the seven that carry add-ons were read as having none.
+
+| Layout | Why it was missed | Now |
+|---|---|---|
+| SBI General | "ADD ON DETAILS ... Opted (Yes/No)" was not a heading we knew, and its prices have no registration number beside them | 3 of 3, priced |
+| HDFC ERGO, petrol | The premium table starts "Own Damage Premium(a)", which we did not recognise as the start | 4 of 4, priced |
+| HDFC ERGO, electric | Same | 7 covers, priced |
+| ICICI Lombard car | Names in one column, amounts in the next | 7 covers, no price each |
+
+- SBI's "Third Party Basic Premium" was being taken as the own-damage basic premium. If the two totals had matched, every paid add-on would have been called absent. It is no longer read that way.
+- A "Yes" beside a name we do not know is shown under its printed name, and nothing on that policy is then called absent.
+- A motor score is no longer built only from what was found: five add-ons of nine would have come out as 100. HDFC ERGO and ICICI car schedules show their add-ons and no score.
+- The two scans on hand have no text, so they were not checked.
+- The detector runs on the server when a policy is read. Nothing changes for advisors until the server is released, and saved policies need reading again.
+- Of 61 saved motor policies with an add-on card, 38 show none found and none ruled out, 25 of them ACKO. Whether those policies carry add-ons is not known: their PDFs were not opened.

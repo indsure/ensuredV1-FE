@@ -198,7 +198,7 @@ describe("own damage carries double an add-on", () => {
 
 describe("the caption says what the number measures", () => {
   it("names the own-damage position and the add-ons counted", () => {
-    const s = scoreMotorPolicy(scan([finding("a", "present"), finding("b", "not_found")], 9000), null);
+    const s = scoreMotorPolicy(scan([finding("a", "absent_proven"), finding("b", "not_found")], 9000), null);
     const c = motorScoreCaption(s);
     assert.match(c, /Own damage covered/);
     assert.match(c, /1 add-on checked/);
@@ -288,5 +288,24 @@ describe("the verdict is motor's own, not health's", () => {
     assert.equal(thin.score, null);
     assert.equal(motorScoreVerdict(thin), "Not scored");
     assert.equal(motorScoreTone(thin), "unscored");
+  });
+});
+
+describe("a score is never built only from what was found", () => {
+  const five = ["a", "b", "c", "d", "e"].map((id) => finding(id, "present"));
+
+  it("five found and four unknown is no score, not 100", () => {
+    const s = scoreMotorPolicy(scan([...five, ...["f", "g", "h", "i"].map((id) => finding(id, "not_found"))]), "Comprehensive");
+    assert.equal(s.score, null);
+    assert.match(motorScoreCaption(s), /could not check every add-on/);
+  });
+
+  it("all of them found is still 100", () => {
+    assert.equal(scoreMotorPolicy(scan(five), "Comprehensive").score, 100);
+  });
+
+  it("one proven absent is enough to score again", () => {
+    const s = scoreMotorPolicy(scan([...five, finding("f", "absent_proven"), finding("g", "not_found")]), "Comprehensive");
+    assert.equal(s.score, 88);
   });
 });
