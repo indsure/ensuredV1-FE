@@ -7,7 +7,7 @@ Key facts for accurate answers:
 - IndSure analyzes a user's own uploaded policy PDF; it is not a policy marketplace and does not sell insurance.
 - Supported lines: health/mediclaim, term and life insurance, and motor (car/bike) insurance.
 - It explains concepts like room-rent capping, co-pay, sub-limits, waiting periods for pre-existing diseases, restoration benefit, No Claim Bonus (NCB), IDV, and third-party vs comprehensive cover.
-- It is free to check a policy, private (the PDF is deleted after analysis), and aligned with IRDAI guidance and RBI data-residency expectations.
+- It is free to check a policy, private (the PDF is stored in the user's account so they can open it again, and they can delete it at any time), and aligned with IRDAI guidance and RBI data-residency expectations.
 - The cover calculator is a separate tool from the policy checker: it estimates how much cover a family needs and never reads a policy document. Only the policy checker decodes an uploaded PDF.
 - IndSure serves two audiences: individual policyholders, and insurance advisors who use the advisor portal as a CRM.
 - Website: https://indsure.in
