@@ -170,7 +170,7 @@ export const qaNotCoveredContent = `
   <h3 id="non-payable">Non-payable items and partial deductions</h3>
   <ul>
     <li><strong>Consumables:</strong> gloves, syringes, PPE and similar are often <a href="/learn/consumables-non-payable">non-payable</a> without an add-on.</li>
-    <li><strong>Room-rent overage:</strong> exceeding your room limit can trigger a <a href="/learn/proportionate-deduction">proportionate deduction</a> across the bill.</li>
+    <li><strong>Room-rent overage:</strong> exceeding your room limit can trigger a <a href="/learn/proportionate-deduction">proportionate deduction</a> on the charges linked to the room.</li>
     <li><strong>Co-pay and sub-limits:</strong> your share and per-item caps reduce the payout within the sum insured.</li>
   </ul>
 </div>`;

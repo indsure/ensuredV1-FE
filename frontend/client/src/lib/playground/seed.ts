@@ -431,7 +431,7 @@ function healthReport(o: ReportOpts) {
             limit_value: o.roomRent.limit_value,
             limit_amount_per_day: o.roomRent.limit_amount_per_day,
             penalty_type: "proportional",
-            penalty_calculation: `Every line of the bill is scaled down in the same proportion as the room rent overshoot — roughly ${o.roomRent.penaltyPct}% of a typical bill.`,
+            penalty_calculation: `The charges linked to the room are scaled down in the same proportion as the room rent overshoot, roughly ${o.roomRent.penaltyPct}% of a typical bill.`,
             risk_level: o.roomRent.risk_level,
             zone_adequacy: o.roomRent.zone_adequacy,
             explanation: o.roomRent.explanation,
@@ -708,14 +708,14 @@ function bulkHealthReport(o: {
       roomRent: {
         limit_type: "specific_amount", limit_value: "₹5,000 per day",
         limit_amount_per_day: 5000, penaltyPct: 20, risk_level: "high", zone_adequacy: "marginal",
-        explanation: `₹5,000 a day buys a shared room in most ${o.city} hospitals. Take a private room and every line of the bill is cut in the same proportion.`,
+        explanation: `₹5,000 a day buys a shared room in most ${o.city} hospitals. Take a private room and the charges linked to it are cut in the same proportion.`,
       },
       copayPct: 10, copayConditions: "Applies to every claim.",
       subLimits: [{ procedure: "Cataract (per eye)", limit: 30000, typical_cost_in_zone: 55000, severity: "medium" }],
       label: "BORDERLINE", bucketLabel: "Under-covered",
       summary: "A room-rent cap and a co-pay apply one after the other, so the family's share of a large bill compounds rather than adding up.",
       realClaim: "Partly. A large admission would leave roughly a quarter of the bill with the family.",
-      failures: ["Room rent capped at ₹5,000 a day, with proportionate deduction on the whole bill", "10% co-pay on every claim", "Cataract capped below local cost"],
+      failures: ["Room rent capped at ₹5,000 a day, with proportionate deduction on linked charges", "10% co-pay on every claim", "Cataract capped below local cost"],
       deductions: [
         { reason: "Room rent capped at ₹5,000 a day", category: "CLAIM_REJECTION", severity: "high", points: nudge(12) },
         { reason: "10% co-pay on all claims", category: "OOP_EXPOSURE", severity: "high", points: 14 },
@@ -726,7 +726,7 @@ function bulkHealthReport(o: {
         { benefit: "No-claim bonus already at 20%", why_it_matters_in_claim: "Adds cover at no extra premium.", quantified_value: si(Math.round(o.baseSI * 0.2)) },
       ],
       fails: [
-        { issue: "Room-rent cap with proportionate deduction", real_world_claim_impact: "Choosing a private room cuts every line of the bill, not just the room charge.", quantified_oop_risk: "≈ 20% of any admission" },
+        { issue: "Room-rent cap with proportionate deduction", real_world_claim_impact: "Choosing a private room also cuts the doctor, theatre and nursing charges, not just the room rent.", quantified_oop_risk: "≈ 20% of any admission" },
         { issue: "10% co-pay", real_world_claim_impact: "A tenth of every approved claim stays with the family.", quantified_oop_risk: "₹45,000 on a ₹4.5L claim" },
       ],
       redFlags: [
@@ -1038,7 +1038,7 @@ export function buildSeed(): Store {
         roomRent: {
           limit_type: "percentage_of_si", limit_value: "1% of sum insured per day",
           limit_amount_per_day: 5000, penaltyPct: 25, risk_level: "high", zone_adequacy: "inadequate",
-          explanation: "₹5,000 a day buys a shared room in most Indore hospitals. Take a private room and every line of the bill is cut in the same proportion.",
+          explanation: "₹5,000 a day buys a shared room in most Indore hospitals. Take a private room and the charges linked to it are cut in the same proportion.",
         },
         copayPct: 20, copayConditions: "Applies to every claim, regardless of age or hospital.",
         subLimits: [{ procedure: "Cataract (per eye)", limit: 40000, typical_cost_in_zone: 65000, severity: "medium" }],
@@ -1048,7 +1048,7 @@ export function buildSeed(): Store {
         summary: "The cover amount is only part of the problem. A room-rent cap and a 20% co-pay together mean this family pays a quarter of any large bill themselves.",
         realClaim: "Partly. A ₹4.5L cardiac admission would leave roughly ₹1.9L with the family after the room deduction and co-pay.",
         failures: [
-          "Room rent capped at 1% of sum insured, with proportionate deduction on the whole bill",
+          "Room rent capped at 1% of sum insured, with proportionate deduction on linked charges",
           "20% co-pay on every claim",
           "₹5L is thin for two adults in their fifties",
           "Restoration does not apply to a repeat claim for the same illness",
@@ -1064,7 +1064,7 @@ export function buildSeed(): Store {
           { benefit: "Wide cashless network in Indore", why_it_matters_in_claim: "The family is unlikely to have to arrange money up front.", quantified_value: null },
         ],
         fails: [
-          { issue: "Room-rent cap with proportionate deduction", real_world_claim_impact: "Choosing a private room cuts every line of the bill, not just the room charge.", quantified_oop_risk: "≈ ₹1,12,000 on a ₹4.5L claim" },
+          { issue: "Room-rent cap with proportionate deduction", real_world_claim_impact: "Choosing a private room also cuts the doctor, theatre and nursing charges, not just the room rent.", quantified_oop_risk: "≈ ₹1,12,000 on a ₹4.5L claim" },
           { issue: "20% co-pay", real_world_claim_impact: "One fifth of every approved claim stays with the family.", quantified_oop_risk: "₹90,000 on a ₹4.5L claim" },
         ],
         redFlags: [
@@ -1903,7 +1903,7 @@ function uploadedHealthReport(name: string) {
     roomRent: {
       limit_type: "specific_amount", limit_value: "₹4,000 per day",
       limit_amount_per_day: 4000, penaltyPct: 20, risk_level: "high", zone_adequacy: "marginal",
-      explanation: "₹4,000 a day covers a shared room locally. A private room triggers a proportionate cut across the whole bill.",
+      explanation: "₹4,000 a day covers a shared room locally. A private room triggers a proportionate cut on the charges linked to it.",
     },
     copayPct: 10, copayConditions: "10% of every claim.",
     subLimits: [{ procedure: "Cataract (per eye)", limit: 30000, typical_cost_in_zone: 55000, severity: "medium" }],
@@ -1928,7 +1928,7 @@ function uploadedHealthReport(name: string) {
       { benefit: "Wide cashless network", why_it_matters_in_claim: "Money is unlikely to be needed up front.", quantified_value: null },
     ],
     fails: [
-      { issue: "Room-rent cap", real_world_claim_impact: "A private room cuts every line of the bill, not just the room charge.", quantified_oop_risk: "≈ ₹90,000 on a ₹4.5L claim" },
+      { issue: "Room-rent cap", real_world_claim_impact: "A private room also cuts the doctor, theatre and nursing charges, not just the room rent.", quantified_oop_risk: "≈ ₹90,000 on a ₹4.5L claim" },
     ],
     actions: [
       {

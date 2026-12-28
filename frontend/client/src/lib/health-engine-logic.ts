@@ -609,7 +609,7 @@ function buildRiders(inputs: UserInputs, age: number, partnerCompanies?: string[
     if (inputs.hospitalPreference === "Premium corporate hospitals" || inputs.cityTier === "Metro") {
         drafts.push({
             name: "Room Rent Waiver / No Capping",
-            reason: `Premium hospitals in ${inputs.cityTier === "Metro" ? "metros" : "large cities"} charge ₹10k+/day. A room rent cap clause silently cuts your total claim payout by 40–50%.`,
+            reason: `Premium hospitals in ${inputs.cityTier === "Metro" ? "metros" : "large cities"} charge ₹10k+/day. With a room rent cap, a costlier room can also cut what you get for the doctor, theatre and nursing.`,
             priority: "High",
             riderType: "Room Rent Waiver",
             _showProvidersNeutral: true,
@@ -807,11 +807,11 @@ function buildCommonMistakes(inputs: UserInputs, age: number): string[] {
             `Adding parents to a standard floater without checking senior citizen exclusion clauses. After 60, many policies exclude specific ailments for the first 2–4 years.`
         );
         mistakes.push(
-            `Ignoring the room rent limit. A ₹2,000/day cap at a hospital charging ₹8,000/day means your insurer proportionately deducts 75% of every line item — not just the room.`
+            `Ignoring the room rent limit. A ₹2,000/day cap at a hospital charging ₹8,000/day means your insurer can also cut the doctor, theatre and nursing charges by 75%, not just the room rent.`
         );
     } else {
         mistakes.push(
-            `Ignoring room rent caps — this single clause can slash total claim payout by 40–50% at premium hospitals. Most people only discover it at claim time.`
+            `Ignoring room rent caps. At a costlier hospital, this clause can also cut what you get for the doctor, theatre and nursing.`
         );
     }
 

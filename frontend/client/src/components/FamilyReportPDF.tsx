@@ -68,7 +68,7 @@ const s = StyleSheet.create({
 });
 
 const PROBLEM: Record<SharedProblemKey, [string, string]> = {
-  room_rent: ["Room rent is capped", "A bigger room can cut the whole hospital bill, not just the room charge."],
+  room_rent: ["Room rent is capped", "A bigger room can also cut the charges linked to it, such as doctor, theatre and nursing."],
   co_payment: ["Co-payment applies", "The family pays a share of claims."],
   co_payment_seniors: ["Co-payment for older members", "Older members pay a share of every claim."],
   sub_limits: ["Limits on some illnesses", "Some treatments pay only up to a fixed amount."],

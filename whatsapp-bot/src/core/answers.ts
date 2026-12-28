@@ -81,7 +81,7 @@ function roomRent(r: R): string {
   const lines: string[] = [];
   if (rr.limit) lines.push(`Room rent limit: ${rr.limit}.`);
   else if (rr.perDay != null) lines.push(`Room rent limit: ${inr(rr.perDay)} per day.`);
-  if (rr.penalty === "proportional") lines.push("Going above it cuts the whole bill in proportion, not just the room charge.");
+  if (rr.penalty === "proportional") lines.push("Going above it also cuts the charges linked to the room, such as doctor, theatre and nursing.");
   if (rr.explanation) lines.push(rr.explanation.trim());
   return lines.join(" ");
 }

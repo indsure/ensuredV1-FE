@@ -2195,7 +2195,7 @@
       "optional_riders": "Paid add-ons"
     },
     "help": {
-      "room_rent": "The most the insurer pays per day for your room. If you take a costlier room, the whole bill is cut in the same ratio, not just the room.",
+      "room_rent": "The most the insurer pays per day for your room. If you take a costlier room, the charges linked to it, such as doctor and theatre, can be cut in the same ratio too.",
       "icu": "The most the insurer pays per day in the ICU.",
       "copayment": "A share of every claim that you pay yourself.",
       "sub_limits": "Some treatments are paid only up to a fixed amount, even when your cover is higher.",
@@ -6325,7 +6325,7 @@
     "shared_sub": "Fix it once for the whole family. Read from each policy's terms.",
     "shared_count": "{{count}} of {{of}} policies: {{names}}",
     "p_room_rent": "Room rent is capped",
-    "p_room_rent_d": "A bigger room can cut the whole hospital bill, not just the room charge.",
+    "p_room_rent_d": "A bigger room can also cut the charges linked to it, such as doctor, theatre and nursing.",
     "p_co_payment": "Co-payment applies",
     "p_co_payment_d": "The family pays a share of claims.",
     "p_co_payment_seniors": "Co-payment for older members",
