@@ -186,7 +186,7 @@ export const DRAFTS_D: DraftPost[] = [
 
   <h3 id="matter">Add-ons that change claims</h3>
   <ul>
-    <li><strong>Room rent waiver or modification:</strong> removes or changes the room limit, which can cut the whole bill in proportion.</li>
+    <li><strong>Room rent waiver or modification:</strong> removes or changes the room limit, which can cut the charges linked to the room in proportion.</li>
     <li><strong>Consumables cover:</strong> pays for <a href="/learn/consumables-non-payable">non-payable items</a> like gloves and PPE. Care Supreme's version is called Claim Shield.</li>
     <li><strong>PED wait reduction:</strong> cuts the pre-existing wait, for example from 36 to 12 months on Star Comprehensive.</li>
     <li><strong>Instant cover for chronic conditions:</strong> covers diabetes, BP, cholesterol and asthma from day 31 (Care Supreme, Galaxy Marvel Neo).</li>

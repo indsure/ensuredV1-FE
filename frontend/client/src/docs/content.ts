@@ -358,7 +358,7 @@ export const DOC_SECTIONS: DocSection[] = [
             t: "p",
             text: "Send a customer's health policy PDF to the IndSure WhatsApp number and the report comes back in the same chat. You can also ask about a report, get a message to share with your customer, and see your renewals, without opening the portal.",
           },
-          { t: "note", tone: "note", text: "WhatsApp is in beta and open to a few advisors right now. If you do not see the **WhatsApp** box in [Settings](/agent/settings), it is not on for your account yet. [Message us](/docs/get-help) if you would like to try it." },
+          { t: "note", tone: "note", text: "WhatsApp is in beta and comes with the paid plans. Open [Settings](/agent/settings) and find the **WhatsApp** box to connect your number. If you need help, [message us](/docs/get-help)." },
           { t: "p", text: "Open [Settings](/agent/settings) and find the **WhatsApp** box. It has three steps, and each one opens after the one before it." },
           { t: "h2", text: "Step 1: Save our contact", id: "step-1" },
           {
@@ -773,7 +773,7 @@ export const DOC_SECTIONS: DocSection[] = [
             items: [
               "On Compare Policies, press **Compare Quotes**.",
               "Upload the policy wording PDF for **Policy A** and for **Policy B**.",
-              "Press **Compare side by side**. Every clause of both is read and compared.",
+              "Press **Compare side by side**. Both wordings are read and compared.",
             ],
           },
           { t: "note", tone: "note", text: "Compare Quotes uses 2 policy checks, one for each wording. Comparing plans from our list is free." },

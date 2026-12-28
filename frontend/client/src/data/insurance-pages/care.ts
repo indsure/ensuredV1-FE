@@ -119,7 +119,7 @@ export const CARE_PAGES: InsurancePage[] = [
           head: ["Item", "What the wording says"],
           rows: [
             ["Co-payment", "As set in your schedule (for example 20% or 30%), on every claim. It rises by 10% after the eldest insured turns 71, unless you paid to waive that and joined at 70 or below."],
-            ["Hospital room", "Your schedule sets one: 1% of the sum insured a day, twin sharing, or a single private AC room. A higher room means a cut on the whole bill."],
+            ["Hospital room", "Your schedule sets one: 1% of the sum insured a day, twin sharing, or a single private AC room. A higher room also means a cut on the charges linked to it."],
             ["ICU", "2% of the sum insured a day, or no limit, as your schedule says."],
             ["Named illnesses", "Cataract, knee replacement, hernia, hysterectomy, prostate, kidney stones, heart and brain conditions, cancer, kidney complications and fractures each have a cap in the schedule."],
             ["Before and after a hospital stay", "Paid up to a rupee amount in the schedule. The wording sets no number of days."],

@@ -13,7 +13,7 @@ export const artHiddenClausesContent = `
   <p>Most claim disappointments are not caused by fraud or bad luck. They are caused by clauses the policyholder never read, buried in the fine print. Here are the ones that most often shrink a payout, and where to look for them.</p>
 
   <h3 id="room-rent">Room-rent cap and proportionate deduction</h3>
-  <p>A <a href="/learn/room-rent-cap">room-rent cap</a> limits the daily room charge, but the real sting is <a href="/learn/proportionate-deduction">proportionate deduction</a>: pick a costlier room and the insurer may scale down the entire bill, not just the room line. A large sum insured does not remove this.</p>
+  <p>A <a href="/learn/room-rent-cap">room-rent cap</a> limits the daily room charge, but the real sting is <a href="/learn/proportionate-deduction">proportionate deduction</a>: pick a costlier room and the insurer may also scale down the doctor, theatre and nursing charges, not just the room rent. A large sum insured does not remove this.</p>
 
   <h3 id="co-pay-sublimits">Co-pay and disease sub-limits</h3>
   <p><a href="/learn/co-pay">Co-pay</a> makes you share a fixed percentage of every claim. <a href="/learn/sub-limit">Sub-limits</a> cap specific treatments (like cataract or knee replacement) far below your sum insured. Both quietly reduce what you actually receive.</p>
@@ -30,7 +30,7 @@ export const artHiddenClausesContent = `
 </div>`;
 
 export const artHiddenClausesFAQs = [
-  { question: "What is the most damaging hidden clause in health insurance?", answer: "Room-rent cap combined with proportionate deduction is often the costliest, because exceeding the room limit can scale down the entire admissible bill, not just the room charge." },
+  { question: "What is the most damaging hidden clause in health insurance?", answer: "Room-rent cap combined with proportionate deduction is often the costliest, because exceeding the room limit can also scale down the doctor, theatre and nursing charges, not just the room rent." },
   { question: "Do sub-limits apply even with a large sum insured?", answer: "Yes. Sub-limits cap specific treatments regardless of your total sum insured, so a big cover can still pay only a capped amount for those procedures." },
   { question: "How do I find these clauses in my policy?", answer: "Read the policy schedule and the exclusions and sub-limits sections directly, rather than the brochure. A policy analysis tool can also surface them in plain language." },
   { question: "Can I remove a room-rent cap?", answer: "Some insurers offer a room-rent-waiver rider or plans with no capping. You can also stay within your eligible room category to avoid proportionate deduction." },

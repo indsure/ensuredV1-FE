@@ -3,7 +3,7 @@ import { motion, type Variants } from "motion/react";
 import {
   ArrowRight, Check, Lock, IndianRupee, ShieldCheck, ListChecks, Users,
   CalendarClock, Scale, FileText, MessageSquare, Bell, AlertTriangle,
-  HeartPulse, Umbrella, Car, Bike, Plane,
+  HeartPulse, Umbrella, Car, Bike, PiggyBank,
 } from "lucide-react";
 import { useState } from "react";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -182,7 +182,7 @@ function HeroPanels() {
                   { k: "home.lob_term", v: "₹1 Cr", m: "home.m_term", c: "var(--lob-life)", w: "var(--lob-life-wash)", i: Umbrella },
                   { k: "home.lob_car", v: "₹6.4 L", m: "home.m_car", c: "var(--lob-motor)", w: "var(--lob-motor-wash)", i: Car },
                   { k: "home.lob_bike", v: "₹84 K", m: "home.m_bike", c: "var(--lob-motor)", w: "var(--lob-motor-wash)", i: Bike },
-                  { k: "home.lob_travel", v: "₹42 L", m: "home.m_travel", c: "var(--lob-travel)", w: "var(--lob-travel-wash)", i: Plane },
+                  { k: "home.lob_life", v: "₹5 L", m: "home.m_life", c: "var(--lob-travel)", w: "var(--lob-travel-wash)", i: PiggyBank },
                 ].map((p) => (
                   <div
                     key={p.k}
@@ -768,7 +768,7 @@ function HowItWorks() {
                 { cls: "left-7 top-8", c: "var(--lob-health)", i: HeartPulse, d: 0 },
                 { cls: "right-8 top-7", c: "var(--lob-life)", i: Umbrella, d: 0.1 },
                 { cls: "left-10 bottom-10", c: "var(--lob-motor)", i: Car, d: 0.2 },
-                { cls: "right-9 bottom-9", c: "var(--lob-travel)", i: Plane, d: 0.3 },
+                { cls: "right-9 bottom-9", c: "var(--lob-travel)", i: PiggyBank, d: 0.3 },
               ].map((t) => (
                 <motion.span
                   key={t.cls}

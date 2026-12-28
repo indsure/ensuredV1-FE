@@ -167,7 +167,7 @@ export const DRAFTS_B: DraftPost[] = [
   <p>You agree to pay a percentage of every claim, for example 10% or 20%. <strong>The catch:</strong> on a big claim, 20% is a lot of money. A ₹10 lakh bill means ₹2 lakh from you.</p>
 
   <h3 id="room">3. A cheaper room option</h3>
-  <p>Some plans let you limit yourself to a shared or single room for a lower premium. In Niva Bupa Aspire's Room Type Modification, if you then stay in a higher room you pay 10% to 25% of the claim. <strong>The catch:</strong> a higher room can cut the whole bill in proportion, not just the room charge.</p>
+  <p>Some plans let you limit yourself to a shared or single room for a lower premium. In Niva Bupa Aspire's Room Type Modification, if you then stay in a higher room you pay 10% to 25% of the claim. <strong>The catch:</strong> a higher room can also cut the charges linked to it, not just the room rent.</p>
 
   <h3 id="multiyear">4. Pay for 2 or 3 years at once</h3>
   <p>Many wordings give a discount for paying several years up front. Narayana Arya, for example, gives 7.5% for a 2 or 3-year policy paid as one premium. <strong>The catch:</strong> more money up front, and you are tied to the plan for those years (you can still port at renewal).</p>

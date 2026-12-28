@@ -373,8 +373,8 @@ export function PolicyAuditReport({ data, hideNav = false, hideLeadCTA = false, 
             if (roomRentCapCutsClaims(roomRent)) {
                 items.push({
                     issue: "Room Rent Capping Penalty",
-                    real_world_claim_impact: roomRent.explanation || "Room rent is capped, leading to proportional deductions on all hospital bills.",
-                    quantified_oop_risk: "If your room costs more than this limit, the insurer cuts the entire bill proportionally.",
+                    real_world_claim_impact: roomRent.explanation || "Room rent is capped. A costlier room can also cut the charges linked to it, such as doctor, theatre and nursing.",
+                    quantified_oop_risk: "If your room costs more than this limit, the insurer can also cut the charges linked to the room in the same proportion.",
                     severity: roomRent.risk_level || "high",
                     source: roomRent.source,
                 });

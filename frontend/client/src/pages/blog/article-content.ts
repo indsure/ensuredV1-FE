@@ -29,7 +29,7 @@ export const article9Content = `
 
   <p><strong>Premium:</strong> what you pay, monthly or annually. Depends on age, city, sum insured, medical history. A 30-year-old in Delhi pays <strong>₹5k–₹8k/year</strong> for <strong>₹5L</strong> coverage. The same person at 50: <strong>₹12k–₹18k/year</strong>.</p>
 
-  <p><strong>Room Rent Limit:</strong> the daily cap on your hospital room. <strong>₹2k–₹5k/day</strong> is typical. Choose an <strong>₹8k/day</strong> room and you pay the extra—and that triggers a proportional deduction on ALL charges: surgery, medicines, ICU.</p>
+  <p><strong>Room Rent Limit:</strong> the daily cap on your hospital room. <strong>₹2k–₹5k/day</strong> is typical. Choose an <strong>₹8k/day</strong> room and you pay the extra, and that can also cut the charges linked to the room, such as doctor, theatre and nursing.</p>
 
   <p><strong>Co-pay:</strong> you pay X% of every claim, the insurer pays the rest. <strong>10–20%</strong> is common. Not optional.</p>
 

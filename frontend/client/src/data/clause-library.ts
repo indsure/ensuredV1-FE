@@ -51,13 +51,13 @@ export const CLAUSE_LIBRARY: ClauseEntry[] = [
     lob: "health",
     category: "Limits and sub-limits",
     shortAnswer:
-      "A room rent cap is a limit on how much your health insurer will pay per day for your hospital room. If you choose a room that costs more, you pay the difference, and in many policies the insurer also cuts every other bill in the same proportion.",
+      "A room rent cap is a limit on how much your health insurer will pay per day for your hospital room. If you choose a room that costs more, you pay the difference, and in many policies the insurer also cuts the charges linked to the room, such as doctor, theatre and nursing, in the same proportion.",
     sections: [
       {
         h2: "How a room rent cap works",
         body: [
           "Hospitals price most services by room category. A deluxe room does not just cost more per night, it usually comes with higher charges for the surgeon, nursing, and other services attached to that room class.",
-          "When your policy caps room rent (say at a fixed rupee amount or a percentage of the sum insured per day) and you pick a costlier room, most insurers apply a proportionate deduction: they scale down the entire admissible claim, not just the room charge. This is why a room rent cap can quietly shrink a claim far more than the room bill alone.",
+          "When your policy caps room rent (say at a fixed rupee amount or a percentage of the sum insured per day) and you pick a costlier room, most insurers apply a proportionate deduction: they scale down the charges linked to the room, not just the room rent. Medicines, implants and tests are not cut this way. This is why a room rent cap can quietly shrink a claim far more than the room bill alone.",
         ],
       },
       {
@@ -68,10 +68,10 @@ export const CLAUSE_LIBRARY: ClauseEntry[] = [
       },
     ],
     example:
-      "Your policy caps room rent at Rs 5,000/day but you take a Rs 10,000/day room. Because you used a room at 2x the eligible rate, the insurer may pay only half of the associated charges too. A Rs 4 lakh bill can settle at closer to Rs 2 lakh, even though your sum insured was Rs 10 lakh.",
+      "Your policy caps room rent at Rs 5,000/day but you take a Rs 10,000/day room. Because you used a room at 2x the eligible rate, the insurer may pay only half of the linked charges too. Say the bill is Rs 4 lakh: Rs 50,000 room, Rs 2.5 lakh doctor, theatre and nursing, and Rs 1 lakh medicines and tests. You could get about Rs 2.5 lakh, even with a sum insured of Rs 10 lakh.",
     mistakes: [
       "Assuming a large sum insured means no room limit. The two are separate. A Rs 10 lakh policy can still cap room rent.",
-      "Reading only the room-rent line and missing the proportionate-deduction clause that applies it to the whole bill.",
+      "Reading only the room-rent line and missing the proportionate-deduction clause that applies it to the linked charges too.",
       "Not checking whether a Room Rent Waiver rider is available to remove the cap.",
     ],
     faqs: [
@@ -1324,20 +1324,20 @@ export const CLAUSE_LIBRARY: ClauseEntry[] = [
     lob: "health",
     category: "Limits and sub-limits",
     shortAnswer:
-      "Proportionate deduction is when an insurer scales down your whole admissible claim because you chose a room above your policy's eligible category. Since many hospital charges are linked to room class, exceeding the room-rent limit can cut the entire bill in the same proportion — not just the room charge.",
+      "Proportionate deduction is when an insurer scales down the charges linked to your room because you chose one above your policy's eligible category. It can cut the doctor, theatre and nursing charges, not just the room rent.",
     sections: [
       {
         h2: "How it multiplies a room-rent overage",
         body: [
           "If your eligible room rent is a certain amount and you take a room at twice that, the insurer may treat associated charges (surgeon, nursing, procedures) as if billed at the eligible room class, paying them proportionately.",
-          "The result is a claim far smaller than expected even when your sum insured is large, because the deduction applies across the bill rather than only to the room line.",
+          "The result is a claim far smaller than expected even when your sum insured is large, because the deduction applies to every charge linked to the room, not only the room rent.",
         ],
       },
     ],
     example:
-      "Your eligible room rent is Rs 5,000/day but you pick a Rs 10,000/day room. The insurer applies proportionate deduction, and a Rs 4 lakh bill may settle closer to Rs 2 lakh even on a Rs 10 lakh policy.",
+      "Your eligible room rent is Rs 5,000/day but you pick a Rs 10,000/day room. The insurer pays only half of the room and the charges linked to it. Say the bill is Rs 4 lakh: Rs 50,000 room, Rs 2.5 lakh doctor, theatre and nursing, and Rs 1 lakh medicines and tests. You could get about Rs 2.5 lakh, even with a sum insured of Rs 10 lakh.",
     mistakes: [
-      "Upgrading the room without realising the deduction hits the whole bill.",
+      "Upgrading the room without realising the doctor, theatre and nursing charges are cut too.",
       "Not checking for a Room Rent Waiver rider or a no-capping plan.",
     ],
     faqs: [
