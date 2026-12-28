@@ -129,10 +129,10 @@ export function Header() {
           : "py-4 border-transparent bg-[var(--color-cream-main)]"
       }`}
     >
-      <div className="container-editorial flex items-center justify-between gap-6">
+      <div className="container-editorial flex items-center justify-between gap-6 lg:gap-3 xl:gap-6">
 
         {/* ─── LEFT: Logo + Nav ─── */}
-        <div className="flex items-center gap-8 xl:gap-11 min-w-0">
+        <div className="flex items-center gap-8 lg:gap-4 xl:gap-11 min-w-0">
           <Link href="/" aria-label={t("site.home_aria")} className="shrink-0">
             <img
               src="/logo.png" width={784} height={599}
@@ -141,7 +141,7 @@ export function Header() {
             />
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-1" aria-label={t("site.main_nav")}>
+          <nav className="hidden lg:flex items-center xl:gap-1" aria-label={t("site.main_nav")}>
             {navLinks.slice(0, 2).map((item) => (
               <NavLink key={item.href} {...item} active={location === item.href} />
             ))}
@@ -149,7 +149,7 @@ export function Header() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
-                  className={`group relative flex items-center gap-1 rounded-lg px-3 py-2 text-[15px] font-medium outline-none transition-colors ${
+                  className={`group relative flex items-center gap-1 whitespace-nowrap rounded-lg px-3 lg:px-2 xl:px-3 py-2 text-[15px] font-medium outline-none transition-colors ${
                     toolsActive
                       ? "text-[var(--color-teal-600)]"
                       : "text-[var(--color-text-secondary)] hover:text-[var(--color-navy-900)]"
@@ -388,7 +388,7 @@ function NavLink({ label, href, active }: { label: string; href: string; active:
   return (
     <Link
       href={href}
-      className={`relative whitespace-nowrap rounded-lg px-3 py-2 text-[15px] font-medium transition-colors ${
+      className={`relative whitespace-nowrap rounded-lg px-3 lg:px-2 xl:px-3 py-2 text-[15px] font-medium transition-colors ${
         active
           ? "text-[var(--color-teal-600)]"
           : "text-[var(--color-text-secondary)] hover:text-[var(--color-navy-900)]"
