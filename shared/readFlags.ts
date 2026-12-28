@@ -24,7 +24,7 @@ import { compareIso, parseIsoDate } from "./policyNumbers";
 import { LIC_PLANS, suggestBenefitKind } from "./licPlans";
 import { ADD_ON_FINDINGS_KEY } from "./motorAddOns";
 import { readOwnDamage } from "./motorScore";
-import { originalWords, type ReadKind } from "./readValues";
+import { amountIsIn, originalWords, type ReadKind } from "./readValues";
 
 export type CheckReason = "unread" | "missing" | "unlikely" | "before_start" | "not_confirmed";
 
@@ -185,7 +185,9 @@ export function fieldsToCheck(type: string, fields: Field[], data: Data | null |
     const end = ENDS_AFTER[type].ends.includes(f.key) ? parseIsoDate(v) : null;
     if (end?.ok && start.ok && compareIso(end.value, start.value) <= 0) { out[f.key] = "before_start"; continue; }
     const source = data.field_sources?.[f.key];
-    if (source && (source.inText === false || source.valueInExcerpt === false)) out[f.key] = "not_confirmed";
+    // The stored answer can be wrong for amounts with paise, so the words are looked at again.
+    const shown = source?.valueInExcerpt !== false || amountIsIn(source.excerpt, v);
+    if (source && (source.inText === false || !shown)) out[f.key] = "not_confirmed";
   }
   return out;
 }

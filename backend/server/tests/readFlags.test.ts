@@ -158,6 +158,13 @@ describe("doubtful", () => {
     assert.deepEqual(check("life", { ...life, ...src(true, false) }), { premium: "not_confirmed" });
   });
 
+  test("an amount with paise that is in the quoted words is not doubted, even if it was stored as a mismatch", () => {
+    const src = (excerpt: string) => ({ field_sources: { premium: { excerpt, inText: true, valueInExcerpt: false } } });
+    assert.deepEqual(check("term", { ...term, premium: 1234.56, ...src("Installment premium including GST n 1,234.56") }), {});
+    assert.deepEqual(check("term", { ...term, premium: 1234.56, ...src("Installment premium including GST n 1,334.56") }), { premium: "not_confirmed" });
+    assert.deepEqual(check("term", { ...term, premium: 1234.56, ...src("no amount here") }), { premium: "not_confirmed" });
+  });
+
   test("a value the advisor entered is not doubted, but a required blank still shows", () => {
     assert.deepEqual(check("motor", { ...motor, premium: 5, _edited: ["premium"] }), {});
     assert.deepEqual(check("motor", { ...motor, premium: null, _edited: ["premium"] }), { premium: "missing" });

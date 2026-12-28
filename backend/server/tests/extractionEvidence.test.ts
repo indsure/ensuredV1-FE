@@ -71,6 +71,12 @@ describe("source excerpts", () => {
     assert.equal(out.sum_assured.inText, false);
   });
 
+  test("an amount with paise is found in its own words", () => {
+    const line = "Installment premium including GST 1,234.56";
+    const out = checkFieldSources({ premium: 1234.56, field_sources: { premium: { excerpt: line, page: 1 } } }, line, new Set(["premium"]));
+    assert.equal(out.premium.valueInExcerpt, true);
+  });
+
   test("a date is matched in the document's own wording", () => {
     const out = checkFieldSources({
       start_date: "2018-03-15", field_sources: { start_date: { excerpt: "Date of Commencement: 15 March 2018" } },

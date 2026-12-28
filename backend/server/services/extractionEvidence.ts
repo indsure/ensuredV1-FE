@@ -20,6 +20,7 @@
  */
 
 import { addMonthsIso, compareIso, parseIsoDate, parseWholeNumber } from "../../../shared/policyNumbers";
+import { amountIsIn } from "../../../shared/readValues";
 
 export type FieldKind = "text" | "number" | "date" | "json";
 
@@ -60,7 +61,7 @@ export interface CheckedSource {
 
 function valueAppears(value: unknown, excerpt: string): boolean {
   if (value === null || value === undefined) return false;
-  if (typeof value === "number") return digits(excerpt).includes(digits(String(Math.round(value))));
+  if (typeof value === "number") return amountIsIn(excerpt, value) || digits(excerpt).includes(digits(String(Math.round(value))));
   const s = String(value);
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
     const [y, m, d] = s.split("-");

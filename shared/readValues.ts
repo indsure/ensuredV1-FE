@@ -55,6 +55,15 @@ export const isPlaceholder = (raw: unknown): boolean =>
 
 /* ── Numbers ─────────────────────────────────────────────────────────────── */
 
+/**
+ * Are these printed words showing this amount? Numbers are compared as numbers,
+ * to the rupee: rounding first and matching digits missed every amount with
+ * 50 paise or more ("6,283" is not in "6,282.81").
+ */
+export const amountIsIn = (words: unknown, value: unknown): boolean =>
+  typeof words === "string" && typeof value === "number" &&
+  (words.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).some((n) => Math.abs(Number(n.replace(/,/g, "")) - value) < 1);
+
 const YEAR_FIELDS = new Set(["policy_term_years", "premium_paying_term_years"]);
 const AGE_FIELDS = new Set(["cover_till_age", "age_at_entry"]);
 const PERCENT_FIELDS = new Set(["ncb_percent"]);

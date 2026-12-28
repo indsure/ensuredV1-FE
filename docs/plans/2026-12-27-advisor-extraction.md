@@ -108,3 +108,31 @@ Number and date fields only. Right / wrong / blank. Text fields are not changed 
 agent lists, 3 password-locked PDFs, 2 files named .pdf that hold JSON, 1 made-up goods-carrier file
 that is a transporter's liability policy, 1 cleaned scooter sample with no figures in it. The Tata
 AIG car sample is pages 5 and 12 of 12 only. One made-up term file prints no premium after tax.
+
+## 28 December 2026: flag fix on beta, record check, and the accuracy test on hold
+
+**Flags**
+- Required fields now depend on the plan type. Pension plans are not asked for a sum assured, a term or a maturity date.
+- A maturity date that an old Jeevan Anand bond does not print shows "Not printed in document". It is not calculated.
+- Amounts with paise were compared after rounding, so 16 of 59 saved term policies showed "Please check" on a premium that was right. Amounts are now compared as numbers. Saved term policies with a flag: 20 before, 4 after.
+- Beta and the live site share one server, and the server half of this branch is not released. On beta the flags work. Reading a new file, saving it and reading it again still use the live server's older code. The wording that promises corrections are kept is held back with `REREAD_KEEPS_EDITS`.
+
+**Saved motor policies, read-only:** 70 checked, 1 suspicious (IDV of 0, and a two-year period on own-damage cover). None had a premium under 100 or an end date before the start.
+
+**Accuracy with the current prompts: not measured.** The founder withdrew the Gemini permission before any call was made. The prompts are unchanged, because they were to be measured first.
+
+What could be checked without it, on nine real motor policies from six insurers:
+
+| Check | Result |
+|---|---|
+| Printed values found in the text we extract | 7 policies with text: all found. 2 scans: no text at all |
+| Printed numbers and dates turned into the right value by our code | 75 of 75 |
+| Flags raised when every value is right | none |
+
+This does not show how often the reader picks the wrong value. Only the full test does.
+
+**Set aside, unopened:** one SBI General car, one Zuno scan and one Go Digit two-wheeler scan. Go Digit's cleaned car sample stays out of prompt writing too.
+
+**Answer key:** typed by eye from page pictures, kept outside the repo, not yet checked by a person.
+
+**Cost log:** `GEMINI_PRICE_INPUT_PER_M` and `GEMINI_PRICE_OUTPUT_PER_M` are not set, so every call is logged at $0 and `GEMINI_DAILY_USD_CEILING` can never trip.
