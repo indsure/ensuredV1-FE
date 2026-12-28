@@ -12,7 +12,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { auditShareBody, publicReportBody, shareSafeReport, SHARE_KEEP } from "../services/shareReport";
+import { auditShareBody, publicReportBody, shareSafeAddOns, shareSafeReport, SHARE_KEEP } from "../services/shareReport";
+import { detectMotorAddOns } from "../../../shared/motorAddOns";
+import { scoreMotorPolicy } from "../../../shared/motorScore";
 
 const AGENT = "6f1c2a9e-1111-4bbb-8ccc-0123456789ab";
 const POLICY = "a7d3e5f1-2222-4ddd-9eee-ba9876543210";
@@ -170,4 +172,71 @@ test("GET /api/public-report/:uuid answers with publicReportBody", () => {
   const h = handler("/api/public-report/:uuid");
   assert.ok(h.includes("publicReportBody("), "public report route must use publicReportBody");
   assert.ok(!h.includes("stripInternal("), "stripInternal keeps __companions; not for a public route");
+});
+
+/* Motor share links: the add-on scan is sent cut down to what the page draws. */
+const CAR = { policy_number: "D123456789", vehicle_registration_no: "XX01AB1234", engine_number: "ENG0012345", chassis_number: "MAT00000000000001", coverage_type: "Package" };
+function storedScan(): any {
+  const scan: any = detectMotorAddOns(
+    "Certificate of insurance cum policy schedule for a private car. ".repeat(4) +
+      "Basic Own Damage 10,000.00  Premium for Add-ons  1 ) Depreciation Protect   ₹   2500.00  2 ) Engine Protect   ₹   500.00  Subtotal (additions)   ₹   3000.00  Net Premium 13,000.00",
+  );
+  scan.unrecognisedDeclared = ["Policy No: D123456789", "CKYC No. 30012345678901", "Previous Policy No 0099887766"];
+  scan.otherCovers = [{ id: "smart_saver", label: "Smart Saver", state: "present", evidence: "Smart Saver", amount: 100 }];
+  return scan;
+}
+
+test("a shared motor policy never sends the lines the reader could not name", () => {
+  const stored = storedScan();
+  const sent = shareSafeAddOns(stored, CAR)!;
+  const wire = JSON.stringify(sent);
+  for (const secret of ["D123456789", "CKYC", "30012345678901", "Previous Policy", "0099887766"]) {
+    assert.ok(!wire.includes(secret), `${secret} must not be sent`);
+  }
+  assert.deepEqual(sent.unrecognisedDeclared, []);
+  assert.equal(stored.unrecognisedDeclared.length, 3, "stored scan untouched");
+});
+
+test("the shared card still draws the same covers, amounts and score", () => {
+  const stored = storedScan();
+  const sent = shareSafeAddOns(stored, CAR)!;
+  assert.ok(stored.present >= 2, "the made-up policy has add-ons to compare");
+  assert.deepEqual(sent.findings, stored.findings);
+  assert.deepEqual(sent.otherCovers, stored.otherCovers);
+  assert.deepEqual(sent.pricedLines, stored.pricedLines);
+  assert.deepEqual(sent.arithmetic, stored.arithmetic);
+  assert.deepEqual(sent.reconciliation, stored.reconciliation);
+  for (const k of ["version", "vehicleClass", "scannedAt", "declaredListFound", "present", "applicable", "addOnTotal"] as const) {
+    assert.deepEqual(sent[k], stored[k] ?? null, k);
+  }
+  assert.deepEqual(scoreMotorPolicy(sent as any, "Package"), scoreMotorPolicy(stored, "Package"));
+});
+
+test("a field added to the scan later stays private until it is allowed", () => {
+  const stored = storedScan();
+  stored.sourceText = "Mobile 9876543210";
+  stored.findings[0].page = "Mobile 9876543210";
+  assert.ok(!JSON.stringify(shareSafeAddOns(stored, CAR)).includes("9876543210"));
+});
+
+test("a quoted line that holds the policy's own numbers is left out, the cover is kept", () => {
+  const stored = storedScan();
+  const i = stored.findings.findIndex((f: any) => f.state === "present");
+  stored.findings[i].evidence = 'Listed by the insurer as opted: "Policy No: D 123456789 Key Protect"';
+  stored.pricedLines.push({ name: "Reg XX-01-AB-1234", uin: null, amount: 1 });
+  const sent = shareSafeAddOns(stored, CAR)!;
+  assert.equal(sent.findings[i].state, "present");
+  assert.equal(sent.findings[i].evidence, null);
+  assert.equal(sent.pricedLines.length, stored.pricedLines.length - 1);
+});
+
+test("no scan, or one that is not a scan, sends nothing", () => {
+  for (const v of [null, undefined, "x", {}, { findings: "x" }]) assert.equal(shareSafeAddOns(v, CAR), null);
+  assert.equal(shareSafeAddOns(storedScan(), null)!.findings.length, storedScan().findings.length);
+});
+
+test("GET /api/shared/report/:shareToken sends the motor scan only through shareSafeAddOns", () => {
+  const h = handler("/api/shared/report/:shareToken");
+  assert.ok(h.includes("shareSafeAddOns("), "share route must cut the scan down");
+  assert.equal(h.split("ADD_ON_FINDINGS_KEY").length - 1, 1, "the stored scan is read once, inside shareSafeAddOns");
 });

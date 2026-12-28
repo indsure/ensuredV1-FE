@@ -27,7 +27,7 @@ import { AGENT_TABLES, INDIVIDUAL_TABLES, ownsStoragePath, selectForTable, type 
 import { estimateZipBytes, exportReadme, planExportFiles } from "./services/accountExport";
 import { createZipWriter } from "./services/zipStream";
 import { companionUrls, listFolder } from "./services/storageWalk";
-import { auditShareBody, publicReportBody } from "./services/shareReport";
+import { auditShareBody, publicReportBody, shareSafeAddOns } from "./services/shareReport";
 import { scoreFromExtractedData } from "../../shared/motorScore";
 import { readsWithCare } from "../../shared/readValues";
 import { ADD_ON_FINDINGS_KEY } from "../../shared/motorAddOns";
@@ -6760,10 +6760,11 @@ export async function registerRoutes(
          (see shared/dataEntryShare.ts). Policy, engine, chassis and registration
          numbers, nominees, life assured, travellers and site addresses never
          leave this function. The motor add-on scan rides along because it is the
-         substance of a motor policy, and it holds no personal data — it is a
-         list of cover names with the document line each was read from. */
+         substance of a motor policy, cut down to what the page draws: the stored
+         one also keeps lines the reader could not name, and those can hold the
+         customer's details (shareSafeAddOns). */
       if (details) {
-        const addOns = (client.extracted_data as any)?.[ADD_ON_FINDINGS_KEY] ?? null;
+        const addOns = shareSafeAddOns((client.extracted_data as any)?.[ADD_ON_FINDINGS_KEY], client.extracted_data);
         return res.json({
           kind: "data_entry",
           insurance_type: details.type,
