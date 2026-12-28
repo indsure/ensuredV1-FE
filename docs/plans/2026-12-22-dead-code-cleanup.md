@@ -116,3 +116,15 @@ Independent critic, 2026-12-22, on ab2a95c5. Verdict: safe to push, no blocker. 
 - Every prerendered page has the same content as the build of 3c059bde. The only public files gone are the PDF, three images and ten help screenshots in section 4.
 - Demo portal: 34 addresses in English and 14 in Hindi open with no page errors.
 - Not repeated: the admin app build. Its files are the same as in the first candidate.
+
+## 12. Rebuilt on new main (2026-12-28)
+
+`main` moved to 2905713a (LIC delete, motor and term reading, share link fix, heading and blog fixes), so the candidate was rebuilt as `release/prod-cleanup-2026-12-28`: the same commits, no conflicts. Not pushed.
+
+- The newer `main` commits touch none of the 101 deleted files, and use none of the 84 removed translations or 12 removed endpoints.
+- Backend tests 1378 pass, 0 fail, 1 skipped. Bot tests 399 pass. Backend and bot type checks, guard, env-contract and production build pass. Frontend has the same 2 known type errors.
+- Every prerendered page matches a build of 2905713a. The sitemap has the same addresses with newer dates. The only public files gone are the 14 in section 4.
+- All 214 public pages open at phone width with no script errors. Demo portal: 32 pages in English and Hindi show the same text in both builds, with no errors.
+- Server web log 17 to 24 Dec onwards: no calls to the endpoints checked, apart from our own four tests on 28 Dec.
+- Before the push, `main` moved once more to a4a93def (security headers, two files, no overlap). Rebased, and tests, type checks, build and page comparison repeated.
+- Not repeated: the admin app build (its folder is identical to the one on beta) and the old-server/new-server comparison. The server step still needs its own start-up test.
