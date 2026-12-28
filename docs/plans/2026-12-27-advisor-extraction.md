@@ -152,5 +152,5 @@ An advisor's SBI General car policy printed three add-ons, each answered "Yes", 
 - A "Yes" beside a name we do not know is shown under its printed name, and nothing on that policy is then called absent.
 - A motor score is no longer built only from what was found: five add-ons of nine would have come out as 100. HDFC ERGO and ICICI car schedules show their add-ons and no score.
 - The two scans on hand have no text, so they were not checked.
-- The detector runs on the server when a policy is read. Nothing changes for advisors until the server is released, and saved policies need reading again.
+- The detector runs on the server when a policy is read. Released on 28 December 2026, on its own: `main` 595f7240, `pr-6` 69caf977, and the two shared files on the server. The rest of the server half of this branch is still not released. Saved policies keep their old card until they are read again.
 - Of 61 saved motor policies with an add-on card, 38 show none found and none ruled out, 25 of them ACKO. Whether those policies carry add-ons is not known: their PDFs were not opened.
