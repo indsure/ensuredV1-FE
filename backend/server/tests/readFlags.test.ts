@@ -170,3 +170,44 @@ describe("doubtful", () => {
     assert.deepEqual(check("motor", { ...motor, premium: null, _edited: ["premium"] }), { premium: "missing" });
   });
 });
+
+describe("values whose shape is wrong", () => {
+  test("a 17-character chassis number never has I, O or Q", () => {
+    assert.equal(check("motor", { ...motor, chassis_number: "MA1IXXAAA1XX00000" }).chassis_number, "letters");
+    assert.deepEqual(check("motor", { ...motor, chassis_number: "MA11XXAAA1XX00000" }), {});
+    // Older and imported vehicles have other lengths: no rule to apply.
+    assert.deepEqual(check("motor", { ...motor, chassis_number: "OLD-IO-12345" }), {});
+  });
+
+  test("a no-claim bonus is one of the usual steps", () => {
+    assert.equal(check("motor", { ...motor, ncb_percent: 30 }).ncb_percent, "bonus");
+    for (const n of [0, 20, 25, 35, 45, 50]) assert.deepEqual(check("motor", { ...motor, ncb_percent: n }), {}, String(n));
+  });
+
+  test("not once the advisor has changed the box", () => {
+    assert.deepEqual(check("motor", { ...motor, ncb_percent: 30, chassis_number: "MA1IXXAAA1XX00000", _edited: ["ncb_percent", "chassis_number"] }), {});
+  });
+});
+
+describe("own damage and third party ending on different days", () => {
+  test("a bundled policy asks for both end dates", () => {
+    assert.deepEqual(check("motor", { ...motor, coverage_type: "Bundled" }), { od_expiry_date: "missing", tp_expiry_date: "missing" });
+    assert.deepEqual(check("motor", { ...motor, coverage_type: "Bundled", od_expiry_date: "2027-03-25", tp_expiry_date: "2031-03-25" }), {});
+  });
+
+  test("a period over a year asks when the own-damage cover ends", () => {
+    const long = { ...motor, policy_expiry_date: "2031-03-25" };
+    assert.deepEqual(check("motor", long), { od_expiry_date: "missing" });
+    // Three years of both covers is sold too. With the date there, nothing to ask.
+    assert.deepEqual(check("motor", { ...long, od_expiry_date: "2031-03-25" }), {});
+    assert.deepEqual(check("motor", { ...long, coverage_type: "Standalone Third Party", idv: 0 }), {});
+  });
+});
+
+describe("the second look at the document text", () => {
+  test("its doubts are shown until the advisor changes the box", () => {
+    const d = { ...motor, chassis_number: null, _doubts: { premium: "not_confirmed", chassis_number: "missing" } };
+    assert.deepEqual(check("motor", d), { premium: "not_confirmed", chassis_number: "missing" });
+    assert.deepEqual(check("motor", { ...d, _edited: ["premium", "chassis_number"] }), {});
+  });
+});

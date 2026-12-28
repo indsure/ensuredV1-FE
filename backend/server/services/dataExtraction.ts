@@ -20,6 +20,7 @@ import { valuationDateIso } from "../../../shared/policyNumbers";
 import { EDITED_KEY } from "./policyValueStore";
 import { NO_DETAILS_MESSAGE, parseReply, readField, readsWithCare } from "../../../shared/readValues";
 import { labelsNotInText, NOT_PRINTED_KEY } from "../../../shared/readFlags";
+import { DOUBTS_KEY, doubtsFromText } from "../../../shared/textCheck";
 import { checkFieldSources, coerceLegacy, fillNextPremiumDate } from "./extractionEvidence";
 
 export interface ExtractionResult {
@@ -131,6 +132,9 @@ export async function extractStructuredData(
   if (careful) {
     const absent = labelsNotInText(type, data, policyText);
     if (absent.length) data[NOT_PRINTED_KEY] = absent;
+    // The second look: which values the document's own text does not bear out.
+    const doubts = doubtsFromText(type, data, policyText);
+    if (Object.keys(doubts).length) data[DOUBTS_KEY] = doubts;
   }
 
   if (opts?.fromScan) data.read_from_scan = true;

@@ -27,6 +27,7 @@
 import { parseIsoDate, parseRupees, valuationDateIso } from "../../../shared/policyNumbers";
 import { NOT_PRINTED_KEY, tooSmall } from "../../../shared/readFlags";
 import { readField, readNumber, readsWithCare } from "../../../shared/readValues";
+import { DOUBTS_KEY } from "../../../shared/textCheck";
 import { fillNextPremiumDate } from "./extractionEvidence";
 import { EXTRACTION_FIELDS, isDataEntryType, mergeExtractedData } from "./extractionFields";
 
@@ -39,7 +40,7 @@ export const EVIDENCE_KEY = "value_evidence";
 export const EDITED_KEY = "_edited";
 /** What a later reading found where the advisor's own value was kept. */
 export const REREAD_KEY = "_reread";
-const OUR_KEYS = new Set(["_rev", "_unparsed", EDITED_KEY, REREAD_KEY, NOT_PRINTED_KEY]);
+const OUR_KEYS = new Set(["_rev", "_unparsed", EDITED_KEY, REREAD_KEY, NOT_PRINTED_KEY, DOUBTS_KEY]);
 const MAX_BODY_BYTES = 512 * 1024;
 const MAX_JSON_FIELD_BYTES = 64 * 1024;
 const MAX_EVIDENCE_RECORDS = 400;

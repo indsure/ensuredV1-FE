@@ -154,3 +154,41 @@ An advisor's SBI General car policy printed three add-ons, each answered "Yes", 
 - The two scans on hand have no text, so they were not checked.
 - The detector runs on the server when a policy is read. Released on 28 December 2026, on its own: `main` 595f7240, `pr-6` 69caf977, and the two shared files on the server. The rest of the server half of this branch is still not released. Saved policies keep their old card until they are read again.
 - Of 61 saved motor policies with an add-on card, 38 showed none found and none ruled out. Their PDFs were read on 28 December, without Gemini, and nothing was changed: 26 are made-up test documents (25 under ACKO's name, 1 under an invented insurer), 10 are real policies with no add-ons, and 2 are real policies whose add-ons are missing from the card (SBI General, 3; Tata AIG, 3 covers outside the checklist, saved before the October fix). The current code reads both correctly. The 23 cards that do show add-ons were not checked for a missing one.
+
+## 28 December 2026, later: the other add-on cards, and a second look at every value
+
+The document reader was not run. Everything below is code reading text we already have.
+
+**Add-on cards already showing add-ons: 23 checked against their PDFs.** 14 right. 2 wrong (Go Digit: two covers
+printed on page 2 were shown as "Not on this policy"). 7 incomplete: Tata AIG 5 (one or two covers left out, and the
+printed prices not picked up), Royal Sundaram electric 1, ICICI Lombard car 1. New Zuno files would have been read
+as having none.
+
+**Add-on reader** (`shared/motorAddOns.ts`): Zuno's numbered table, Go Digit's list over a page break, Tata AIG codes
+with a space and limits before the price, roadside assistance after Tata's total, Royal Sundaram electric, ICICI
+Lombard rows from a scan. A list we cannot see the end of, or with a row we cannot name, proves nothing absent.
+
+**What is saved today, against the PDFs.** 17 real motor policies with text: every saved value is printed in its
+document, and premium, IDV, bonus and dates carry the right label. This is not all reader accuracy: most of one
+account has no logged read, so those values were put in another way. Policies with a logged read: 9 different ones.
+Wrong on those: end date (one two-wheeler policy, read several times, 2026 on some copies and 2030 on others), and on
+scans the bonus, a chassis number and an engine number. One chassis number left blank.
+
+Term: 53 files, all made up. Every value with a label we could match was right; 2 end dates blank. **We hold no real
+term policy in the saved set, so nothing here says how term reads a real one.**
+
+**Second look** (`shared/textCheck.ts`, stored as `_doubts`): each number, date and amount must be in the document
+text; the premium must not be the figure before GST; the bonus must be one printed as this year's; an empty chassis or
+engine box is marked when the document has the label. Shape rules in `readFlags.ts` also work on policies saved
+before: a 17-character chassis number with I, O or Q, an unusual bonus, and a two-date policy without its dates.
+
+| | Motor | Term |
+|---|---|---|
+| Policies checked | 51 (25 real, 17 of them different) | 53 (made up) |
+| Right values marked by mistake | 0 | 0 |
+| Wrong values planted, and marked | 379 of 391 | 207 of 210 |
+
+Limits: a letter misread in a scan's text agrees with itself, so only the shape rules can catch it. The rules were
+written while looking at these files, so a new insurer can still print something new. Extra cost per policy: $0.
+
+Not released. The second look runs on the server and needs the unreleased server half of this branch.

@@ -6,27 +6,39 @@
  * changed.
  *
  * A flag is a request to look, not a statement that the value is wrong. It says
- * why, in one of five ways:
+ * why, in one of these ways:
  *
  *  - unread        the document has something here we could not turn into a value
  *  - missing       a field this kind of policy has, and we did not find it
  *  - unlikely      an amount too small to be real (0, or 0.5 from the old cleaner)
  *  - before_start  an end date that is not after the start date
  *  - not_confirmed the words the reader quoted are not in the document, or do
- *                  not contain the value (term and life only for now)
+ *                  not contain the value (term and life), or the second look at
+ *                  the document text did not find it (motor and term, textCheck)
+ *  - letters       a chassis number with a letter chassis numbers never have
+ *  - bonus         a no-claim bonus that is not one of the usual steps
  *
  * A field the policy has but its document does not print is not a flag: there is
  * nothing to check. `notPrinted` lists those, and the page says so plainly. The
  * value is never worked out for the advisor.
  */
 
-import { compareIso, parseIsoDate } from "./policyNumbers";
+import { compareIso, daysBetweenIso, parseIsoDate } from "./policyNumbers";
 import { LIC_PLANS, suggestBenefitKind } from "./licPlans";
 import { ADD_ON_FINDINGS_KEY } from "./motorAddOns";
 import { readOwnDamage } from "./motorScore";
 import { amountIsIn, originalWords, type ReadKind } from "./readValues";
+import { DOUBTS_KEY } from "./textCheck";
 
-export type CheckReason = "unread" | "missing" | "unlikely" | "before_start" | "not_confirmed";
+export type CheckReason = "unread" | "missing" | "unlikely" | "before_start" | "not_confirmed" | "letters" | "bonus";
+
+/** A full chassis number has 17 characters and never the letters I, O or Q: a scan's 1 or 0 was misread. */
+const oddChassis = (v: unknown): boolean => {
+  const s = String(v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return s.length === 17 && /[IOQ]/.test(s);
+};
+/** The no-claim bonus steps in the Indian motor tariff. */
+const BONUS_STEPS = [0, 20, 25, 35, 45, 50];
 
 type Data = Record<string, any>;
 type Field = { key: string; type: ReadKind };
@@ -55,6 +67,19 @@ export function isThirdPartyOnly(data: Data): boolean {
   const own = readOwnDamage(data[ADD_ON_FINDINGS_KEY], data.coverage_type);
   if (own !== "unknown") return own === "not_covered";
   return /third[\s-]*party|\btp\b|\bact\b|liability/i.test(words(data.coverage_type));
+}
+
+/**
+ * Own damage and third party ending on different days. The renewal is the
+ * own-damage one, so without that date a policy can be chased years late: one
+ * scooter policy was saved as ending in the year its third-party cover does.
+ */
+function endDatesNeeded(data: Data): string[] {
+  if (isThirdPartyOnly(data)) return [];
+  if (/\bbundl/i.test(words(data.coverage_type, data.plan_name))) return ["od_expiry_date", "tp_expiry_date"];
+  const start = parseIsoDate(data.policy_start_date);
+  const end = parseIsoDate(data.policy_expiry_date);
+  return start.ok && end.ok && daysBetweenIso(start.value, end.value) > 400 ? ["od_expiry_date"] : [];
 }
 
 /** One premium, paid once: no paying term and no frequency to ask for. */
@@ -102,6 +127,7 @@ export function requiredFields(type: string, data: Data): string[] {
     if (!isThirdPartyOnly(data)) out.push("idv");
     // A bundled policy prints one end date per cover and no single one.
     if (blank(data.od_expiry_date) || blank(data.tp_expiry_date)) out.push("policy_expiry_date");
+    out.push(...endDatesNeeded(data));
     return out;
   }
   if (type !== "term" && type !== "life") return [];
@@ -171,13 +197,14 @@ export function fieldsToCheck(type: string, fields: Field[], data: Data | null |
   const absent = notPrinted(type, fields, data);
   const edited = new Set<string>(Array.isArray(data._edited) ? data._edited : []);
   const start = parseIsoDate(data[ENDS_AFTER[type].start]);
+  const doubts: Record<string, unknown> = data[DOUBTS_KEY] && typeof data[DOUBTS_KEY] === "object" ? data[DOUBTS_KEY] : {};
 
   for (const f of fields) {
     if (f.type === "json") continue;
     const v = data[f.key];
     if (originalWords(f.key, f.type, data) !== null) { if (!skip.includes(f.key)) out[f.key] = "unread"; continue; }
     if (blank(v)) {
-      if (required.includes(f.key) && !absent.includes(f.key)) out[f.key] = "missing";
+      if ((required.includes(f.key) && !absent.includes(f.key)) || (doubts[f.key] === "missing" && !edited.has(f.key))) out[f.key] = "missing";
       continue;
     }
     if (edited.has(f.key)) continue; // the advisor has already looked at this one
@@ -187,7 +214,10 @@ export function fieldsToCheck(type: string, fields: Field[], data: Data | null |
     const source = data.field_sources?.[f.key];
     // The stored answer can be wrong for amounts with paise, so the words are looked at again.
     const shown = source?.valueInExcerpt !== false || amountIsIn(source.excerpt, v);
-    if (source && (source.inText === false || !shown)) out[f.key] = "not_confirmed";
+    if (source && (source.inText === false || !shown)) { out[f.key] = "not_confirmed"; continue; }
+    if (type === "motor" && f.key === "chassis_number" && oddChassis(v)) { out[f.key] = "letters"; continue; }
+    if (type === "motor" && f.key === "ncb_percent" && !BONUS_STEPS.includes(Number(v))) { out[f.key] = "bonus"; continue; }
+    if (doubts[f.key] === "not_confirmed") out[f.key] = "not_confirmed";
   }
   return out;
 }

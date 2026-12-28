@@ -570,3 +570,79 @@ describe("ICICI Lombard car: a column of names, then a column of amounts", () =>
         assert.equal(scan(icici("5000 2000 800 800 400 0  9000")).present, 0);
     });
 });
+
+const priced = (s: AddOnScan) => [...s.findings.filter((f) => f.state === "present"), ...(s.otherCovers ?? [])].map((f) => [f.id, f.amount]);
+
+describe("Zuno: numbered add-ons and their sum", () => {
+    const zuno = (rows: string, sum: string) =>
+        `${PAD}A. Own Damage  Base Premium on Vehicle and Accessories   ₹   5000.00  Total   ₹   5000.00  Premium for Add-ons  ${rows}  Subtotal (additions)   ₹   ${sum}  Total own damage premium   ₹   9000.00  Package premium (A+B)   ₹   12000.00`;
+    const ROWS = "1 ) Depreciation Protect   ₹   2500.00  2 ) Invoice Value Protect   ₹   800.00  3 ) Key and Locks Protect   ₹   200.00  4 ) Consumable Expenses Protect   ₹   300.00  5 ) Engine Protect   ₹   100.00  6 ) Road Side Assistance   ₹   100.00";
+
+    test("reads every row with its price, and what is left out was not bought", () => {
+        const s = scan(zuno(ROWS, "4000.00"));
+        assert.deepEqual(priced(s), [
+            ["zero_depreciation", 2500], ["consumables", 300], ["roadside_assistance", 100],
+            ["return_to_invoice", 800], ["engine_protect", 100], ["key_replacement", 200],
+        ]);
+        assert.equal(find(s, "tyre_protect").state, "absent_proven");
+        assert.equal(s.addOnTotal, 4000);
+    });
+
+    test("rows that do not add up, or one we cannot name, prove nothing absent", () => {
+        assert.equal(find(scan(zuno(ROWS, "4400.00")), "tyre_protect").state, "not_found");
+        const odd = scan(zuno(`${ROWS}  7 ) Garage Cash Protect   ₹   400.00`, "4400.00"));
+        assert.equal(find(odd, "tyre_protect").state, "not_found");
+        assert.ok(odd.otherCovers!.some((o) => o.label === "Garage Cash Protect"));
+    });
+
+    test("the same table from a scan", () => {
+        const s = scan(`${PAD}\nPremium for Add-ons | | Add: |\n1 ) Depreciation Protect | ₹ 2500.00 | PA |\n2 ) Engine Protect | ₹ 500.00 | Legal Liability |\nSubtotal (additions) | ₹ 3000.00 | Total | ₹ 270.00\n`);
+        assert.deepEqual(priced(s), [["zero_depreciation", 2500], ["engine_protect", 500]]);
+    });
+});
+
+describe("Go Digit: the list runs over the page", () => {
+    const row = (name: string, code: string) => `Digit Private Car ${name}   Cover Only 1 Claims Per Year   IRDAN000RP0001V01201718/${code}V01201718  `;
+    const FOOT = `Go Digit General Insurance Ltd. ${"registered office address line, corporate identity number and contact details. ".repeat(11)}\nSchedule/Certificate  Go Digit General Insurance Ltd.  Digit Private Car Policy  `;
+    const digit = (after: string, end = "YOUR VEHICLE DETAILS  RTO Location   Town") =>
+        `${PAD}Optional Cover   Optional Coverage Details   UIN  ${row("Consumable Cover", "A0008")}${row("Breakdown Assistance", "A0014")}${row("Engine and Gear Box Protect", "A0010")}${row("Parts Depreciation Protect", "A0009")}${FOOT}${after}${end}`;
+
+    test("covers on the next page are found, not called absent", () => {
+        const s = scan(digit(row("Loss of Personal Belongings", "A0069") + row("Key & Lock Protect", "A0068")));
+        assert.equal(find(s, "personal_belongings").state, "present");
+        assert.equal(find(s, "key_replacement").state, "present");
+        assert.equal(s.present, 6);
+        assert.equal(find(s, "tyre_protect").state, "absent_proven");
+    });
+
+    test("no sight of the end, or a row we cannot name, proves nothing absent", () => {
+        assert.equal(find(scan(digit("", "")), "key_replacement").state, "not_found");
+        assert.equal(find(scan(digit(row("Something New", "A0099"))), "key_replacement").state, "not_found");
+    });
+});
+
+describe("Tata AIG: codes with a space, limits before the price, roadside after the total", () => {
+    const s = scan(`${PAD}Total Own Damage Premium (A)   ₹   2000.00  Section - I Add-On Covers  (Add) Depreciation Reimbursement (TA 01)   ₹   1500.00  (Add) Loss of personal belongings (TA 09)  Sum Insured: 10000  ₹   150  ` +
+        `(Add) Emergency transport and hotel expenses (TA 10)  Any One Accident : 5000  Any One Year : 10000  ₹   150  (Add) Key Replacement (TA 15)  Sum Insured: 25000per occurrence limit 50% of SI  ₹   300  (Add) Electric Surge Secure (TA 29)   ₹   900  ` +
+        `Total Add on Premium (B)   ₹   3000  Others  Add: Road Side Assistance (TA 19)   ₹   110.00  Total Others (C)   ₹   110.00`);
+
+    test("every cover has its own price", () => {
+        assert.deepEqual(priced(s), [
+            ["zero_depreciation", 1500], ["roadside_assistance", 110], ["key_replacement", 300], ["personal_belongings", 150],
+            ["emergency_transport", 150], ["electric_surge", 900],
+        ]);
+    });
+});
+
+describe("other rows that were missed", () => {
+    test("Royal Sundaram, electric car: EV Protect is named and the bonus is taken off", () => {
+        const s = scan(`${PAD}A - OWN DAMAGE   Premium in  Basic premium on Vehicle   5000  ADD:  Add: Addon Coverages Depreciation Waiver ( IRDAN100RP0001V01201920 /A0003V01201920 ) 2000 EV Protect Cover (Cover 1 & Cover 2) ( IRDAN100RP0001V01201920/A0026V01202425 ) 1500  Less  Deduct 20% No Claim Bonus   -1000 Add: TOTAL OWN DAMAGE PREMIUM (A)   7500`);
+        assert.deepEqual(priced(s), [["zero_depreciation", 2000], ["ev_protect", 1500]]);
+        assert.deepEqual(s.reconciliation, { named: 3500, ncb: -1000, unexplained: 0 });
+    });
+
+    test("ICICI Lombard from a scan: one cover to a row", () => {
+        const s = scan(`${PAD}\nBasic OD Premium | 500 | Basic Third Party Liability | 3000\nIL Smart Assist | 1000 | Total | 3000\nSmart Saver | 100 | Legal Liability to Paid Driver | 50\nSub Total | 1600 | Sub-Total | 50\nTotal Own Damage Premium(A) | 1600 | Total Liability Premium(B) | 3050\n`);
+        assert.deepEqual(priced(s), [["il_smart_assist", 1000], ["smart_saver", 100]]);
+    });
+});

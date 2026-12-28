@@ -51,6 +51,21 @@ describe("motor", () => {
   });
 });
 
+describe("the second look", () => {
+  const doc = `${"Certificate of insurance cum policy schedule for a private car. ".repeat(4)}Policy No. POL/1/22  Registration No. XX01AB1234
+    IDV 5,00,000  NCB (%) 20  Period 26/03/2026 to 25/03/2027  Third party to 25/03/2029  Net Premium 10,462.29  GST 1,883.21  Total 12,345.50`;
+
+  test("a read that agrees with the document stores no doubts", async () => {
+    assert.equal((await readWith("motor", motorAsPrinted, doc)).data!._doubts, undefined);
+  });
+
+  test("the premium before GST is stored as read, and marked", async () => {
+    const d = (await readWith("motor", { ...motorAsPrinted, premium: "10,462.29" }, doc)).data!;
+    assert.equal(d.premium, 10462.29);
+    assert.deepEqual(d._doubts, { premium: "not_confirmed" });
+  });
+});
+
 describe("term and life", () => {
   test("years with the word printed, and a slash start date", async () => {
     const r = await readWith("life", {
