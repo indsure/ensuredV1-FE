@@ -6,7 +6,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { fieldsToCheck, isSinglePremium, isThirdPartyOnly, isWholeLife } from "../../../shared/readFlags";
+import { fieldsToCheck, isPension, isSinglePremium, isThirdPartyOnly, isWholeLife, labelsNotInText, notPrinted } from "../../../shared/readFlags";
 import { EXTRACTION_FIELDS } from "../services/extractionFields";
 
 const check = (type: "motor" | "term" | "life" | "travel", data: Record<string, any> | null) =>
@@ -81,14 +81,54 @@ describe("policies that do not have a field", () => {
   test("LIC whole-life plans whose name does not say so may leave the term and maturity date off", () => {
     const bare = { ...life, policy_term_years: null, maturity_date: null };
     for (const plan_name of ["LIC's Jeevan Tarang Policy (With Profits)", "JEEVAN UMANG"]) assert.deepEqual(check("life", { ...bare, plan_name }), {}, plan_name);
-    assert.deepEqual(check("life", { ...bare, plan_name: "Jeevan Anand" }), { policy_term_years: "missing", maturity_date: "missing" });
+    assert.deepEqual(check("life", { ...bare, plan_name: "Jeevan Labh" }), { policy_term_years: "missing", maturity_date: "missing" });
     assert.deepEqual(check("life", { ...life, plan_name: "Jeevan Umang", maturity_date: "2008-03-15" }), { maturity_date: "before_start" });
+  });
+
+  test("a pension plan needs no sum assured, term, frequency or maturity date", () => {
+    const pension = { ...life, sum_assured: null, premium_frequency: null, policy_term_years: null, premium_paying_term_years: null, maturity_date: null };
+    for (const plan_name of ["LIC's New Jeevan Shanti", "Jeevan Akshay-VI", "Some Immediate Annuity Plan", "Some Pension Plus", "Click to Retire"]) {
+      assert.equal(isPension({ plan_name }), true, plan_name);
+      assert.deepEqual(check("life", { ...pension, plan_name }), {}, plan_name);
+    }
+    assert.deepEqual(check("life", { ...pension, plan_name: "Saral Pension", premium: null }), { premium: "missing" });
+    for (const plan_name of ["Marriage Endowment / Educational Annuity Plan", "Jeevan Anand", "Jeevan Labh", "Lifetime Income Plan", null]) assert.equal(isPension({ plan_name }), false, String(plan_name));
   });
 
   test("a bundled motor policy with both end dates needs no single one", () => {
     const both = { ...motor, policy_expiry_date: null, od_expiry_date: "2027-03-25", tp_expiry_date: "2029-03-25" };
     assert.deepEqual(check("motor", both), {});
     assert.deepEqual(check("motor", { ...both, od_expiry_date: null }), { policy_expiry_date: "missing" });
+  });
+});
+
+describe("not printed in the document", () => {
+  const F = EXTRACTION_FIELDS.life;
+  const gone = (data: Record<string, any>) => notPrinted("life", F, data);
+
+  test("the old Jeevan Anand bond prints no maturity date: said plainly, not flagged, not worked out", () => {
+    for (const plan_name of ["Jeevan Anand", "LIC's JEEVAN ANAND (With Profits)"]) {
+      const bond = { ...life, plan_name, maturity_date: null };
+      assert.deepEqual(gone(bond), ["maturity_date"]);
+      assert.deepEqual(check("life", bond), {});
+      assert.equal(bond.maturity_date, null);
+    }
+    const newer = { ...life, plan_name: "LIC's New Jeevan Anand", maturity_date: null };
+    assert.deepEqual(gone(newer), []);
+    assert.deepEqual(check("life", newer), { maturity_date: "missing" });
+    assert.deepEqual(gone({ ...life, plan_name: "Jeevan Anand" }), [], "a date the advisor added is simply shown");
+  });
+
+  test("a label nowhere in the text is not printed; a label that is there stays a please check", () => {
+    const filler = "Policy schedule. Life assured. Sum assured. ".repeat(10);
+    const bare = { ...life, premium_paying_term_years: null, maturity_date: null };
+    assert.deepEqual(labelsNotInText("life", bare, filler), ["maturity_date", "premium_paying_term_years"]);
+    assert.deepEqual(labelsNotInText("life", bare, filler + "Date of Matu rity  Premium Pay ing Term"), []);
+    assert.deepEqual(labelsNotInText("life", bare, "too short to tell"), []);
+    assert.deepEqual(labelsNotInText("life", { ...bare, _unparsed: { maturity_date: "see page 4" } }, filler), ["premium_paying_term_years"]);
+    const read = { ...bare, _not_printed: ["maturity_date", "premium_paying_term_years"] };
+    assert.deepEqual(gone(read), ["premium_paying_term_years", "maturity_date"]);
+    assert.deepEqual(check("life", read), {});
   });
 });
 

@@ -221,6 +221,14 @@ export function originalWords(key: string, kind: ReadKind, data: Record<string, 
   return kind === "date" && !parseIsoDate(stored).ok ? String(stored) : null;
 }
 
+/**
+ * Does reading a document again keep the advisor's corrections? The server half
+ * of this change does that. Beta and the live site share one server, so until
+ * it is released there, the pages must not promise it. Turn this on in the same
+ * release as the server.
+ */
+export const REREAD_KEEPS_EDITS = false;
+
 /* ── The reader's reply ──────────────────────────────────────────────────── */
 
 /**

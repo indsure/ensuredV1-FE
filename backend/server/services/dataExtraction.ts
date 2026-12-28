@@ -19,6 +19,7 @@ import { detectMotorAddOns, ADD_ON_FINDINGS_KEY } from "../../../shared/motorAdd
 import { valuationDateIso } from "../../../shared/policyNumbers";
 import { EDITED_KEY } from "./policyValueStore";
 import { NO_DETAILS_MESSAGE, parseReply, readField, readsWithCare } from "../../../shared/readValues";
+import { labelsNotInText, NOT_PRINTED_KEY } from "../../../shared/readFlags";
 import { checkFieldSources, coerceLegacy, fillNextPremiumDate } from "./extractionEvidence";
 
 export interface ExtractionResult {
@@ -124,6 +125,12 @@ export async function extractStructuredData(
     } catch (err: any) {
       console.warn("[add-ons] detection failed, continuing without it:", err?.message);
     }
+  }
+
+  // Required, blank, and its label is nowhere in the text: "Not printed in document".
+  if (careful) {
+    const absent = labelsNotInText(type, data, policyText);
+    if (absent.length) data[NOT_PRINTED_KEY] = absent;
   }
 
   if (opts?.fromScan) data.read_from_scan = true;

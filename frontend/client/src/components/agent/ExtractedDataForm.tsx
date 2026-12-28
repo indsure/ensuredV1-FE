@@ -9,7 +9,7 @@ import { toast } from "@/hooks/use-toast";
 import { getFields, typeLabel, type ExtractionField } from "@/lib/insuranceTypes";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { tOr } from "@/i18n";
-import { fieldsToCheck } from "@shared/readFlags";
+import { fieldsToCheck, notPrinted } from "@shared/readFlags";
 import { isCountField, originalWords, readNumber, readsWithCare } from "@shared/readValues";
 
 // Field labels are keyed by the label text, not the field key: the same key
@@ -64,6 +64,8 @@ export default function ExtractedDataForm({
   // Which boxes to look at, and why. Worked out from what is saved, so policies
   // read before this existed are marked too.
   const checks = useMemo(() => fieldsToCheck(insuranceType, fields, initialData), [insuranceType, fields, initialData]);
+  // On the policy but not in its document. Nothing to check, so not counted.
+  const absent = useMemo(() => new Set(notPrinted(insuranceType, fields, initialData)), [insuranceType, fields, initialData]);
   const untouched = (key: string) => (values[key] ?? "").trim() === toInputValue(initialData?.[key]).trim();
   const toCheck = fields.filter((f) => checks[f.key] && untouched(f.key)).length;
 
@@ -182,6 +184,7 @@ export default function ExtractedDataForm({
             const note = why === "unread"
               ? t("xform.original_words", { words: originalWords(f.key, f.type, initialData) ?? "" })
               : why && t(`xform.check_${why}`);
+            const plain = !note && untouched(f.key) && absent.has(f.key);
             const again = untouched(f.key) ? initialData?._reread?.[f.key] : undefined;
             return (
             <div key={f.key} className="space-y-1.5">
@@ -196,10 +199,13 @@ export default function ExtractedDataForm({
                 onChange={(e) => setField(f.key, e.target.value)}
                 className={`focus:border-[#0D9488] font-medium h-11 ${note ? "bg-amber-50 border-amber-400" : "bg-slate-50 border-slate-200"}`}
                 aria-invalid={fieldErrors[f.key] ? true : undefined}
-                aria-describedby={note ? `xf-${f.key}-note` : undefined}
+                aria-describedby={note || plain ? `xf-${f.key}-note` : undefined}
               />
               {note && (
                 <p id={`xf-${f.key}-note`} className="text-sm text-amber-800 break-words">{note}</p>
+              )}
+              {plain && (
+                <p id={`xf-${f.key}-note`} className="text-sm text-slate-600">{t("xform.not_printed")}</p>
               )}
               {again !== undefined && again !== null && (
                 <div className="text-sm text-slate-600 break-words">

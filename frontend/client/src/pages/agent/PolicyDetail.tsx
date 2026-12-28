@@ -22,7 +22,7 @@ import ScanNotice, { isReadFromScan } from "@/components/ScanNotice";
 import { PolicyAuditReport } from "@/components/PolicyAuditReport";
 import { myAdvisorIdentity } from "@/lib/pdfBrand";
 import { isDataEntryType, typeLabel } from "@/lib/insuranceTypes";
-import { NO_DETAILS_MESSAGE, readsWithCare } from "@shared/readValues";
+import { NO_DETAILS_MESSAGE, readsWithCare, REREAD_KEEPS_EDITS } from "@shared/readValues";
 import { daysUntil, toLifeRow, type LifeSourceRow } from "@/lib/lifeList";
 import { isoDay } from "@/lib/lifePremium";
 import { ADD_ON_FINDINGS_KEY } from "@shared/motorAddOns";
@@ -670,7 +670,7 @@ export default function PolicyDetail() {
             policy.status === "done" ? (
               <div className="space-y-6">
                 {/* A re-read that failed leaves the details as they were. */}
-                {policy.error_message && readsWithCare(insuranceType) && (
+                {REREAD_KEEPS_EDITS && policy.error_message && readsWithCare(insuranceType) && (
                   <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900" role="status">
                     {t("policy_detail.reread_failed")}
                   </p>
@@ -880,7 +880,7 @@ export default function PolicyDetail() {
                     {isDataEntry ? t("policy_detail.reread") : reportData ? t("policy_detail.rerun") : t("book.check_now")}
                   </Button>
                   <p className="text-xs text-slate-500">
-                    {isDataEntry ? t("policy_detail.reread_cost") : t("policy_detail.rerun_cost")} {t(readsWithCare(insuranceType) ? "policy_detail.reread_keeps" : "book.reread_replaces")}
+                    {isDataEntry ? t("policy_detail.reread_cost") : t("policy_detail.rerun_cost")} {t(REREAD_KEEPS_EDITS && readsWithCare(insuranceType) ? "policy_detail.reread_keeps" : "book.reread_replaces")}
                   </p>
                   </>}
                   <Button variant="outline" className="w-full border-slate-200 bg-white" onClick={openClientEditor}>{t("policy_detail.edit_client")}</Button>

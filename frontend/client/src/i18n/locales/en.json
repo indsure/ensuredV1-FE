@@ -2666,6 +2666,7 @@
     "check_unlikely": "Please check. This amount looks too small.",
     "check_before_start": "Please check. This date should be after the start date.",
     "check_not_confirmed": "Please check. We could not match this to the words in the document.",
+    "not_printed": "Not printed in document",
     "check_count": "Boxes to check: {{n}}. Each one is marked \"Please check\".",
     "reread_found": "We kept the value saved here. Reading the document again gave \"{{value}}\".",
     "use_this": "Use this value",

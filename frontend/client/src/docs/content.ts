@@ -515,7 +515,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "**Download original** saves the file you uploaded.",
             ],
           },
-          { t: "note", tone: "warn", text: "Reading a motor, term or life policy again keeps what you corrected. For every other type, checking again replaces it." },
+          { t: "note", tone: "warn", text: "Checking a policy again replaces what you corrected by hand." },
           { t: "note", tone: "tip", text: "Use the report to start a conversation, not to end one. Point at **Where it may cost you** and ask the customer if they knew. For exact coverage questions, the customer should always confirm with their insurer." },
           { t: "img", name: "report-phone", alt: "A policy report on a phone.", caption: "Reports work on a phone too.", phone: true },
           { t: "cards", slugs: ["share-with-customers", "compare"] },
