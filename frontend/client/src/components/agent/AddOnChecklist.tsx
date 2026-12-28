@@ -112,11 +112,14 @@ export default function AddOnChecklist({ data }: Props) {
   // Proven empty by either route: a zero headroom in the own-damage
   // arithmetic, or the insurer's own add-on total printed as 0. Both leave
   // every row "absent_proven", which no other proof does.
-  const provenEmpty = scan.findings.length > 0 && scan.findings.every((f) => f.state === "absent_proven");
+  // A policy can have none of the listed add-ons and still carry others, shown
+  // further down. "No add-on cover" would then contradict the same card.
+  const others = scan.otherCovers ?? [];
+  const noneListed = scan.findings.length > 0 && scan.findings.every((f) => f.state === "absent_proven");
+  const provenEmpty = noneListed && others.length === 0;
   const found = scan.findings.filter((f) => f.state === "present");
   // Priced lines we did not put in the checklist, so the card never looks like
   // it is hiding something an agent can see in the PDF.
-  const others = scan.otherCovers ?? [];
   const uncounted = scan.pricedLines.filter(
     (p) => ![...found, ...others].some((f) => f.evidence?.includes(p.name))
   );
@@ -137,6 +140,8 @@ export default function AddOnChecklist({ data }: Props) {
           <p className="mt-1 max-w-[52ch] text-sm text-slate-500">
             {provenEmpty
               ? t("addon.proven_empty")
+              : noneListed
+              ? t("addon.only_extra", { count: scan.applicable })
               : scan.readFromScan
               ? t("addon.from_scan")
               : t("addon.read_from")}

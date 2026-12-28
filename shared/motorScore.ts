@@ -81,6 +81,9 @@ export interface MotorScore {
   /** Add-ons that counted, and those left out because we could not read them. */
   counted: number;
   setAside: number;
+  /** Covers on the policy that are outside the scored list. Never scored, but
+   *  a policy that carries them must not be described as having no add-ons. */
+  extras: number;
 }
 
 /** Phrases in `coverage_type` that mean the vehicle itself is covered. */
@@ -177,6 +180,7 @@ export function scoreMotorPolicy(
     possible,
     counted,
     setAside: findings.length - decidable.length,
+    extras: scan?.otherCovers?.length ?? 0,
   };
 }
 
@@ -260,7 +264,11 @@ export function motorScoreVerdict(s: MotorScore): string {
      the weights make 2/11 the floor for a policy that covers the vehicle, and
      a single add-on lifts it to 27. Say the specific thing when it is provable,
      and stay vague when own damage itself could not be read. */
-  return s.ownDamage === "covered" ? "Own damage only, no add-ons" : "Minimal add-on cover";
+  if (s.ownDamage !== "covered") return "Minimal add-on cover";
+  /* A real Tata AIG policy listed three covers outside our nine, and this line
+     told the customer there were no add-ons directly above them. */
+  if (s.extras > 0) return `Own damage and ${s.extras} extra cover${s.extras === 1 ? "" : "s"}`;
+  return "Own damage only, no add-ons";
 }
 
 /**

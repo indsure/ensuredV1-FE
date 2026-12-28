@@ -2569,6 +2569,7 @@
     "not_found": "Not found in this document",
     "title": "Add-on cover on this policy",
     "proven_empty": "This policy has no add-on cover. The premium table proves it, line by line.",
+    "only_extra": "None of the {{count}} add-ons below are on this policy, but it has other covers. They are listed after them.",
     "read_from": "Read from the policy schedule. Every tick shows the line it came from.",
     "none": "None",
     "found": "Add-ons found",

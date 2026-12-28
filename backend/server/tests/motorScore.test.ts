@@ -309,3 +309,22 @@ describe("a score is never built only from what was found", () => {
     assert.equal(s.score, 88);
   });
 });
+
+describe("the headline never says no add-ons when the policy lists other covers", () => {
+  const none = [..."abcdefghi"].map((id) => finding(id, "absent_proven"));
+  const extra = (n: number) => ({ ...scan(none), otherCovers: Array.from({ length: n }, (_, i) => finding(`x${i}`, "present")) });
+
+  it("names the extra covers instead", () => {
+    assert.equal(motorScoreVerdict(scoreMotorPolicy(extra(3), "Package Policy")), "Own damage and 3 extra covers");
+    assert.equal(motorScoreVerdict(scoreMotorPolicy(extra(1), "Package Policy")), "Own damage and 1 extra cover");
+  });
+
+  it("still says so when there really are none", () => {
+    assert.equal(motorScoreVerdict(scoreMotorPolicy(extra(0), "Package Policy")), "Own damage only, no add-ons");
+    assert.equal(motorScoreVerdict(scoreMotorPolicy(scan(none), "Package Policy")), "Own damage only, no add-ons");
+  });
+
+  it("does not change the score", () => {
+    assert.equal(scoreMotorPolicy(extra(3), "Package Policy").score, scoreMotorPolicy(scan(none), "Package Policy").score);
+  });
+});
