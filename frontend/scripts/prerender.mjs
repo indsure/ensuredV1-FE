@@ -20,14 +20,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { corporatePortal } from "./corporate-portal.mjs";
+import { commercialPages } from "./corporate-portal.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 const DIST = join(ROOT, "dist");
 const SITE = "https://indsure.in";
-// /commercial is listed only in a build that has the portal behind it.
-const COMMERCIAL_ON = corporatePortal("build") === "on";
+// /commercial is listed only in a build that shows the public side of IndSure Commercial.
+const COMMERCIAL_ON = commercialPages("build") === "on";
 
 // English UI strings, for JSON-LD that must match on-screen text (FAQPage).
 // A missing key throws: a schema built from a key name would be wrong, not empty.

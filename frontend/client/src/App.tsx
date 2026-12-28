@@ -30,8 +30,8 @@ const PlaygroundEntry = lazy(() => import("@/pages/agent/PlaygroundEntry"));
 const CorporatePortal = import.meta.env.VITE_CORPORATE_PORTAL === "on"
   ? lazy(() => import("@/pages/corporate/Portal"))
   : null;
-/* /commercial explains the portal, and is in a build only when the portal is. */
-const Commercial = import.meta.env.VITE_CORPORATE_PORTAL === "on"
+/* /commercial explains the portal, and has a switch of its own: the portal can be open while this is held back. */
+const Commercial = import.meta.env.VITE_COMMERCIAL_PAGES === "on"
   ? lazy(() => import("@/pages/commercial"))
   : null;
 const AgentLoginNew = lazy(() => import("@/pages/agent/LoginNew"));

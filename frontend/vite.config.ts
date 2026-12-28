@@ -2,14 +2,15 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
-import { corporatePortal } from "./scripts/corporate-portal.mjs";
+import { commercialPages, corporatePortal } from "./scripts/corporate-portal.mjs";
 
-// The commercial portal (pages/corporate) and every mention of it on the public pages are built only when
-// corporatePortal says so. Code reads it as import.meta.env.VITE_CORPORATE_PORTAL === "on"; Vite replaces that
-// with a constant, so a build without the portal drops the import and emits no chunk for it.
+// The commercial portal (pages/corporate) is built only when corporatePortal says so, and the public pages about it only
+// when commercialPages does. Vite replaces both settings with constants, so a build without one of them drops its import
+// and emits no chunk for it.
 export default defineConfig(({ isSsrBuild, command }) => ({
   define: {
     "import.meta.env.VITE_CORPORATE_PORTAL": JSON.stringify(corporatePortal(command)),
+    "import.meta.env.VITE_COMMERCIAL_PAGES": JSON.stringify(commercialPages(command)),
     // Built portals (beta) are always live. The dev server opens live records and shows the fictional
     // demo at ?demo (data.js); CORPORATE_DATA=demo makes the demo its default.
     "import.meta.env.VITE_CORPORATE_DATA": JSON.stringify(command === "serve" ? process.env.CORPORATE_DATA || "" : "live"),
