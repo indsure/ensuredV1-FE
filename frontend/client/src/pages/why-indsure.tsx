@@ -114,7 +114,7 @@ export default function WhyIndSure() {
   useSEO(seoFor("/why-indsure"));
 
   return (
-    <div className="min-h-screen bg-[var(--color-cream-main)] font-sans text-[var(--color-text-main)] flex flex-col">
+    <div className="min-h-screen overflow-x-clip bg-[var(--color-cream-main)] font-sans text-[var(--color-text-main)] flex flex-col">
       <Header />
 
       <main className="flex-grow pt-32">

@@ -11,6 +11,10 @@ interface TableOfContentsProps {
   contentRef: React.RefObject<HTMLElement>;
 }
 
+// The site header and the sticky title bar on a blog post end 143px down the screen.
+// The box, and a heading you jump to, must start below that.
+const BELOW_BARS = 160;
+
 export function TableOfContents({ contentRef }: TableOfContentsProps) {
   const [headings, setHeadings] = useState<TOCItem[]>([]);
   const { t } = useLanguage();
@@ -49,7 +53,7 @@ export function TableOfContents({ contentRef }: TableOfContentsProps) {
         });
       },
       {
-        rootMargin: "-100px 0px -66%",
+        rootMargin: `-${BELOW_BARS - 10}px 0px -66%`,
         threshold: 0,
       }
     );
@@ -70,7 +74,7 @@ export function TableOfContents({ contentRef }: TableOfContentsProps) {
   const handleClick = (id: string) => {
     const element = document.getElementById(id);
     if (element) {
-      const yOffset = -100;
+      const yOffset = -BELOW_BARS;
       const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
       window.scrollTo({ top: y, behavior: "smooth" });
       setActiveId(id);
@@ -80,7 +84,7 @@ export function TableOfContents({ contentRef }: TableOfContentsProps) {
   if (headings.length === 0) return null;
 
   return (
-    <div className="hidden lg:block fixed top-24 left-6 w-64 max-h-[calc(100vh-120px)] overflow-y-auto bg-[#FAFBFC] dark:bg-[#0F1419] border border-gray-200 dark:border-gray-700 rounded-xl p-5 z-40">
+    <div className="hidden lg:block fixed top-40 left-6 w-64 max-h-[calc(100vh-184px)] overflow-y-auto bg-[#FAFBFC] dark:bg-[#0F1419] border border-gray-200 dark:border-gray-700 rounded-xl p-5 z-40">
       <h3 className="text-xs font-semibold text-[#0F1419] dark:text-[#FAFBFC] uppercase tracking-wider mb-4">
         {t("toc.on_page")}
       </h3>
