@@ -256,7 +256,7 @@ export default function BlogPost() {
 
           {/* Right Sidebar */}
           <div className="hidden lg:block">
-            <div className="sticky top-24 space-y-6">
+            <div className="sticky top-40 space-y-6">
               {/* Funnel card (replaces the fake newsletter form) */}
               <BlogSidebarCTA />
 
