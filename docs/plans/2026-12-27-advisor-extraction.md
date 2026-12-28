@@ -117,7 +117,7 @@ AIG car sample is pages 5 and 12 of 12 only. One made-up term file prints no pre
 - Amounts with paise were compared after rounding, so 16 of 59 saved term policies showed "Please check" on a premium that was right. Amounts are now compared as numbers. Saved term policies with a flag: 20 before, 4 after.
 - Beta and the live site share one server, and the server half of this branch is not released. On beta the flags work. Reading a new file, saving it and reading it again still use the live server's older code. The wording that promises corrections are kept is held back with `REREAD_KEEPS_EDITS`.
 
-**Saved motor policies, read-only:** 70 checked, 1 suspicious (IDV of 0, and a two-year period on own-damage cover). None had a premium under 100 or an end date before the start.
+**Saved motor policies, read-only:** 70 checked, none suspicious. One was first reported with an IDV of 0 and a two-year period; it is a long-term third-party-only two-wheeler policy, where an IDV of 0 is normal and a longer period is expected. The check had taken "Standalone Third Party" for own-damage cover. None had a premium under 100 or an end date before the start.
 
 **Accuracy with the current prompts: not measured.** The founder withdrew the Gemini permission before any call was made. The prompts are unchanged, because they were to be measured first.
 
