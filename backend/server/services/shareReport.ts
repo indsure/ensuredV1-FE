@@ -80,3 +80,51 @@ export function auditShareBody(client: AuditShareRow, advisor: ShareAdvisor) {
 export function publicReportBody<R extends { recommendation_data?: unknown }>(row: R): R {
   return { ...row, recommendation_data: shareSafeReport(row.recommendation_data) };
 }
+
+const squash = (v: unknown): string => String(v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** Boxes on a motor policy that must never reach a link holder. */
+const PRIVATE_MOTOR = ["policy_number", "vehicle_registration_no", "engine_number", "chassis_number"] as const;
+
+/**
+ * The motor add-on scan, cut down to what the shared page draws.
+ *
+ * The stored scan also keeps `unrecognisedDeclared`: lines near the add-on list
+ * that the reader could not name. They are pieces of the document, so they can
+ * hold a policy number, a KYC line or the previous policy. No page shows them,
+ * but until 2026-12-28 every motor share link sent them.
+ *
+ * A strict list, like SHARE_KEEP: a field added to the scan later stays private
+ * until it is added here on purpose. A quoted line that holds one of the
+ * policy's own numbers is left out too. The input is never changed.
+ */
+export function shareSafeAddOns(scan: unknown, data?: unknown) {
+  const s = scan as Record<string, any> | null | undefined;
+  if (!s || typeof s !== "object" || !Array.isArray(s.findings)) return null;
+  const own = PRIVATE_MOTOR.map((k) => squash((data as Record<string, unknown> | null | undefined)?.[k])).filter((v) => v.length >= 5);
+  const isPrivate = (text: unknown) => { const t = squash(text); return own.some((v) => t.includes(v)); };
+  const line = (f: any) => ({
+    id: f?.id,
+    label: f?.label,
+    state: f?.state,
+    evidence: isPrivate(f?.evidence) ? null : f?.evidence ?? null,
+    amount: f?.amount ?? null,
+  });
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+  return {
+    version: s.version,
+    vehicleClass: s.vehicleClass,
+    scannedAt: s.scannedAt,
+    declaredListFound: s.declaredListFound,
+    pricedLines: list(s.pricedLines).filter((p) => !isPrivate(p?.name)).map((p) => ({ name: p?.name, uin: p?.uin ?? null, amount: p?.amount })),
+    arithmetic: s.arithmetic ? { basicOd: s.arithmetic.basicOd, totalOd: s.arithmetic.totalOd, headroom: s.arithmetic.headroom } : null,
+    reconciliation: s.reconciliation ? { named: s.reconciliation.named, ncb: s.reconciliation.ncb, unexplained: s.reconciliation.unexplained } : null,
+    findings: list(s.findings).map(line),
+    present: s.present,
+    applicable: s.applicable,
+    unrecognisedDeclared: [] as string[],
+    otherCovers: list(s.otherCovers).map(line),
+    addOnTotal: s.addOnTotal ?? null,
+    readFromScan: !!s.readFromScan,
+  };
+}
