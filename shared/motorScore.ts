@@ -163,7 +163,12 @@ export function scoreMotorPolicy(
      is not the same statement as a low score. */
   const applicable = scan?.applicable ?? findings.length;
   const readEnough = applicable > 0 && counted / applicable >= MIN_DECIDABLE_SHARE;
-  const scoreable = counted > 0 && readEnough && possible > 0;
+  /* Some schedules can only ever show what IS there (HDFC ERGO, ICICI Lombard
+     cars): nothing on them rules a cover out. Every add-on we can decide is then
+     one we found, and the score is 100 whatever the customer left out. A real
+     policy with five add-ons of nine came out as 100. */
+  const onlyFound = counted < findings.length && decidable.every((f) => f.state === "present");
+  const scoreable = counted > 0 && readEnough && possible > 0 && !onlyFound;
 
   return {
     score: scoreable ? Math.round((earned / possible) * 100) : null,
@@ -191,7 +196,9 @@ export function motorScoreCaption(s: MotorScore): string {
         : s.ownDamage === "not_covered"
         ? "This is third-party only: own damage is not covered. "
         : "";
-    return `${od}We could not read the add-on cover on this document, so it is not scored.`;
+    return s.counted > 0
+      ? `${od}We could not check every add-on on this document, so it is not scored.`
+      : `${od}We could not read the add-on cover on this document, so it is not scored.`;
   }
   const base =
     s.ownDamage === "covered"

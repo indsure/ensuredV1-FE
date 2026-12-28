@@ -474,3 +474,99 @@ describe("Universal Sompo: the insurer's own add-on total of 0", () => {
         assert.equal(s.findings.every((f) => f.state === "absent_proven"), false);
     });
 });
+
+/* ── 28 December 2026: four layouts that were read as "no add-ons" ──────────
+   An advisor's SBI General car policy listed three add-ons with "Yes" beside
+   each, and the card showed none. HDFC ERGO and ICICI Lombard car schedules
+   failed the same way. The shapes below are theirs; every name, number and
+   amount is made up. */
+const PAD = " Certificate of insurance cum policy schedule for a private car, issued under the motor package policy. ".repeat(3);
+
+const sbi = (rows: string, odBasic = "2000.00", total = "3100.00") =>
+    `${PAD}Own Damage Premium  Own Damage Basic   ${odBasic}  Voluntary Deductible   0.00  Third Party Premium  Third Party Basic Premium   3100.00  Legal Liability to Driver   50.00  TOTAL TP PREMIUM   3150.00 No Claim Bonus %   20% Consumable   300.00  Depreciation Reimbursement   1000.00  Key Replacement Cover   200.00  TOTAL OWN DAMAGE PREMIUM   ${total}  TOTAL PREMIUM   6250.00\n` +
+    `ADD ON DETAILS Sum Insured / Number of Persons / Kilo meter/ No of Admissable Claims Opted (Yes/No)  ${rows}  Consolidated Stamp Duty   ₹   0.5 paid towards Insurance Policy Stamps  Depreciation, Wear & Tear`;
+const SBI_ROWS = "Depreciation Reimbursement   Any Garage / Only 2 Nil Dep Claims   Yes  Key Replacement   Yes  Cover for Consumables   Yes";
+
+describe("SBI General: Yes or No beside each add-on", () => {
+    test("finds all three with their prices, and the sum closes", () => {
+        const s = scan(sbi(SBI_ROWS));
+        assert.deepEqual(
+            s.findings.filter((f) => f.state === "present").map((f) => [f.id, f.amount]),
+            [["zero_depreciation", 1000], ["consumables", 300], ["key_replacement", 200]],
+        );
+        assert.equal(s.declaredListFound, true);
+        assert.equal(find(s, "engine_protect").state, "absent_proven");
+        assert.ok(Math.abs(s.reconciliation!.unexplained) < 1);
+    });
+
+    test("the third-party basic premium is never taken as the own-damage one", () => {
+        // The own-damage total equals the third-party basic: read wrongly, that
+        // is a "zero headroom", and every paid add-on is published as absent.
+        const s = scan(sbi(SBI_ROWS));
+        assert.equal(s.arithmetic!.basicOd, 2000);
+        const noList = scan(`${PAD}Third Party Basic Premium   3100.00  TOTAL OWN DAMAGE PREMIUM   3100.00  end of schedule`);
+        assert.equal(noList.arithmetic, null);
+        assert.equal(noList.findings.some((f) => f.state === "absent_proven"), false);
+    });
+
+    test("a cover answered No is not ticked", () => {
+        const s = scan(sbi("Depreciation Reimbursement   Yes  Engine Guard   No  Cover for Consumables   Yes"));
+        assert.equal(find(s, "engine_protect").state, "absent_proven");
+        assert.match(find(s, "engine_protect").evidence!, /"No" beside "Engine Guard"/);
+    });
+
+    test("the No in 'No Claim Bonus Protection' is not an answer", () => {
+        const s = scan(sbi("Depreciation Reimbursement   Yes  No Claim Bonus Protection   Yes"));
+        assert.equal(find(s, "ncb_protect").state, "present");
+    });
+
+    test("a cover we do not know is shown by its printed name, and then nothing is called absent", () => {
+        const s = scan(sbi("Depreciation Reimbursement   Yes  Inconvenience Allowance   10 days   Yes"));
+        assert.deepEqual(s.otherCovers!.map((o) => o.label), ["Inconvenience Allowance"]);
+        assert.equal(find(s, "engine_protect").state, "not_found");
+    });
+
+    test("from a scanned copy, covers count and absence does not", () => {
+        const s = detectMotorAddOns(sbi(SBI_ROWS), { fromScan: true })!;
+        assert.equal(s.present, 3);
+        assert.equal(s.findings.some((f) => f.state === "absent_proven"), false);
+    });
+});
+
+describe("HDFC ERGO: liability column printed between the add-on rows", () => {
+    const s = scan(
+        `${PAD}Premium Details  Own Damage Premium(a)   (\`)   Liability Premium(b)   (\`)  Basic Own Damage   8000   Basic Third Party Liability   3000  Total Basic Premium   8000   LL to Paid Driver (IMT-28)   50  Less: No Claim Bonus (25%)   2000   PA Cover for Owner Driver of 1500000   300  Total - Less   2000   Net Liability Premium (b)   3350  Add on Coverages   Total Package Premium (a+b)   13350  Zero Depreciation (IRDAN125A0021V01201415)   2500   GST 18% : Central Tax 9% (   \` 1201.5 ) + State Tax 9% (   \` 1201.5)   2403  Emergency Assistance (IRDAN125A0016V01201314)   50  Engine and Gear box Protection (IRDAN125A0004V01201213)   1000  Cost of Consumables (IRDAN125A0003V01201213)   450  Total - Add on   4000  Net Own Damage Premium (a)   10000   Total Premium   15753`,
+    );
+
+    test("finds all four with the right price beside each", () => {
+        assert.deepEqual(
+            s.findings.filter((f) => f.state === "present").map((f) => [f.id, f.amount]),
+            [["zero_depreciation", 2500], ["consumables", 450], ["roadside_assistance", 50], ["engine_protect", 1000]],
+        );
+        assert.deepEqual(s.pricedLines.map((p) => p.name), ["Zero Depreciation", "Emergency Assistance", "Engine and Gear box Protection", "Cost of Consumables"]);
+    });
+
+    test("the rows add up to the own-damage premium", () => {
+        assert.deepEqual(s.arithmetic, { basicOd: 8000, totalOd: 10000, headroom: 2000 });
+        assert.deepEqual(s.reconciliation, { named: 4000, ncb: -2000, unexplained: 0 });
+    });
+});
+
+describe("ICICI Lombard car: a column of names, then a column of amounts", () => {
+    const icici = (amounts: string) =>
+        `${PAD}Premium Details  OWN DAMAGE(A)   (\`)   LIABILITY(B)   (\`)  Basic OD Premium Zero Depreciation (ZD -) Consumables Engine Protect Plus Key Protect of   \`   50000 IL Smart Assist  Sub Total  ${amounts}  Basic Third Party Liability  Sub-Total  7000  7000  Total Own Damage Premium(A)   9000   Total Liability Premium(B)   7000`;
+
+    test("ticks each cover without guessing which price is whose", () => {
+        const s = scan(icici("5000 2000 800 600 400 200  9000"));
+        assert.deepEqual(
+            s.findings.filter((f) => f.state === "present").map((f) => [f.id, f.amount]),
+            [["zero_depreciation", null], ["consumables", null], ["engine_protect", null], ["key_replacement", null]],
+        );
+        assert.deepEqual(s.otherCovers!.map((o) => o.id), ["il_smart_assist"]);
+    });
+
+    test("amounts that do not add up, or a zero among them, tick nothing", () => {
+        assert.equal(scan(icici("5000 2000 800 600 400 100  9000")).present, 0);
+        assert.equal(scan(icici("5000 2000 800 800 400 0  9000")).present, 0);
+    });
+});

@@ -165,6 +165,12 @@ export const OTHER_COVERS: AddOnCatalogEntry[] = [
   },
   { id: "emergency_medical", label: "Emergency medical expenses", aliases: ["emergency medical expenses"] },
   { id: "misfuelling", label: "Misfuelling", aliases: ["misfuelling", "misfueling", "wrong fuel"] },
+  // HDFC ERGO, electric car.
+  { id: "battery_cover", label: "Battery and charger cover", aliases: ["battery charger"] },
+  { id: "electric_motor", label: "Electric motor cover", aliases: ["electric motor cover"] },
+  // ICICI Lombard's own names, shown as printed.
+  { id: "il_smart_assist", label: "IL Smart Assist", aliases: ["il smart assist"] },
+  { id: "smart_saver", label: "Smart Saver", aliases: ["smart saver"] },
 ];
 
 /* ── Normalisation ────────────────────────────────────────────────────────
@@ -238,13 +244,56 @@ export function detectVehicleClass(text: string): VehicleClass {
    Royal Sundaram writes "Basic premium on Vehicle", ICICI Lombard writes
    "Basic OD Premium". One regex would have read only one of the two. */
 const BASIC_OD = /basic\s*(?:od\s*)?premium(?:\s*on\s*vehicle)?[^0-9-]{0,25}([\d,]+\.?\d*)/i;
-const TOTAL_OD = /total\s*(?:own\s*damage|od)\s*premium\s*\(?\s*a?\s*\)?[^0-9-]{0,25}([\d,]+\.?\d*)/i;
+/* SBI "Own Damage Basic", HDFC ERGO and Acko "Basic Own Damage". Tried first,
+   because it can only mean one thing. */
+const BASIC_OD_NAMED = /(?:own\s*damage\s*basic|basic\s*own\s*damage)[^0-9-]{0,25}([\d,]+\.?\d*)/i;
+/* "Net ... (a)" is HDFC ERGO and Acko. The letter is required: Universal
+   Sompo's "NET OWN DAMAGE PREMIUM (B+C)" is a different sum. */
+const TOTAL_OD =
+  /(?:total\s*(?:own\s*damage|od)\s*premium\s*\(?\s*a?\s*\)?|net\s*own\s*damage\s*premium\s*\(\s*a\s*\))[^0-9-]{0,25}([\d,]+\.?\d*)/i;
+
+/** The own-damage basic premium, and where it ends in the text. Never the
+ *  third-party one: SBI prints "Third Party Basic Premium 3100.00", and taking
+ *  that as the own-damage figure could "prove" that nothing was added. */
+function readBasicOd(text: string): { amount: number; end: number } | null {
+  const named = BASIC_OD_NAMED.exec(text);
+  if (named) return { amount: toNumber(named[1]), end: named.index + named[0].length };
+  const every = new RegExp(BASIC_OD.source, "gi");
+  let m: RegExpExecArray | null;
+  while ((m = every.exec(text)) !== null) {
+    const before = text.slice(Math.max(0, m.index - 24), m.index);
+    if (/(?:third\s*party|liability|\btp)\s*$/i.test(before)) continue;
+    return { amount: toNumber(m[1]), end: m.index + m[0].length };
+  }
+  return null;
+}
 /* Anchored on the deduction, not the first mention: "No Claim Bonus" also
    appears in boilerplate, and the loose form matched that instead. */
 const NCB_DEDUCT = /no\s*claim\s*bonus\s*(?:deduct|deduction|discount)[^0-9-]{0,15}(-?[\d,]+\.?\d*)/i;
 
-const OD_BLOCK_START = /a\s*-\s*own\s*damage|own\s*damage\s*\(\s*a\s*\)|own\s*damage\(a\)/i;
-const OD_BLOCK_END = /total\s*(?:own\s*damage|od)\s*premium/i;
+/* The discount as a percentage, when no rupee figure is printed beside it:
+   SBI "No Claim Bonus %   20%", HDFC ERGO "No Claim Bonus (35%)". */
+const NCB_PERCENT = /(?:no\s*claim\s*bonus|ncb\s*discount)\s*%?\s*\(?\s*(\d{1,2})\s*%/i;
+
+const OD_BLOCK_START = /a\s*-\s*own\s*damage|own\s*damage\s*(?:premium\s*)?\(\s*a\s*\)/i;
+const OD_BLOCK_END = /total\s*(?:own\s*damage|od)\s*premium|net\s*own\s*damage\s*premium\s*\(\s*a\s*\)/i;
+
+/* SBI General answers "Opted (Yes/No)" beside each add-on:
+     "ADD ON DETAILS ... Opted (Yes/No)  Key Replacement   Yes  ..."
+   The answer is matched in the case it is printed in and must end its cell, so
+   the "No" in "No Claim Bonus Protection   Yes" is not taken for one. */
+const OPTED_TABLE = /(add[\s-]?on\s+details)\b[\s\S]{0,200}?opted\s*\(\s*yes\s*\/\s*no\s*\)/i;
+const OPTED_TABLE_END = /consolidated\s+stamp\s+duty|depreciation,\s*wear|premium\s+break|total\s+premium|nominee\s+details|\n|--\s*\d+\s+of\s+\d+\s*--/i;
+const OPTED_ROW = /([A-Za-z][\s\S]{2,160}?)\s+(Yes|No)(?=\s{2,}|\s*$)/g;
+
+/* A premium row with no registration number beside it (SBI, Acko):
+     "Depreciation Reimbursement   1000.00". Only names we know are kept. */
+const PLAIN_PRICED = /([A-Za-z][A-Za-z &\/(),.'-]{2,70}?)\s+([\d,]+\.\d{2})(?!\d|\s*%)/g;
+
+/* ICICI Lombard prints one column of names, then one column of amounts:
+     "Basic OD Premium Zero Depreciation (ZD -) ... Sub Total  5000 2000 ... 9000"
+   It is only believed when the amounts add up to the last one. */
+const PRICED_COLUMN = /basic\s*od\s*premium\s+([A-Za-z][\s\S]{3,600}?)\s+sub\s*-?\s*total\s+((?:[\d,]+(?:\.\d+)?\s+){3,20})/i;
 const UIN = /\(?\s*(IRDAN[A-Z0-9/]+)[^)]*\)/g;
 
 /* Tata AIG prices add-ons in a section of their own, not inside the own-damage
@@ -351,6 +400,39 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
       window.length - lastHitEnd >= DECLARED_LIST_TAIL_MARGIN;
   }
 
+  /* Channel 1b: a table that answers Yes or No beside each add-on. "Yes" on a
+     cover we do not know is still a cover the customer bought, so it is shown
+     under its printed name, and the list then proves nothing absent: the name
+     we did not recognise could be one of ours in other words. */
+  const refused = new Map<string, string>();
+  const listedOther: string[] = [];
+  let optedHeading = "";
+  let optedProves = false;
+  const opted = OPTED_TABLE.exec(masked);
+  if (opted) {
+    optedHeading = opted[1].trim().replace(/\s+/g, " ");
+    const rest = masked.slice(opted.index + opted[0].length).slice(0, DECLARED_LIST_SPAN);
+    const stop = OPTED_TABLE_END.exec(rest);
+    const rows = stop ? rest.slice(0, stop.index) : rest;
+    let known = 0;
+    OPTED_ROW.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = OPTED_ROW.exec(rows)) !== null) {
+      const name = m[1].trim().split(/\s{2,}/)[0].slice(0, 70);
+      const hits = matchEntries(name);
+      const others = matchOther(name);
+      if (m[2] === "No") {
+        for (const hit of hits) refused.set(hit.id, name);
+        continue;
+      }
+      for (const hit of hits) declared.set(hit.id, name);
+      for (const o of others) if (!declaredOther.has(o.id)) declaredOther.set(o.id, name);
+      if (hits.length + others.length) known++;
+      else listedOther.push(name);
+    }
+    optedProves = !!stop && known > 0 && listedOther.length === 0;
+  }
+
   /* Channel 2: priced lines. Scoped to the own-damage block, or the product's
      own UIN in the page footer masquerades as an add-on line. */
   const start = OD_BLOCK_START.exec(masked);
@@ -372,6 +454,9 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
         // [\s\S] rather than the `s` flag: this module is compiled by the
         // frontend too, and its target predates dotAll.
         .replace(/^[\s\S]*?ADD:/, "")
+        // HDFC ERGO sets the liability column between the rows, so the lookback
+        // holds "Net Liability Premium (b)   3350  Tyre Secure For ...".
+        .replace(/^[\s\S]*\d\s{2,}(?=[A-Za-z])/, "")
         .replace(/^[\s\d.,)-]+/, "")
         .replace(/[(\s]+$/, "")
         .trim();
@@ -409,17 +494,52 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
   /* Channel 3: arithmetic. Total own-damage premium minus basic own-damage
      premium is what was spent on add-ons. Zero is a PROOF that none exist,
      which is a different and much stronger statement than "not found". */
-  const basicM = BASIC_OD.exec(masked);
+  const basic = readBasicOd(masked);
   const totalM = TOTAL_OD.exec(masked);
   const round = (n: number) => Math.round(n * 100) / 100;
   const arithmetic =
-    basicM && totalM
+    basic && totalM
       ? {
-          basicOd: toNumber(basicM[1]),
+          basicOd: basic.amount,
           totalOd: toNumber(totalM[1]),
-          headroom: round(toNumber(totalM[1]) - toNumber(basicM[1])),
+          headroom: round(toNumber(totalM[1]) - basic.amount),
         }
       : null;
+
+  /* Channel 2c: priced rows with no registration number, between the basic
+     premium and the total. A cover already priced above is not added again. */
+  const premiumRows = basic
+    ? masked.slice(basic.end, totalM && totalM.index > basic.end ? Math.min(totalM.index, basic.end + 900) : basic.end + 900)
+    : "";
+  if (premiumRows) {
+    const pricedIds = new Set(pricedLines.flatMap((p) => [...matchEntries(p.name), ...matchOther(p.name)].map((e) => e.id)));
+    PLAIN_PRICED.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = PLAIN_PRICED.exec(premiumRows)) !== null) {
+      const name = (m[1].trim().split(/\s{2,}/).pop() ?? "").trim();
+      const ids = [...matchEntries(name), ...matchOther(name)].map((e) => e.id);
+      if (!ids.length || ids.some((id) => pricedIds.has(id))) continue;
+      ids.forEach((id) => pricedIds.add(id));
+      pricedLines.push({ name, uin: null, amount: toNumber(m[2]) });
+    }
+  }
+
+  /* Channel 2d: names in one column, amounts in the next. The text does not
+     say where one name ends, so a cover is ticked without a price. */
+  const inColumn = new Map<string, string>();
+  const column = PRICED_COLUMN.exec(masked);
+  if (column) {
+    const amounts = column[2].trim().split(/\s+/).map(toNumber);
+    const total = amounts.pop() ?? 0;
+    const addsUp = Math.abs(amounts.reduce((a, b) => a + b, 0) - total) < 1;
+    if (addsUp && amounts.every((a) => a > 0)) {
+      const names = squash(column[1]);
+      for (const { entry, keys } of [...normalised, ...otherNormalised]) {
+        const at = keys.findIndex((k) => names.includes(k));
+        if (at >= 0) inColumn.set(entry.id, entry.aliases[at]);
+      }
+    }
+  }
 
   /* Completeness. If the named lines plus the no-claim-bonus deduction do not
      account for the headroom, the catalog has a hole, and the card can say so
@@ -428,7 +548,12 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
   if (arithmetic && arithmetic.headroom !== 0) {
     const named = round(pricedLines.reduce((t, p) => t + p.amount, 0));
     const ncbM = NCB_DEDUCT.exec(policyText);
-    const ncb = ncbM ? -Math.abs(toNumber(ncbM[1])) : 0;
+    const ncbPct = NCB_PERCENT.exec(premiumRows);
+    const ncb = ncbM
+      ? -Math.abs(toNumber(ncbM[1]))
+      : ncbPct
+      ? -round((arithmetic.basicOd * Number(ncbPct[1])) / 100)
+      : 0;
     reconciliation = { named, ncb, unexplained: round(arithmetic.headroom - named - ncb) };
   }
 
@@ -446,7 +571,8 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
      the same limit (an add-on bundled at zero rupees leaves no trace), so it
      is only taken when no priced add-on line was read either. */
   const statedZero = addOnTotal === 0 && pricedLines.length === 0;
-  const provenEmpty = !fromScan && ((arithmetic !== null && arithmetic.headroom === 0) || statedZero);
+  const nothingPriced = !pricedLines.some((p) => p.amount > 0) && inColumn.size === 0;
+  const provenEmpty = !fromScan && ((arithmetic !== null && arithmetic.headroom === 0 && nothingPriced) || statedZero);
 
   /* A declared list is an ENUMERATION, not a hint.
      When the insurer prints its own heading ("Add-on Covers Opted", "Addons
@@ -463,14 +589,16 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
      The guard is `declared.size > 0`. A heading that matched but yielded
      nothing we recognised means we did not actually read the list, and proving
      absence from a list we could not parse would be a fabrication. */
-  const declaredHeading = label ? label[0].trim().replace(/\s+/g, " ") : "";
+  const declaredHeading = label ? label[0].trim().replace(/\s+/g, " ") : optedHeading;
   /* Bounded is the third condition and it is not optional. A heading that
      matched but yielded nothing we recognised means we never read the list; a
      list whose end we could not see means we may have read only part of it.
      Absence may be claimed from neither. */
   /* A list made only of known covers outside the catalog was still READ: every
      name in it was recognised, so what it leaves out was not bought. */
-  const declaredListProves = !fromScan && !!label && declared.size + declaredOther.size > 0 && declaredListBounded;
+  const declaredListProves =
+    !fromScan &&
+    (opted ? optedProves : !!label && declared.size + declaredOther.size > 0 && declaredListBounded);
 
   /* Outside-catalog covers, from the declared list or a priced line. A priced
      line wins for evidence because it carries the amount; a cover priced at
@@ -481,17 +609,29 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
     const priced = pricedLines.find((p) => matchOther(p.name).some((e) => e.id === entry.id)) ?? null;
     const declaredAs = declaredOther.get(entry.id) ?? null;
     const paid = !!priced && priced.amount > 0;
-    if (!paid && !declaredAs) continue;
+    const columnAs = inColumn.get(entry.id) ?? null;
+    if (!paid && !declaredAs && !columnAs) continue;
     otherCovers.push({
       id: entry.id,
       label: entry.label,
       state: "present",
       evidence: priced
         ? priced.uin ? `${priced.name} (${priced.uin})` : priced.name
-        : `Listed by the insurer as opted: "${declaredAs}"`,
+        : declaredAs
+        ? `Listed by the insurer as opted: "${declaredAs}"`
+        : `Priced in the own damage table: "${columnAs}"`,
       amount: priced ? priced.amount : null,
     });
   }
+  listedOther.forEach((name, i) =>
+    otherCovers.push({
+      id: `listed_${i + 1}`,
+      label: name,
+      state: "present",
+      evidence: `Listed by the insurer as opted: "${name}"`,
+      amount: null,
+    }),
+  );
 
   const findings: AddOnFinding[] = catalog.map((entry) => {
     const declaredAs = declared.get(entry.id) ?? null;
@@ -523,6 +663,24 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
         state: "present",
         evidence: `Listed by the insurer as opted: "${declaredAs}"`,
         amount: priced?.amount ?? null,
+      };
+    }
+    if (inColumn.has(entry.id)) {
+      return {
+        id: entry.id,
+        label: entry.label,
+        state: "present",
+        evidence: `Priced in the own damage table: "${inColumn.get(entry.id)}"`,
+        amount: null,
+      };
+    }
+    if (!fromScan && refused.has(entry.id)) {
+      return {
+        id: entry.id,
+        label: entry.label,
+        state: "absent_proven",
+        evidence: `The insurer prints "No" beside "${refused.get(entry.id)}"`,
+        amount: null,
       };
     }
     if (priced) {
@@ -571,7 +729,7 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
     version: 1,
     vehicleClass,
     scannedAt: new Date().toISOString().slice(0, 10),
-    declaredListFound: !!label,
+    declaredListFound: !!label || !!opted,
     pricedLines,
     arithmetic,
     reconciliation,

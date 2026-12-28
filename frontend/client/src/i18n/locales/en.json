@@ -2590,6 +2590,8 @@
     "a_glass_rubber_plastic": "Repair of glass, rubber and plastic parts",
     "a_emergency_medical": "Emergency medical expenses",
     "a_misfuelling": "Misfuelling",
+    "a_battery_cover": "Battery and charger cover",
+    "a_electric_motor": "Electric motor cover",
     "also_title": "Also on this policy",
     "also_note": "These covers are not in the list of {{count}} above, so they do not change the count or the score.",
     "also_total": "Add-on premium {{amount}}, every rupee of it named here.",
