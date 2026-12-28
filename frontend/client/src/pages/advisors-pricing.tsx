@@ -187,7 +187,7 @@ export default function Pricing() {
   const { t } = useLanguage();
 
   return (
-    <div className="min-h-screen bg-[var(--color-cream-main)] font-sans text-[var(--color-text-main)] flex flex-col">
+    <div className="min-h-screen overflow-x-clip bg-[var(--color-cream-main)] font-sans text-[var(--color-text-main)] flex flex-col">
       <Header />
 
       <main className="flex-grow pt-24 pb-12 sm:pb-16 lg:pb-20 px-6 w-full">

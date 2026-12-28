@@ -75,7 +75,7 @@ export default function AdvisorsGuide({ view }: { view: View }) {
         </p>
 
         <section className="max-w-4xl mx-auto rounded-2xl bg-[var(--color-navy-900)] text-white p-6 sm:p-10 text-center">
-          <h2 className="text-2xl sm:text-3xl font-serif mb-3">{t("aguide.cta_h")}</h2>
+          <h2 className="text-2xl sm:text-3xl font-serif mb-3 text-white">{t("aguide.cta_h")}</h2>
           <p className="text-lg text-white/80 max-w-2xl mx-auto mb-7">{t("aguide.cta_sub")}</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link

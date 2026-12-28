@@ -147,7 +147,7 @@ export default function ClauseDetail() {
 
           {/* CTA */}
           <div className="bg-[var(--color-petrol-900)] text-white rounded-xl p-6 my-10 text-center">
-            <h2 className="text-xl font-serif font-bold mb-2">{t("learn.applies")}</h2>
+            <h2 className="text-xl font-serif font-bold mb-2 text-white">{t("learn.applies")}</h2>
             <p className="text-white/80 mb-4">
               {t("learn.upload_shows", { term: locale === "hi" ? clause.term : clause.term.toLowerCase() })}
             </p>

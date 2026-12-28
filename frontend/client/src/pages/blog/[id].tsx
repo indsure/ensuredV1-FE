@@ -173,7 +173,7 @@ export default function BlogPost() {
             <article ref={contentRef} className="bg-white rounded-2xl shadow-sm border border-[var(--color-border-light)] p-8 md:p-12 mb-12">
 
               {/* Content */}
-              <div className="prose prose-lg max-w-none prose-headings:font-serif prose-headings:text-[var(--color-text-main)] prose-p:text-[var(--color-text-secondary)] prose-strong:text-[var(--color-text-main)] prose-a:text-[var(--color-green-primary)] hover:prose-a:text-[var(--color-green-primary)] prose-li:text-[var(--color-text-secondary)]">
+              <div>
                 {post.content ? (
                   <div
                     className="blog-content space-y-6 leading-relaxed"

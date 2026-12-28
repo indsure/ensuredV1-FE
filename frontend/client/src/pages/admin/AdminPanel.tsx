@@ -126,7 +126,7 @@ const AdminPanel: React.FC = () => {
             >
               <Menu size={24} />
             </button>
-            <h2 className="font-['Playfair_Display'] text-xl font-bold">
+            <h2 className="font-['Playfair_Display'] text-xl font-bold text-white">
               {menuItems.find(i => i.id === activeTab)?.label}
             </h2>
           </div>

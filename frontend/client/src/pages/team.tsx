@@ -76,7 +76,7 @@ export default function Team() {
             <div className="absolute top-[-50%] left-[-20%] w-[500px] h-[500px] bg-[var(--color-green-primary)] rounded-full blur-[100px]"></div>
           </div>
           <div className="relative z-10">
-            <h2 className="text-3xl md:text-5xl font-serif mb-6">{t("teampage.work")}</h2>
+            <h2 className="text-3xl md:text-5xl font-serif mb-6 text-white">{t("teampage.work")}</h2>
             <p className="text-xl text-white/80 max-w-2xl mx-auto mb-10 font-light">
               {t("teampage.small")}
             </p>
