@@ -3,14 +3,13 @@
 //   corporatePortal   the portal itself: /corporate, where invited firms sign in
 //   commercialPages   the public side: /commercial and every mention of it on the site and in search listings
 //
-// The local dev server and Vercel preview deployments (beta) always have both. Production has neither until these
-// are set in Vercel for the Production environment. The value is a word of its own, so "on" left over from testing
-// can never publish anything.
-//   CORPORATE_PORTAL=production    opens the portal, with nothing on the public site pointing to it
-//   COMMERCIAL_PAGES=production    also shows the public side; does nothing without the portal
+// Production, beta (Vercel previews) and the local dev server have both. To close one in a hurry, set it to "off" in
+// Vercel and redeploy:
+//   CORPORATE_PORTAL=off    closes the portal, and the public side with it
+//   COMMERCIAL_PAGES=off    hides only the public side; invited firms can still sign in
+// A plain build outside Vercel has neither unless CORPORATE_PORTAL=on.
 export const corporatePortal = (command) =>
-  process.env.VERCEL_ENV === "production" ? (process.env.CORPORATE_PORTAL === "production" ? "on" : "off")
-    : command === "serve" || process.env.VERCEL_ENV === "preview" || process.env.CORPORATE_PORTAL === "on" ? "on" : "off";
+  process.env.CORPORATE_PORTAL === "off" ? "off"
+    : command === "serve" || ["production", "preview"].includes(process.env.VERCEL_ENV) || process.env.CORPORATE_PORTAL === "on" ? "on" : "off";
 
-export const commercialPages = (command) =>
-  process.env.VERCEL_ENV === "production" && process.env.COMMERCIAL_PAGES !== "production" ? "off" : corporatePortal(command);
+export const commercialPages = (command) => (process.env.COMMERCIAL_PAGES === "off" ? "off" : corporatePortal(command));

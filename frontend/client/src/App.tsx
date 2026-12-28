@@ -24,8 +24,8 @@ const SachAIChat = lazy(() => import("@/components/SachAIChat"));
 // --- Agent Auth ---
 const AgentLanding = lazy(() => import("@/pages/agent/Landing"));
 const PlaygroundEntry = lazy(() => import("@/pages/agent/PlaygroundEntry"));
-/* IndSure Commercial, the portal for commercial brokers. Built for the dev server and beta, and for
- * production only once it is switched on there, see vite.config.ts. The check sits around the import itself: hiding only the
+/* IndSure Commercial, the portal for commercial brokers. In the build unless it is
+ * switched off, see scripts/corporate-portal.mjs. The check sits around the import itself: hiding only the
  * <Route> would still emit the chunk, because Rollup keeps an import() it cannot prove unused. */
 const CorporatePortal = import.meta.env.VITE_CORPORATE_PORTAL === "on"
   ? lazy(() => import("@/pages/corporate/Portal"))
