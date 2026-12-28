@@ -10,6 +10,8 @@ import type { PaySku } from "@/lib/payments";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { COMMERCIAL_ON } from "@/lib/commercial";
+import { CommercialPlanRow } from "@/components/commercial/parts";
 
 // Every visible string in the data below is a translation key, rendered with t().
 
@@ -179,6 +181,7 @@ const faqs = [
     q: "advp.q9",
     a: "advp.a9",
   },
+  ...(COMMERCIAL_ON ? [{ q: "advp.q10", a: "advp.a10" }] : []),
 ];
 
 export default function Pricing() {
@@ -348,6 +351,8 @@ export default function Pricing() {
         <p className="mb-16 text-center text-sm text-[var(--color-text-secondary)]">
           {t("advp.gst")}
         </p>
+
+        {COMMERCIAL_ON && <div className="max-w-6xl mx-auto mb-12 sm:mb-16"><CommercialPlanRow /></div>}
 
         {/* CREDIT EXPLAINER + TOP-UPS */}
         <section className="max-w-4xl mx-auto mb-12 sm:mb-16 lg:mb-24">

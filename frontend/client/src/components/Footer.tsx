@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { Twitter, Linkedin, Instagram } from "lucide-react";
 import { useLanguage, LanguageToggle } from "@/i18n/LanguageContext";
+import { COMMERCIAL_ON } from "@/lib/commercial";
 
 /* Rebuilt 2026-08-25: was ~900px tall, mostly because eight serif links sat in
    one column at 18px with 24px gaps. Same links, four columns, 14px sans.
@@ -32,6 +33,7 @@ const columns: { heading: string; links: { label: string; href: string }[] }[] =
       { label: "site.f_why", href: "/why-indsure" },
       { label: "site.f_pricing", href: "/pricing" },
       { label: "site.f_advisors", href: "/agent" },
+      ...(COMMERCIAL_ON ? [{ label: "site.f_commercial", href: "/commercial" }] : []),
       { label: "site.f_docs", href: "/docs" },
       { label: "site.f_blog", href: "/blog" },
       { label: "site.f_team", href: "/team" },

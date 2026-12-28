@@ -2,6 +2,7 @@
 // file and a PDF folder on this computer) when it is running on the dev machine. Otherwise, and always
 // for the fictional demo, they stay in this browser's storage. The server is only ever 127.0.0.1.
 import { LIVE } from "./data.js";
+import { mergeBooks, diffBook, isEmptyPatch } from "./merge.js";
 
 const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
 // ?server=5429 points a test run at its own server instance; ?local forces browser storage.
@@ -25,7 +26,7 @@ export function logout() { try { localStorage.removeItem(SESSION); } catch (e) {
 // organisation. Record ids repeat between organisations.
 function openSession(j) {
   texts.clear(); sent.clear(); toSend.clear();
-  pending = null; version = 0; textStore = false;
+  pending = null; version = 0; textStore = false; synced = null;
   localStorage.setItem(SESSION, JSON.stringify(j));
 }
 export const login = (email, password) => signIn({ email, password });
@@ -45,6 +46,10 @@ const auth = () => { const s = REMOTE ? session() : null; return s ? { authoriza
 let kind = "browser"; // "server" | "browser" | "browser-fallback"
 let version = 0;
 let dataDir = "";
+// The book as the server last had it: what a save is compared with, and where combining two people's work starts.
+let synced = null;
+// Whether the server takes a list of changes instead of the whole book. An older one does not say so.
+let takesPatch = false;
 let status = () => {};
 export const storeInfo = () => ({ kind, dataDir, version });
 export const onSaveStatus = (fn) => { status = fn; };
@@ -111,7 +116,8 @@ export async function openStore(key, seed) {
     kind = "server"; holder = signedInAs();
     const b = await getJson(`${SERVER}/api/corp/book`);
     if (b.status === 401) { logout(); throw new SignedOut(); }
-    if (b.status === 200) { version = b.body.version; await checkTextStore(); return b.body.db; }
+    takesPatch = !!b.body?.patch;
+    if (b.status === 200) { version = b.body.version; await checkTextStore(); synced = stripBook(b.body.db); return b.body.db; }
     if (b.status === 404) { version = 0; await checkTextStore(); return seed(); }
     throw new Error(`records unavailable (${b.status})`);
   }
@@ -121,8 +127,8 @@ export async function openStore(key, seed) {
       if (h.status === 200) {
         kind = "server"; dataDir = h.body.dataDir; await checkTextStore();
         const b = await getJson(`${SERVER}/api/corp/book`);
-        if (b.status === 200) { version = b.body.version; return b.body.db; }
-        const d = seed(); version = 0; return d;
+        if (b.status === 200) { version = b.body.version; synced = stripBook(b.body.db); return b.body.db; }
+        const d = seed(); version = 0; synced = null; return d;
       }
     } catch (e) { /* server not running */ }
     kind = "browser-fallback";
@@ -132,16 +138,17 @@ export async function openStore(key, seed) {
 }
 
 // Saves are queued: only the newest book is sent, one request at a time. A failed save retries.
-let pending = null, busy = false;
-export const hasUnsaved = () => kind === "server" && (busy || !!pending);
-export function save(key, d, note = "") {
+// full: the whole book is sent, to replace everything (going back to an earlier save, or restoring a backup).
+let pending = null, busy = false, combining = false;
+export const hasUnsaved = () => kind === "server" && (busy || combining || !!pending);
+export function save(key, d, { note = "", full = false } = {}) {
   if (kind !== "server") {
     try { localStorage.setItem(key, JSON.stringify(d)); status({ state: "saved", at: new Date() }); }
     catch (e) { status({ state: "error", reason: e?.name === "QuotaExceededError" ? "full" : "blocked" }); }
     return;
   }
-  pending = { d, note, who: holder };
-  if (!busy) flush();
+  pending = { d, note, full: full || !!pending?.full, who: holder };
+  if (!busy && !combining) flush();
 }
 async function flush() {
   busy = true;
@@ -152,28 +159,60 @@ async function flush() {
     try {
       const small = stripBook(job.d);
       await sendTexts();
-      const r = await fetch(`${SERVER}/api/corp/book`, { method: "PUT", headers: { "content-type": "application/json", ...auth() }, body: JSON.stringify({ baseVersion: version, db: small, note: job.note, org: REMOTE ? session()?.user?.org : undefined }) });
-      if (r.status === 401 || r.status === 403) { pending = r.status === 401 ? job : null; status({ state: r.status === 401 ? "signedout" : "refused" }); break; }
-      if (r.status === 409) { status({ state: "conflict" }); break; }
+      // Only what changed is sent, so a save stays quick however many policies there are.
+      const patch = takesPatch && synced && version && !job.full ? diffBook(synced, small) : null;
+      if (patch && isEmptyPatch(patch)) { status({ state: "saved", at: new Date(), version }); continue; }
+      const r = await fetch(`${SERVER}/api/corp/book`, { method: "PUT", headers: { "content-type": "application/json", ...auth() }, body: JSON.stringify({ baseVersion: version, ...(patch ? { patch } : { db: small }), note: job.note, org: REMOTE ? session()?.user?.org : undefined }) });
+      if (r.status === 401) { pending = job; status({ state: "signedout" }); break; }
+      if (r.status === 403) { pending = null; status({ state: "refused", why: (await r.json().catch(() => null))?.message || "" }); break; }
+      if (r.status === 409) {
+        if (job.full) { const now = await r.json().catch(() => null); if (now?.version) { version = now.version; pending = pending ? { ...pending, full: true } : job; continue; } }
+        status({ state: "conflict" }); break;
+      }
+      // A server that has gone back to an older release: send the whole book, as it expects.
+      if (r.status === 400 && patch) { takesPatch = false; pending ||= job; continue; }
       if (!r.ok) throw new Error(`save failed ${r.status}`);
       const j = await r.json();
-      version = j.version;
+      version = j.version; synced = small;
       status({ state: "saved", at: new Date(j.savedAt), version });
     } catch (e) {
       status({ state: "offline" });
-      if (!pending) pending = job;
+      pending = pending ? { ...pending, full: pending.full || job.full } : job;
       await sleep(3000);
     }
   }
   busy = false;
 }
 
-// Another window saved first: take its book and carry on from there.
+/** Someone else saved first: their book and the one here become one. mine() gives the book on screen at the moment
+ *  of combining, so nothing typed while theirs was on its way is missed. Null when it is already being done. */
+export async function combineLatest(mine) {
+  if (combining) return null;
+  combining = true;
+  try {
+    for (;;) {
+      if (!stillMine()) { status({ state: session() ? "othersignin" : "signedout" }); return null; }
+      let b = null;
+      try { b = await getJson(`${SERVER}/api/corp/book`); } catch (e) { /* no connection: tried again below */ }
+      if (b?.status === 401) { status({ state: "signedout" }); return null; }
+      if (b?.status === 200) {
+        const theirs = stripBook(b.body.db), here = stripBook(mine());
+        const r = mergeBooks(synced || theirs, here, theirs);
+        version = b.body.version; synced = theirs; pending = null;
+        return { ...r, unsaved: !isEmptyPatch(diffBook(theirs, r.book)) };
+      }
+      status({ state: "offline" });
+      await sleep(3000);
+    }
+  } finally { combining = false; if (pending && !busy) flush(); }
+}
+/** The records as the server has them now, leaving out anything on screen that was refused. */
 export async function reloadLatest() {
   if (!stillMine()) { status({ state: "othersignin" }); throw new Error("another sign-in"); }
   const b = await getJson(`${SERVER}/api/corp/book`);
   if (b.status !== 200) throw new Error("could not reload");
-  version = b.body.version;
+  version = b.body.version; synced = stripBook(b.body.db); pending = null;
+  status({ state: "saved", at: new Date(), version });
   return b.body.db;
 }
 

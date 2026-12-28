@@ -377,6 +377,11 @@
 .ic-root .corp-login-field input { width: 100%; font-weight: 400; border: 1px solid var(--s300); border-radius: 12px; padding: 11px 14px; min-height: 46px; background: var(--white); }
 .ic-root .corp-login-field input:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px rgba(13,148,136,.15); }
 .ic-root .corp-login-btn { width: 100%; justify-content: center; }
+.ic-root .corp-login-logo { justify-self: start; line-height: 0; }
+.ic-root .corp-login-logo img { height: 44px; width: auto; }
+.ic-root .corp-login-more { border-top: 1px solid var(--s200); padding-top: 10px; }
+.ic-root .corp-login-more p { line-height: 1.9; }
+.ic-root .corp-login-more a { color: #0F766E; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .ic-root .fld-top { display: flex; align-items: center; gap: 6px; }
 .ic-root .tip { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; padding: 0; border-radius: 50%; border: 1px solid var(--s200); background: var(--white); color: var(--s500); font: italic 700 11px/1 Georgia, serif; text-transform: none; cursor: help; vertical-align: middle; }
 .ic-root .fld-top .tip { margin-left: 0; }

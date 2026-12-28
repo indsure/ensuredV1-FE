@@ -4,6 +4,8 @@ import { supabase } from '@/lib/supabase'
 import { apiFetch } from '@/lib/api';
 import { getAccountKind } from '@/lib/agentAccount';
 import { useLanguage, LanguageToggle } from '@/i18n/LanguageContext';
+import { COMMERCIAL_ON } from '@/lib/commercial';
+import { DemoLink, buttonClass } from '@/components/commercial/parts';
 import { Eye, EyeOff, CheckCircle2, MessageCircle, Check } from 'lucide-react'
 
 const TOP_INDIAN_CITIES = [
@@ -212,6 +214,7 @@ export default function AgentSignupStep1() {
 
     const handleNext = async (e: React.FormEvent) => {
         e.preventDefault()
+        if (form.accountType === 'commercial') return
         setLoading(true)
         setError('')
 
@@ -409,6 +412,9 @@ export default function AgentSignupStep1() {
     if (!passwordValid) stillNeeded.push(t('signup.need_password'))
     if (!termsAccepted) stillNeeded.push(t('signup.need_terms'))
 
+    // A firm that insures businesses belongs in IndSure Commercial, not in this form.
+    const forFirm = COMMERCIAL_ON && form.accountType === 'commercial'
+
     const inputClass = 'w-full h-11 px-4 rounded-full border border-slate-200 bg-white text-slate-900 placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20 focus:border-[#0D9488] transition-all'
 
     return (
@@ -455,7 +461,7 @@ export default function AgentSignupStep1() {
                                 </span>
                             )}
                         </div>
-                        <p className="text-slate-600">{t('signup.free_to_start')}</p>
+                        {!forFirm && <p className="text-slate-600">{t('signup.free_to_start')}</p>}
                     </div>
 
                     {/* Form */}
@@ -468,7 +474,7 @@ export default function AgentSignupStep1() {
                             options. */}
                         <fieldset>
                             <legend className="block text-sm font-semibold text-slate-700 mb-2">
-                                {t('signup.who_signing')} <span className="text-red-500">*</span>
+                                {COMMERCIAL_ON ? t('signup.who_signing_any') : t('signup.who_signing')} <span className="text-red-500">*</span>
                             </legend>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 {([
@@ -482,12 +488,17 @@ export default function AgentSignupStep1() {
                                         title: t('signup.agency'),
                                         blurb: t('signup.agency_blurb'),
                                     },
-                                ] as const).map((opt) => {
+                                    ...(COMMERCIAL_ON ? [{
+                                        value: 'commercial',
+                                        title: t('signup.commercial'),
+                                        blurb: t('signup.commercial_blurb'),
+                                    }] : []),
+                                ]).map((opt) => {
                                     const selected = form.accountType === opt.value
                                     return (
                                         <label
                                             key={opt.value}
-                                            className={`relative flex gap-3 p-4 rounded-2xl border cursor-pointer transition-all min-h-[44px] ${
+                                            className={`relative flex gap-3 p-4 rounded-2xl border cursor-pointer transition-all min-h-[44px] ${opt.value === 'commercial' ? 'sm:col-span-2 ' : ''}${
                                                 selected
                                                     ? 'border-[#0D9488] bg-[#0D9488]/5 ring-2 ring-[#0D9488]/20'
                                                     : 'border-slate-200 bg-white hover:border-slate-300'
@@ -551,6 +562,19 @@ export default function AgentSignupStep1() {
                             )}
                         </fieldset>
 
+                        {/* IndSure makes these accounts, so there is nothing to fill in here. */}
+                        {forFirm && (
+                            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                                <h3 className="font-sans text-lg font-bold text-slate-900">{t('signup.commercial_h')}</h3>
+                                <p className="mb-4 mt-2 text-[15px] leading-relaxed text-slate-600">{t('signup.commercial_d')}</p>
+                                <div className="flex flex-col gap-3 sm:flex-row">
+                                    <DemoLink look="primary" />
+                                    <Link href="/commercial" className={buttonClass('outline')}>{t('signup.commercial_what')}</Link>
+                                </div>
+                            </div>
+                        )}
+
+                        {!forFirm && (<>
                         {/* Full Name */}
                         <div>
                             <label className="block text-sm font-semibold text-slate-700 mb-2">
@@ -732,6 +756,7 @@ export default function AgentSignupStep1() {
                                 {t('signup.still_needed', { items: stillNeeded.join(', ') })}
                             </p>
                         )}
+                        </>)}
                     </form>
 
                     {/* Footer Links */}

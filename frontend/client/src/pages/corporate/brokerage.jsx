@@ -1,28 +1,31 @@
 // Brokerage received against brokerage expected, per insurer, with one query email per insurer for the gaps.
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { TODAY } from "./data.js";
-import { fmtDate, fmtMoney, fmtNum, isNum, r2, nowIso, fxRate, brokerageOf, brokerageBase } from "./lib.js";
-import { useApp, Pill, Card, Empty, Btn, Labeled, Select, Table, DocModal, DateInput, Tip, AskFirst } from "./ui.jsx";
+import { fmtDate, fmtMoney, fmtNum, isNum, r2, nowIso, fxRate, brokerageOf, brokerageBase, indexBook, cancelBack, remittanceText } from "./lib.js";
+import { useApp, Pill, Card, Empty, Btn, Labeled, Select, Table, DocModal, DateInput, Tip, AskFirst, Part } from "./ui.jsx";
 import { deleteRemittance } from "./deletes.js";
 import { brokerageQuery } from "./docs.js";
 import { gstRow, gstTotals } from "./gst.js";
 import { GstTotalsCard } from "./gstside.jsx";
 
-const STATUS_TONE = { Paid: "good", "Short paid": "warn", "Not received": "bad", Overpaid: "info" };
+const STATUS_TONE = { Paid: "good", "Short paid": "warn", "Not received": "bad", Overpaid: "info", "Nothing due": "muted" };
 
 // One row per confirmed policy term: what brokerage is due on it and what the insurer has paid.
+// A cancelled policy stays, with the brokerage the insurer took back off what is due.
 export function brokerageLedger(db) {
-  return db.terms.filter((t) => t.status === "confirmed" && !t.cancelled).map((t) => {
-    const p = db.policies.find((x) => x.id === t.policyId);
-    const c = db.customers.find((x) => x.id === p.customerId);
+  const ix = indexBook(db), paid = new Map();
+  for (const r of db.remittances || []) for (const l of r.lines) { if (!paid.has(l.termId)) paid.set(l.termId, []); paid.get(l.termId).push({ ...l, ref: r.ref, date: r.date }); }
+  return db.terms.filter((t) => t.status === "confirmed" && ix.customers.has(ix.policies.get(t.policyId)?.customerId)).map((t) => {
+    const p = ix.policies.get(t.policyId);
+    const c = ix.customers.get(p.customerId);
     const v = t.values;
-    const expected = r2(brokerageOf(v) + (t.vesselSchedules || []).reduce((a, s) => a + (+s.change?.brokerageAdj || 0), 0));
-    const pays = (db.remittances || []).flatMap((r) => r.lines.filter((l) => l.termId === t.id).map((l) => ({ ...l, ref: r.ref, date: r.date })));
+    const expected = r2(brokerageOf(v) + (t.vesselSchedules || []).reduce((a, s) => a + (+s.change?.brokerageAdj || 0), 0) - cancelBack(t).brokerage);
+    const pays = paid.get(t.id) || [];
     const received = r2(pays.reduce((a, l) => a + l.amount, 0));
     const out = r2(expected - received);
-    const status = received === 0 ? "Not received" : out > 0.5 ? "Short paid" : out < -0.5 ? "Overpaid" : "Paid";
+    const status = received === 0 ? (t.cancelled && expected < 0.5 ? "Nothing due" : "Not received") : out > 0.5 ? "Short paid" : out < -0.5 ? "Overpaid" : "Paid";
     const fx = fxRate(db, (v.bookDate || v.issueDate || TODAY).slice(0, 7), v.currency);
-    return { t, p, c, insurerId: p.insurerId, policyNo: v.policyNo, controlNo: p.controlNo, insured: c.name, type: p.type, currency: v.currency, gross: brokerageBase(v), onNet: !!v.brokerageOnNet, pct: +v.brokeragePct || 0, expected, received, out, status, pays, rate: fx?.rate ?? null, ...gstRow(v, (x) => (fx ? r2(x * fx.rate) : null)) };
+    return { t, p, c, insurerId: p.insurerId, policyNo: v.policyNo, controlNo: p.controlNo, insured: c.name, type: p.type, currency: v.currency, gross: brokerageBase(v), onNet: !!v.brokerageOnNet, pct: +v.brokeragePct || 0, expected, received, out, status, pays, cancelled: !!t.cancelled, rate: fx?.rate ?? null, ...gstRow(v, (x) => (fx ? r2(x * fx.rate) : null)) };
   });
 }
 
@@ -78,7 +81,7 @@ export function BrokerageView() {
   const [st, setSt] = useState("");
   const [paying, setPaying] = useState(null);
   const [doc, setDoc] = useState(null);
-  const all = brokerageLedger(db);
+  const all = useMemo(() => brokerageLedger(db), [db]);
   const rows = all.filter((r) => (!ins || r.insurerId === ins) && (!st || r.status === st));
   const toInr = (r, k) => (r.rate == null ? null : r2(r[k] * r.rate));
   const sum = (k) => r2(all.reduce((a, r) => a + (toInr(r, k) ?? 0), 0));
@@ -97,7 +100,7 @@ export function BrokerageView() {
       {noRate > 0 && <div className="note note-warn small">{noRate} foreign-currency polic{noRate === 1 ? "y has" : "ies have"} no FX rate for their month, so {noRate === 1 ? "it is" : "they are"} left out of the INR totals above. Native amounts are shown in the tables.</div>}
       <div className="filters">
         <Labeled label="Insurer" htmlFor="bk-ins"><Select id="bk-ins" value={ins} onChange={setIns} placeholder="All insurers" options={db.insurers.map((i) => ({ value: i.id, label: i.name }))} /></Labeled>
-        <Labeled label="Status" htmlFor="bk-st"><Select id="bk-st" value={st} onChange={setSt} placeholder="All" options={["Not received", "Short paid", "Paid", "Overpaid"]} /></Labeled>
+        <Labeled label="Status" htmlFor="bk-st"><Select id="bk-st" value={st} onChange={setSt} placeholder="All" options={["Not received", "Short paid", "Paid", "Overpaid", "Nothing due"]} /></Labeled>
       </div>
       <GstTotalsCard T={gstTotals(all)} title="GST on brokerage" only="brokerage" />
       {!groups.length && <Empty title="No policies match these filters">Clear a filter to see more.</Empty>}
@@ -111,10 +114,10 @@ export function BrokerageView() {
             actions={<>{can("receipt") && paying !== i.id && <Btn kind="primary" onClick={() => setPaying(i.id)}>Record payment</Btn>}
               <Btn disabled={!owed.length} why="Nothing outstanding" onClick={() => setDoc(brokerageQuery({ insurer: i.name, lines: owed.map((r) => ({ ...r, refs: r.pays.map((x) => x.ref).join(", ") })) }))}>Draft query email{owed.length ? ` (${owed.length})` : ""}</Btn></>}>
             {paying === i.id && <PaymentForm insurer={i} rows={allRows} onDone={() => setPaying(null)} />}
-            {gr.length > 0 && (
+            {gr.length > 0 && <Part list={gr} resetKey={`${ins}|${st}`} first={all.length > 300 ? 25 : 300}>{(shown, more) => <>
               <Table><thead><tr><th>Policy</th><th>Insured</th><th className="num">Brokerage on<Tip k="Brokerage (%)" /></th><th className="num">Brokerage due</th><th className="num">GST on brokerage</th><th className="num">Received</th><th className="num">Outstanding</th><th>Status</th></tr></thead>
-                <tbody>{gr.map((r) => <tr key={r.t.id}>
-                  <td>{r.policyNo}<div className="small muted">{r.controlNo}</div></td>
+                <tbody>{shown.map((r) => <tr key={r.t.id}>
+                  <td>{r.policyNo}<div className="small muted">{r.controlNo}{r.cancelled ? " · Cancelled" : ""}</div></td>
                   <td>{r.insured}<div className="small muted">{r.type}</div></td>
                   <td className="num">{fmtMoney(r.gross, r.currency)}<div className="small muted">{r.onNet ? "net" : "gross"}, at {fmtNum(r.pct)}%</div></td>
                   <td className="num">{fmtMoney(r.expected, r.currency)}</td>
@@ -122,17 +125,17 @@ export function BrokerageView() {
                   <td className="num">{fmtMoney(r.received, r.currency)}{r.pays.length > 0 && <div className="small muted">{r.pays.map((x) => `${x.ref}, ${fmtDate(x.date)}`).join("; ")}</div>}</td>
                   <td className="num">{r.out > 0.5 ? <strong className="bad-text">{fmtMoney(r.out, r.currency)}</strong> : fmtMoney(Math.max(0, r.out), r.currency)}</td>
                   <td><Pill tone={STATUS_TONE[r.status]}>{r.status}</Pill></td>
-                </tr>)}</tbody></Table>)}
+                </tr>)}</tbody></Table>{more}</>}</Part>}
           </Card>
         );
       })}
       {(db.remittances || []).length > 0 && (
         <Card title="Brokerage payments recorded" sub="Each payment from an insurer, newest first. Deleting one takes its amounts off the policies above.">
-          <Table><thead><tr><th>Received on</th><th>Insurer</th><th>Reference</th><th className="num">Policies</th><th className="num">Amount</th><th>Recorded by</th>{can("finalize") && <th />}</tr></thead>
-            <tbody>{[...db.remittances].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((r) => { const total = r.lines.reduce((a, l) => a + (+l.amount || 0), 0); return (
+          <Part list={[...db.remittances].sort((a, b) => (b.date || "").localeCompare(a.date || ""))}>{(shown, more) => <><Table><thead><tr><th>Received on</th><th>Insurer</th><th>Reference</th><th className="num">Policies</th><th className="num">Amount</th><th>Recorded by</th>{can("finalize") && <th />}</tr></thead>
+            <tbody>{shown.map((r) => { const total = remittanceText(db, r); return (
               <tr key={r.id}><td>{fmtDate(r.date)}</td><td>{db.insurers.find((i) => i.id === r.insurerId)?.name || "--"}</td><td>{r.ref}{r.note && <div className="small muted">{r.note}</div>}</td>
-                <td className="num">{r.lines.length}</td><td className="num">{fmtMoney(total)}</td><td className="small">{r.by}</td>
-                {can("finalize") && <td><AskFirst label="Delete" question={`Delete ${r.ref} (${fmtMoney(total)})?`} yes="Delete payment" onYes={() => { update((d) => { log(d, { action: "Brokerage payment deleted", detail: deleteRemittance(d, r.id) }); }); toast("Brokerage payment deleted"); }} /></td>}</tr>); })}</tbody></Table>
+                <td className="num">{r.lines.length}</td><td className="num">{total}</td><td className="small">{r.by}</td>
+                {can("finalize") && <td><AskFirst label="Delete" question={`Delete ${r.ref} (${total})?`} yes="Delete payment" onYes={() => { update((d) => { log(d, { action: "Brokerage payment deleted", detail: deleteRemittance(d, r.id) }); }); toast("Brokerage payment deleted"); }} /></td>}</tr>); })}</tbody></Table>{more}</>}</Part>
         </Card>
       )}
       {doc && <DocModal doc={doc} onClose={() => setDoc(null)} />}

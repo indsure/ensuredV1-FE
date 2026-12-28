@@ -222,6 +222,17 @@ export function Table({ children, className = "" }) {
   return <div className="table-wrap"><table ref={ref} className={className}>{children}</table></div>;
 }
 
+/** A long list is shown a part at a time, so a page with thousands of records still opens and types quickly.
+ *  A changed filter (resetKey) starts from the top again. Totals and downloads always use the whole list. */
+export function usePart(list, resetKey = "", first = 100) {
+  const [st, setSt] = useState({ key: resetKey, n: first });
+  const n = st.key === resetKey ? st.n : first, rest = list.length - n;
+  return [rest > 0 ? list.slice(0, n) : list, rest > 0 && (
+    <div className="row gap-s wrap showmore" style={{ marginTop: 8 }}><span className="small muted">Showing {n.toLocaleString("en-IN")} of {list.length.toLocaleString("en-IN")}</span>
+      <Btn onClick={() => setSt({ key: resetKey, n: n + 500 })}>Show {Math.min(500, rest)} more</Btn></div>)];
+}
+export function Part({ list, resetKey, first, children }) { const [shown, more] = usePart(list, resetKey, first); return children(shown, more); }
+
 // Line icons in the style of the IndSure portal (lucide-like, 2px stroke).
 const ICONS = {
   home: ["M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"],

@@ -20,11 +20,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { corporatePortal } from "./corporate-portal.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 const DIST = join(ROOT, "dist");
 const SITE = "https://indsure.in";
+// /commercial is listed only in a build that has the portal behind it.
+const COMMERCIAL_ON = corporatePortal("build") === "on";
 
 // English UI strings, for JSON-LD that must match on-screen text (FAQPage).
 // A missing key throws: a schema built from a key name would be wrong, not empty.
@@ -220,6 +223,7 @@ const SITE_NAV = [
   { name: "Clause library", url: "/learn" },
   { name: "Health plans explained", url: "/insurance" },
   { name: "Advisor Portal", url: "/agent" },
+  ...(COMMERCIAL_ON ? [{ name: "IndSure Commercial", url: "/commercial" }] : []),
   { name: "Your insurance portfolio", url: "/start" },
   { name: "Network hospital finder", url: "/find-provider" },
 ];
@@ -368,6 +372,17 @@ const STATIC_ROUTES = [
     image: "/opengraph-agent.jpg",
     imageAlt: "IndSure for advisors: the CRM built for insurance agents.",
   },
+  ...(COMMERCIAL_ON
+    ? [{
+        path: "/commercial",
+        src: ["pages/commercial.tsx", "components/commercial/parts.tsx", "components/commercial/copy.ts"],
+        h1: "IndSure Commercial",
+        intro:
+          "IndSure Commercial is for firms that insure businesses. Fire, marine, engineering, liability, group health and motor policies sit in one register that operations and accounts share, with renewals, endorsements, premium, brokerage and the IRDAI premium register. IndSure sets it up with each firm.",
+        image: "/opengraph-commercial.jpg",
+        imageAlt: "IndSure Commercial: every business policy your firm handles, in one register.",
+      }]
+    : []),
   {
     path: "/calculator",
     src: ["pages/calculator.tsx", "components/CalculatorLanding.tsx"],
@@ -563,7 +578,7 @@ function loadAppAfterPaint(html) {
 // warning rather than failing the deploy: the site still works, it is just
 // slower to paint.
 // ---------------------------------------------------------------------------
-const SSR_ROUTES = ["/", "/how-it-works", "/pricing", "/policychecker", "/compare", "/calculator", "/learn", "/agent"];
+const SSR_ROUTES = ["/", "/how-it-works", "/pricing", "/policychecker", "/compare", "/calculator", "/learn", "/agent", ...(COMMERCIAL_ON ? ["/commercial"] : [])];
 const SSR_HTML = new Map();
 
 async function renderApp() {
@@ -623,6 +638,7 @@ async function main() {
     DOC_SECTIONS,
     docPath,
   } = await loadBlogData();
+  if (!COMMERCIAL_ON) delete PAGE_SEO["/commercial"];
   checkPageSeo(PAGE_SEO);
   checkGuideInsurers(GUIDE_INSURERS, INSURANCE_PAGES);
   await renderApp();
@@ -1067,6 +1083,7 @@ async function main() {
     await writeRoute(path, html);
   }
 
+  if (COMMERCIAL_ON) await writeLlmsCommercial();
   await checkRoutesServed(POST_SLUGS);
   const urlCount = await writeSitemap(blogPosts, slugFor, FOUNDERS, CLAUSE_LIBRARY, PAGE_SEO, DOC_PAGES, docPath, INSURANCE_PAGES);
 
@@ -1078,6 +1095,27 @@ async function main() {
   console.log(
     `[prerender] wrote ${STATIC_ROUTES.length} static pages + ${postCount} blog posts + ${FOUNDERS.length} author pages + ${CLAUSE_LIBRARY.length} clause pages + ${DOC_PAGES.length} docs pages + 404/app shells + sitemap (${urlCount} URLs); ${SSR_HTML.size}/${SSR_ROUTES.length} with real HTML.`,
   );
+}
+
+// llms.txt tells chat assistants what IndSure does. The file in public/ describes the two portals every build has;
+// this adds Commercial. A changed sentence there stops the build, so the two cannot drift apart unnoticed.
+async function writeLlmsCommercial() {
+  const file = join(DIST, "llms.txt");
+  let text = await readFile(file, "utf8");
+  for (const [from, to] of [
+    [
+      "- IndSure serves two audiences: individual policyholders, and insurance advisors who use the advisor portal as a CRM.",
+      "- IndSure serves three audiences: individual policyholders, insurance advisors who use the advisor portal as a CRM, and firms that insure businesses, who use IndSure Commercial.\n- IndSure Commercial is a separate portal for commercial insurance (fire, marine, engineering, liability, group health and motor). It keeps the policy register, renewals, premium, brokerage and the IRDAI premium register. It does not score or check policies. Accounts are set up by IndSure after a demo.",
+    ],
+    ["- [Pricing](https://indsure.in/pricing)", "- [IndSure Commercial](https://indsure.in/commercial): The portal for firms that insure businesses. Policy register, renewals, brokerage and reports.\n- [Pricing](https://indsure.in/pricing)"],
+  ]) {
+    if (!text.includes(from)) {
+      console.error(`[prerender] public/llms.txt no longer has this line, so Commercial cannot be added: ${from}`);
+      process.exit(1);
+    }
+    text = text.replace(from, to);
+  }
+  await writeFile(file, text);
 }
 
 // vercel.json no longer rewrites every path to the SPA; unknown paths get a
@@ -1097,6 +1135,8 @@ async function checkRoutesServed(POST_SLUGS) {
     .filter((r) => !r.source.includes(":"))
     .map((r) => new RegExp(`^${r.source}$`));
   const exempt = new Set(["/a/:slug", "/blog/:id", "/learn/:slug", "/insurance/:slug", "/author/:slug", "/docs/:slug"]);
+  // Not in this build: App.tsx drops the route.
+  if (!COMMERCIAL_ON) exempt.add("/commercial");
   const unserved = [];
   // A <Route> whose path is not a plain string literal cannot be checked, so
   // it fails loudly rather than being skipped.
@@ -1151,6 +1191,7 @@ async function writeSitemap(blogPosts, slugFor, FOUNDERS, CLAUSE_LIBRARY, PAGE_S
     "/calculator": ["0.9", "monthly"],
     "/start": ["0.9", "monthly"],
     "/agent": ["0.9", "monthly"],
+    "/commercial": ["0.8", "monthly"],
     "/life": ["0.8", "monthly"],
     "/term": ["0.8", "monthly"],
     "/vehicle": ["0.8", "monthly"],
