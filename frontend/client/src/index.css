@@ -282,6 +282,97 @@
 }
 
 /* =========================================
+   BLOG ARTICLES
+   -----------------------------------------
+   Article bodies are stored as plain HTML with no classes, and Tailwind's
+   reset strips margins and bullets, so their spacing has to be set here.
+   ========================================= */
+@layer base {
+  .blog-content :is(p, ul, ol, blockquote, table) {
+    margin-block: 0 1.25rem;
+    color: var(--color-text-secondary);
+  }
+
+  .blog-content :is(h2, h3) {
+    margin-block: 2.5rem 0.875rem;
+  }
+
+  .blog-content h3 {
+    margin-top: 1.75rem;
+  }
+
+  .blog-content :is(ul, ol) {
+    padding-left: 1.5rem;
+  }
+
+  .blog-content ul {
+    list-style: disc;
+  }
+
+  .blog-content ol {
+    list-style: decimal;
+  }
+
+  .blog-content li {
+    margin-block: 0.5rem;
+    padding-left: 0.25rem;
+  }
+
+  .blog-content li::marker {
+    color: var(--color-teal-700);
+  }
+
+  .blog-content li :is(p, ul, ol) {
+    margin-bottom: 0.5rem;
+  }
+
+  .blog-content strong {
+    color: var(--color-text-main);
+  }
+
+  .blog-content a {
+    color: var(--color-teal-700);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .blog-content blockquote {
+    padding-left: 1.25rem;
+    border-left: 3px solid var(--color-teal-600);
+  }
+
+  /* On phones these tables turn into cards (table-cards). Wider than that, one that does not fit
+     beside the sidebars scrolls inside the article. */
+  .blog-content table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .blog-content :is(th, td) {
+    padding: 0.625rem 0.5rem;
+    border-bottom: 1px solid var(--color-border-light);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .blog-content th {
+    background-color: var(--color-cream-dark);
+    color: var(--color-text-main);
+  }
+
+  .blog-content .blog-article-content > :first-child {
+    margin-top: 0;
+  }
+
+  .blog-content .blog-article-content > :last-child {
+    margin-bottom: 0;
+  }
+}
+
+/* =========================================
    MOBILE USABILITY FLOORS
    ========================================= */
 

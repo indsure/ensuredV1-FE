@@ -137,7 +137,7 @@ export default function InsurancePageDetail() {
           </section>
 
           <div className="bg-[var(--color-petrol-900)] text-white rounded-xl p-6 my-10 text-center">
-            <h2 className="text-xl font-serif font-bold mb-2">Compare these plans clause by clause</h2>
+            <h2 className="text-xl font-serif font-bold mb-2 text-white">Compare these plans clause by clause</h2>
             <p className="text-white/80 mb-4">
               Put any of these plans next to the one you have, or another you are thinking of buying.
             </p>

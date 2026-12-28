@@ -96,7 +96,7 @@ export default function Blog() {
   const visiblePosts = regularPosts.slice(0, visibleCount);
 
   return (
-    <div className="min-h-screen bg-[var(--color-cream-main)] font-sans text-[var(--color-text-main)] flex flex-col">
+    <div className="min-h-screen overflow-x-clip bg-[var(--color-cream-main)] font-sans text-[var(--color-text-main)] flex flex-col">
       {/* Animated background elements - Keeping subtle pulses but adjusting colors to Cream theme */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
         <div className="absolute top-20 -left-40 w-80 h-80 bg-[var(--color-green-primary)]/5 rounded-full blur-3xl animate-pulse"></div>

@@ -133,7 +133,7 @@ const AdminOverview: React.FC = () => {
                 <div className="p-3 bg-white/10 rounded-2xl">
                   <Activity className="text-[#2DD4BF]" size={24} />
                 </div>
-                <h4 className="font-bold text-lg">System Health</h4>
+                <h4 className="font-bold text-lg text-white">System Health</h4>
               </div>
 
               <div className="space-y-6 flex-1">
