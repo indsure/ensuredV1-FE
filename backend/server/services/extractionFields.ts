@@ -11,6 +11,7 @@
  */
 
 import { HOLDER_CONTACT_RULE } from "../../../shared/holderDetails";
+import { readField, readsWithCare } from "../../../shared/readValues";
 
 export type FieldType = "text" | "number" | "date" | "json";
 
@@ -400,9 +401,14 @@ export function deriveSharedColumns(
 ): Partial<Record<SharedColumn, any>> {
   const out: Partial<Record<SharedColumn, any>> = {};
   if (!data || !isDataEntryType(type)) return out;
+  /* expiry_date and sum_insured are a real date and a real number in Postgres,
+     so one value it cannot read fails the whole save, and it reads 12/03/2026
+     as 3 December. Motor, term and life go through the same reader the
+     document does; what it cannot read is left out of the column. */
+  const careful = readsWithCare(type);
   for (const f of EXTRACTION_FIELDS[type]) {
     if (!f.shared) continue;
-    const raw = data[f.key];
+    const raw = careful ? readField(f.key, f.type, data[f.key]).value : data[f.key];
     if (raw === null || raw === undefined || raw === "") continue;
     out[f.shared] = raw;
   }
@@ -420,8 +426,8 @@ export function deriveSharedColumns(
      said. A document with no OD date, and every row written before this change,
      therefore behaves exactly as it did. */
   if (type === "motor") {
-    const od = data.od_expiry_date;
-    if (od !== null && od !== undefined && od !== "") out.expiry_date = od;
+    const od = readField("od_expiry_date", "date", data.od_expiry_date).value;
+    if (od !== null) out.expiry_date = od;
   }
 
   return out;

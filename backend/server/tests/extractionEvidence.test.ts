@@ -11,7 +11,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
 import { buildExtractionPrompt, EXTRACTION_FIELDS } from "../services/extractionFields";
-import { checkFieldSources, coerceLegacy, coerceStrict, fillNextPremiumDate } from "../services/extractionEvidence";
+import { checkFieldSources, coerceLegacy, fillNextPremiumDate } from "../services/extractionEvidence";
 import { SHAREABLE_FIELDS, pickShareableFields } from "../../../shared/dataEntryShare";
 import { EXTRACTION_FIELDS as FRONT_FIELDS } from "../../../frontend/client/src/lib/insuranceTypes";
 
@@ -40,15 +40,9 @@ describe("the prompt", () => {
   });
 });
 
-describe("strict values", () => {
-  test("rupee strings are read by the grammar, never stripped", () => {
-    assert.deepEqual(coerceStrict("Rs. 50,000", "number"), { value: 50000, unparsed: null });
-    assert.deepEqual(coerceStrict("1.5 lakh", "number"), { value: 150000, unparsed: null });
-    assert.deepEqual(coerceStrict("approx 50k", "number"), { value: null, unparsed: "approx 50k" });
-    assert.deepEqual(coerceStrict("03/04/2018", "date"), { value: null, unparsed: "03/04/2018" });
-  });
-
-  test("other lines keep the old reading", () => {
+// Motor, term and life values are covered in readValues.test.ts.
+describe("the older cleaner", () => {
+  test("lines not yet moved keep the old reading", () => {
     assert.equal(coerceLegacy("20%", "number").value, 20);
   });
 });
@@ -75,6 +69,12 @@ describe("source excerpts", () => {
     }, doc, known);
     assert.equal(out.premium.valueInExcerpt, false);
     assert.equal(out.sum_assured.inText, false);
+  });
+
+  test("an amount with paise is found in its own words", () => {
+    const line = "Installment premium including GST 1,234.56";
+    const out = checkFieldSources({ premium: 1234.56, field_sources: { premium: { excerpt: line, page: 1 } } }, line, new Set(["premium"]));
+    assert.equal(out.premium.valueInExcerpt, true);
   });
 
   test("a date is matched in the document's own wording", () => {

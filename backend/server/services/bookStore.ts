@@ -373,6 +373,11 @@ export async function carryLeadPolicies(runTx: RunTx, agentId: string, leadId: s
           else if (type === "travel") data.trip_end_date = due;
           else data.policy_expiry_date = due;
         }
+        // Details typed on the lead that differ from the document stay if it is read again.
+        if (Array.isArray(data._edited)) {
+          const typed = ["premium", "insurer", "plan_name", "policyholder_name", "od_expiry_date", "policy_expiry_date"];
+          data._edited = typed.filter((k) => (data[k] ?? null) !== (p.extracted_data[k] ?? null));
+        }
         // No extracted_data on a lead's policy means its details were typed.
         if (!p.extracted_data || type === "health") data.__by_hand = true;
         const id = files.newId();

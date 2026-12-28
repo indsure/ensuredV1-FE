@@ -9,7 +9,8 @@ import { toast } from "@/hooks/use-toast";
 import { getFields, typeLabel, type ExtractionField } from "@/lib/insuranceTypes";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { tOr } from "@/i18n";
-import { parseRupees } from "@/lib/policyNumbers";
+import { fieldsToCheck, notPrinted } from "@shared/readFlags";
+import { isCountField, originalWords, readNumber, readsWithCare } from "@shared/readValues";
 
 // Field labels are keyed by the label text, not the field key: the same key
 // carries different labels on different insurance types.
@@ -24,6 +25,13 @@ interface ExtractedDataFormProps {
 
 function toInputValue(v: any): string {
   if (v === null || v === undefined) return "";
+  return String(v);
+}
+
+/** A value from a later reading, written the way the advisor would. */
+function showValue(f: ExtractionField, v: any): string {
+  if (f.type === "date" && typeof v === "string") return v.split("-").reverse().join("/");
+  if (f.type === "number" && typeof v === "number" && !isCountField(f.key)) return v.toLocaleString("en-IN");
   return String(v);
 }
 
@@ -49,14 +57,24 @@ export default function ExtractedDataForm({
   const [saving, setSaving] = useState(false);
   // Fields whose text could not be read as a value, shown under the field.
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  // Life and term amounts drive surrender values, so they use the strict
-  // grammar: "1.5 lakh" is 150000, "approx 50k" is refused. Other lines keep
-  // their previous reading; tightening them is a separate change.
-  const strict = insuranceType === "life" || insuranceType === "term";
+  // Motor, life and term numbers are read, not stripped: "1.5 lakh" is 150000,
+  // "20 years" is 20, "approx 50k" is refused. Other lines keep their previous
+  // reading; tightening them is a separate change.
+  const careful = readsWithCare(insuranceType);
+  // Which boxes to look at, and why. Worked out from what is saved, so policies
+  // read before this existed are marked too.
+  const checks = useMemo(() => fieldsToCheck(insuranceType, fields, initialData), [insuranceType, fields, initialData]);
+  // On the policy but not in its document. Nothing to check, so not counted.
+  const absent = useMemo(() => new Set(notPrinted(insuranceType, fields, initialData)), [insuranceType, fields, initialData]);
+  const untouched = (key: string) => (values[key] ?? "").trim() === toInputValue(initialData?.[key]).trim();
+  const toCheck = fields.filter((f) => checks[f.key] && untouched(f.key)).length;
 
   function setField(key: string, value: string) {
     setValues((prev) => ({ ...prev, [key]: value }));
   }
+
+  const badNumber = (f: ExtractionField) =>
+    t(careful && isCountField(f.key) ? "xform.bad_count" : "xform.bad_number", { field: tOr(t, labelKey(f.label), f.label) });
 
   async function save() {
     setSaving(true);
@@ -66,12 +84,15 @@ export default function ExtractedDataForm({
       const errs: Record<string, string> = {};
       for (const f of fields) {
         const raw = values[f.key]?.trim() ?? "";
-        if (raw === "") {
+        if (raw === toInputValue(initialData?.[f.key]).trim()) {
+          // Not touched: send back exactly what is stored, whatever it holds.
+          payload[f.key] = initialData?.[f.key] ?? null;
+        } else if (raw === "") {
           payload[f.key] = null;
-        } else if (f.type === "number" && strict) {
-          const p = parseRupees(raw);
-          if (p.ok) payload[f.key] = p.value;
-          else errs[f.key] = t("xform.bad_number", { field: tOr(t, labelKey(f.label), f.label) });
+        } else if (f.type === "number" && careful) {
+          const n = readNumber(f.key, raw);
+          if (n.unparsed === null) payload[f.key] = n.value;
+          else errs[f.key] = badNumber(f);
         } else if (f.type === "number") {
           const n = Number(raw.replace(/[^0-9.\-]/g, ""));
           payload[f.key] = Number.isFinite(n) ? n : null;
@@ -107,7 +128,7 @@ export default function ExtractedDataForm({
           const next: Record<string, string> = {};
           for (const fe of body.fields) {
             const f = fields.find((x) => x.key === fe.field);
-            if (f) next[f.key] = t(f.type === "date" ? "xform.bad_date" : "xform.bad_number", { field: tOr(t, labelKey(f.label), f.label) });
+            if (f) next[f.key] = f.type === "date" ? t("xform.bad_date", { field: tOr(t, labelKey(f.label), f.label) }) : badNumber(f);
           }
           setFieldErrors(next);
         }
@@ -151,25 +172,56 @@ export default function ExtractedDataForm({
         <p className="text-sm text-slate-500">
           {t("xform.intro")}
         </p>
+        {toCheck > 0 && (
+          <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900" role="status">
+            {t("xform.check_count", { n: toCheck })}
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {fields.map((f) => (
+          {fields.map((f) => {
+            // What to look at, in words, until the advisor changes the box.
+            const why = untouched(f.key) ? checks[f.key] : undefined;
+            const note = why === "unread"
+              ? t("xform.original_words", { words: originalWords(f.key, f.type, initialData) ?? "" })
+              : why && t(`xform.check_${why}`);
+            const plain = !note && untouched(f.key) && absent.has(f.key);
+            const again = untouched(f.key) ? initialData?._reread?.[f.key] : undefined;
+            return (
             <div key={f.key} className="space-y-1.5">
-              <label className="text-xs font-black text-slate-400 uppercase tracking-widest">
+              <label htmlFor={`xf-${f.key}`} className="text-xs font-black text-slate-400 uppercase tracking-widest">
                 {tOr(t, labelKey(f.label), f.label)}
               </label>
               <Input
-                type={f.type === "date" ? "date" : f.type === "number" && !strict ? "number" : "text"}
+                id={`xf-${f.key}`}
+                type={f.type === "date" ? "date" : f.type === "number" && !careful ? "number" : "text"}
                 inputMode={f.type === "number" ? "decimal" : undefined}
                 value={values[f.key] ?? ""}
                 onChange={(e) => setField(f.key, e.target.value)}
-                className="bg-slate-50 border-slate-200 focus:border-[#0D9488] font-medium h-11"
+                className={`focus:border-[#0D9488] font-medium h-11 ${note ? "bg-amber-50 border-amber-400" : "bg-slate-50 border-slate-200"}`}
                 aria-invalid={fieldErrors[f.key] ? true : undefined}
+                aria-describedby={note || plain ? `xf-${f.key}-note` : undefined}
               />
+              {note && (
+                <p id={`xf-${f.key}-note`} className="text-sm text-amber-800 break-words">{note}</p>
+              )}
+              {plain && (
+                <p id={`xf-${f.key}-note`} className="text-sm text-slate-600">{t("xform.not_printed")}</p>
+              )}
+              {again !== undefined && again !== null && (
+                <div className="text-sm text-slate-600 break-words">
+                  {t("xform.reread_found", { value: showValue(f, again) })}
+                  <button type="button" onClick={() => setField(f.key, toInputValue(again))}
+                    className="block min-h-11 font-semibold text-[#0f766e] underline underline-offset-2">
+                    {t("xform.use_this")}
+                  </button>
+                </div>
+              )}
               {fieldErrors[f.key] && (
                 <p className="text-sm font-semibold text-rose-700" role="alert">{fieldErrors[f.key]}</p>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
         <div className="pt-2">
           <Button

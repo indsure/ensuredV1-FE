@@ -339,6 +339,8 @@ export function registerWaEdits(app: App, { pool, log, scopedAgent }: Deps) {
       const ni = keys0.indexOf("policyholder_name");
       const syncName = ni < 0 ? "" : `extracted_data = CASE WHEN COALESCE(insurance_type, 'health') <> 'health' AND jsonb_typeof(extracted_data) = 'object'
            THEN jsonb_set(jsonb_set(extracted_data, '{policyholder_name}', to_jsonb($${ni + 3}::text)), '{_rev}', to_jsonb(COALESCE((extracted_data->>'_rev')::int, 0) + 1))
+             || CASE WHEN jsonb_typeof(extracted_data->'_edited') = 'array'
+                  THEN jsonb_build_object('_edited', (extracted_data->'_edited') || '["policyholder_name"]'::jsonb) ELSE '{}'::jsonb END
            ELSE extracted_data END`;
       const q = guardedUpdate("clients", CLIENT_DETAIL_COLS, set, known, syncName);
       const r = await pool.query(q.sql, [req.params.id, agentId, ...q.params]);

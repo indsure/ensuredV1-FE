@@ -103,7 +103,7 @@ const SHARED: AddOnCatalogEntry[] = [
     aliases: [
       "zero depreciation", "nil depreciation", "depreciation waiver",
       "depreciation reimbursement", "bumper to bumper", "parts depreciation",
-      "zero dep cover", "depreciation cover",
+      "zero dep cover", "depreciation cover", "depreciation protect",
     ],
   },
   { id: "consumables", label: "Consumables", aliases: ["consumable"] },
@@ -115,7 +115,7 @@ const SHARED: AddOnCatalogEntry[] = [
   {
     id: "return_to_invoice",
     label: "Return to invoice",
-    aliases: ["return to invoice", "invoice price cover", "invoice protection", "return to invoice cover"],
+    aliases: ["return to invoice", "invoice price cover", "invoice protection", "return to invoice cover", "invoice value protect"],
   },
   {
     id: "ncb_protect",
@@ -137,7 +137,7 @@ const SHARED: AddOnCatalogEntry[] = [
 export const ADD_ON_CATALOG: Record<VehicleClass, AddOnCatalogEntry[]> = {
   car: [
     ...SHARED,
-    { id: "key_replacement", label: "Key replacement", aliases: ["key replacement", "key loss", "lost key", "key protect"] },
+    { id: "key_replacement", label: "Key replacement", aliases: ["key replacement", "key loss", "lost key", "key protect", "key lock protect", "key and lock"] },
     { id: "tyre_protect", label: "Tyre protection", aliases: ["tyre protect", "tyre secure", "tyre damage", "tyre cover"] },
     { id: "personal_belongings", label: "Loss of personal belongings", aliases: ["personal belongings", "loss of baggage"] },
   ],
@@ -164,10 +164,14 @@ export const OTHER_COVERS: AddOnCatalogEntry[] = [
     aliases: ["repair of glass", "rubber plastic parts", "glass rubber plastic"],
   },
   { id: "emergency_medical", label: "Emergency medical expenses", aliases: ["emergency medical expenses"] },
+  { id: "emergency_transport", label: "Emergency transport and hotel expenses", aliases: ["emergency transport"] },
   { id: "misfuelling", label: "Misfuelling", aliases: ["misfuelling", "misfueling", "wrong fuel"] },
   // HDFC ERGO, electric car.
   { id: "battery_cover", label: "Battery and charger cover", aliases: ["battery charger"] },
   { id: "electric_motor", label: "Electric motor cover", aliases: ["electric motor cover"] },
+  // Royal Sundaram and Tata AIG, electric car.
+  { id: "ev_protect", label: "EV Protect", aliases: ["ev protect"] },
+  { id: "electric_surge", label: "Electric surge cover", aliases: ["electric surge"] },
   // ICICI Lombard's own names, shown as printed.
   { id: "il_smart_assist", label: "IL Smart Assist", aliases: ["il smart assist"] },
   { id: "smart_saver", label: "Smart Saver", aliases: ["smart saver"] },
@@ -197,14 +201,14 @@ const toNumber = (s: string): number => Number(String(s).replace(/[^0-9.-]/g, ""
    "Optional Coverage Details" column beside it, never saying "add-on" at all.
    A real Digit Innova carrying four covers was read as carrying none. */
 const DECLARED_LIST_HEADING =
-  /(?:add[\s-]?ons?\s+(?:covers?\s+)?(?:opted|selected|chosen|availed|included)|optional\s+cover(?:s|age)?(?:\s+details)?)/i;
+  /(?:add[\s-]?ons?\s+(?:covers?\s+)?(?:that\s+you\s+have\s+)?(?:opted|selected|chosen|availed|included)|optional\s+cover(?:s|age)?(?:\s+details)?)/i;
 
 /* WHERE IT STOPS. The page-break form catches schedules whose list is the last
    thing on the page. Tata AIG follows its list with "7. PUC Certificate Number"
    and then the NCB declaration; without those two the window ran 1,200
    characters into anti-money-laundering prose. */
 const DECLARED_LIST_END =
-  /what'?s\s+not\s+covered|exclusions?\b|premium\s+break|total\s+premium|your\s+vehicle\b|nominee\s+details|--\s*\d+\s+of\s+\d+\s*--|\bpuc\b|declaration\s+for\s+no\s+claim/i;
+  /what'?s\s+not\s+covered|exclusions?\b|premium\s+break|total\s+premium|your\s+vehicle\b|nominee\s+details|who.{0,2}s\s+your\s+nominee|did\s+you\s+love|--\s*\d+\s+of\s+\d+\s*--|\bpuc\b|declaration\s+for\s+no\s+claim/i;
 
 /* HOW FAR WE READ. The old code took 600 characters and then kept only the
    first 300 whenever no terminator matched. Digit's four cover lines carry a
@@ -269,7 +273,7 @@ function readBasicOd(text: string): { amount: number; end: number } | null {
 }
 /* Anchored on the deduction, not the first mention: "No Claim Bonus" also
    appears in boilerplate, and the loose form matched that instead. */
-const NCB_DEDUCT = /no\s*claim\s*bonus\s*(?:deduct|deduction|discount)[^0-9-]{0,15}(-?[\d,]+\.?\d*)/i;
+const NCB_DEDUCT = /(?:no\s*claim\s*bonus\s*(?:deduct|deduction|discount)|deduct\s*\d{1,2}\s*%\s*no\s*claim\s*bonus)[^0-9-]{0,15}(-?[\d,]+\.?\d*)/i;
 
 /* The discount as a percentage, when no rupee figure is printed beside it:
    SBI "No Claim Bonus %   20%", HDFC ERGO "No Claim Bonus (35%)". */
@@ -301,7 +305,27 @@ const UIN = /\(?\s*(IRDAN[A-Z0-9/]+)[^)]*\)/g;
      "(Add) Misfuelling (TA24)  ₹ 85 ... Total Add on Premium (C)  ₹ 285" */
 const ADDON_SECTION_START = /add[\s-]?on\s+covers\s*\(add\)/i;
 const ADDON_SECTION_END = /total\s+add[\s-]?on\s+premium[^₹\d]{0,12}₹?\s*([\d,]+(?:\.\d+)?)/i;
-const ADDON_SECTION_LINE = /\(add\)\s*([^()₹]+?)\s*\(([A-Z]{1,4}\d{1,4})\)[^₹(]{0,40}₹\s*(-?[\d,]+(?:\.\d+)?)/gi;
+/* The code is printed "(TA24)" or "(TA 24)", and the cover's own limits can sit
+   between it and the price: "(TA 10) Any One Accident : 5000 Any One Year :
+   10000  ₹ 100". A scan read as a table puts a bar after the rupee sign. */
+const ADDON_SECTION_LINE = /\(add\)\s*([^()₹]+?)\s*\(([A-Z]{1,4}\s?\d{1,4})\)[^₹(]{0,120}₹[\s|]*(-?[\d,]+(?:\.\d+)?)/gi;
+/* Tata prices roadside assistance after that total, under "Others" or after tax. */
+const TATA_ROADSIDE = /(road\s*side\s*assistance)\s*\(\s*TA\s?\d{1,4}\s*\)\s*(?:\(\s*incl\.?\s*gst\s*\))?[\s|]*₹[\s|]*([\d,]+(?:\.\d+)?)/i;
+
+/* Zuno numbers its add-ons and prints their sum:
+     "Premium for Add-ons  1 ) Depreciation Protect  ₹ 3000.00 ... Subtotal (additions)  ₹ 4000.00" */
+const NUMBERED_SECTION = /(premium\s+for\s+add[\s-]?ons)\b([\s\S]{0,1800}?)sub\s*-?\s*total\s*\(\s*additions\s*\)[\s|]*₹?[\s|]*([\d,]+(?:\.\d+)?)/i;
+const NUMBERED_ROW = /\d{1,2}\s*\)\s*([A-Za-z][A-Za-z &\/'-]{2,60}?)[\s|]*₹[\s|]*([\d,]+(?:\.\d+)?)/g;
+
+/* A list row that ends in the add-on's own registration number (Go Digit):
+     "Digit Private Car Key & Lock Protect  Cover Only 1 Claims ...  IRDAN158.../A0068V..."
+   The list can run over a page break, with the page's footer and header in
+   between, so the rows are followed further than the plain list. */
+const LIST_ROW_WITH_UIN = /([A-Za-z][^\n]{3,140}?)\s*IRDAN[A-Z0-9]+\/A[A-Z0-9]+/g;
+const LIST_WITH_UIN_SPAN = 5000;
+
+/* A premium row read from a scan as a table: "Smart Saver | 100 |". */
+const TABLE_PRICED = /(?:^|[\n|])[ \t]*([A-Za-z][^|\n]{2,70}?)[ \t]*\|[ \t|]*₹?[ \t|]*([\d,]+(?:\.\d+)?)[ \t]*(?=[|\n]|$)/g;
 
 /* The insurer's own add-on total, printed as a premium-table row with no
    add-on section around it. Universal Sompo:
@@ -398,6 +422,29 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
       !!stop ||
       masked.length <= from + DECLARED_LIST_SPAN ||
       window.length - lastHitEnd >= DECLARED_LIST_TAIL_MARGIN;
+
+    /* Rows that carry a registration number are followed over the page break.
+       A real Go Digit policy listed four covers on page 1 and two on page 2,
+       and the two were published as "Not on this policy". A row we cannot name,
+       or no sight of the end, means the list proves nothing absent. */
+    LIST_ROW_WITH_UIN.lastIndex = 0;
+    if (LIST_ROW_WITH_UIN.test(window)) {
+      const far = masked.slice(from, from + LIST_WITH_UIN_SPAN);
+      const end = DECLARED_LIST_END.exec(far);
+      const rows = end ? far.slice(0, end.index) : far;
+      let unknownRow = false;
+      LIST_ROW_WITH_UIN.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = LIST_ROW_WITH_UIN.exec(rows)) !== null) {
+        const name = m[1].replace(/^[\s\S]*\bUIN\b[\s:|]*/, "").trim();
+        const hits = matchEntries(name);
+        const others = matchOther(name);
+        for (const hit of hits) if (!declared.has(hit.id)) declared.set(hit.id, name.slice(0, 70));
+        for (const o of others) if (!declaredOther.has(o.id)) declaredOther.set(o.id, name.slice(0, 70));
+        if (!hits.length && !others.length) unknownRow = true;
+      }
+      declaredListBounded = !!end && !unknownRow;
+    }
   }
 
   /* Channel 1b: a table that answers Yes or No beside each add-on. "Yes" on a
@@ -488,7 +535,29 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
         // A cover code (TA24), not an IRDAI UIN, so it is not stored as one.
         if (name) pricedLines.push({ name, uin: null, amount: toNumber(m[3]) });
       }
+      const roadside = TATA_ROADSIDE.exec(masked);
+      if (roadside) pricedLines.push({ name: roadside[1].replace(/\s+/g, " "), uin: null, amount: toNumber(roadside[2]) });
     }
+  }
+
+  /* Channel 2b, numbered (Zuno). When the rows add up to the printed sum the
+     list is whole, so what it leaves out was not bought. */
+  let numberedHeading = "";
+  const numbered = NUMBERED_SECTION.exec(masked);
+  if (numbered) {
+    let sum = 0;
+    let unknownRow = false;
+    NUMBERED_ROW.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = NUMBERED_ROW.exec(numbered[2])) !== null) {
+      const name = m[1].replace(/\s+/g, " ").trim();
+      const amount = toNumber(m[2]);
+      sum += amount;
+      pricedLines.push({ name, uin: null, amount });
+      if (!matchEntries(name).length && !matchOther(name).length) { unknownRow = true; listedOther.push(name); }
+    }
+    addOnTotal = toNumber(numbered[3]);
+    if (sum > 0 && !unknownRow && Math.abs(sum - addOnTotal) < 1) numberedHeading = numbered[1].replace(/\s+/g, " ");
   }
 
   /* Channel 3: arithmetic. Total own-damage premium minus basic own-damage
@@ -521,6 +590,13 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
       if (!ids.length || ids.some((id) => pricedIds.has(id))) continue;
       ids.forEach((id) => pricedIds.add(id));
       pricedLines.push({ name, uin: null, amount: toNumber(m[2]) });
+    }
+    TABLE_PRICED.lastIndex = 0;
+    while ((m = TABLE_PRICED.exec(premiumRows)) !== null) {
+      const ids = [...matchEntries(m[1]), ...matchOther(m[1])].map((e) => e.id);
+      if (!ids.length || ids.some((id) => pricedIds.has(id))) continue;
+      ids.forEach((id) => pricedIds.add(id));
+      pricedLines.push({ name: m[1].trim(), uin: null, amount: toNumber(m[2]) });
     }
   }
 
@@ -589,7 +665,7 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
      The guard is `declared.size > 0`. A heading that matched but yielded
      nothing we recognised means we did not actually read the list, and proving
      absence from a list we could not parse would be a fabrication. */
-  const declaredHeading = label ? label[0].trim().replace(/\s+/g, " ") : optedHeading;
+  const declaredHeading = numberedHeading || (label ? label[0].trim().replace(/\s+/g, " ") : optedHeading);
   /* Bounded is the third condition and it is not optional. A heading that
      matched but yielded nothing we recognised means we never read the list; a
      list whose end we could not see means we may have read only part of it.
@@ -598,7 +674,7 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
      name in it was recognised, so what it leaves out was not bought. */
   const declaredListProves =
     !fromScan &&
-    (opted ? optedProves : !!label && declared.size + declaredOther.size > 0 && declaredListBounded);
+    (opted ? optedProves : numbered ? numberedHeading !== "" : !!label && declared.size + declaredOther.size > 0 && declaredListBounded);
 
   /* Outside-catalog covers, from the declared list or a priced line. A priced
      line wins for evidence because it carries the amount; a cover priced at
@@ -729,7 +805,7 @@ export function detectMotorAddOns(policyText: string, opts: { fromScan?: boolean
     version: 1,
     vehicleClass,
     scannedAt: new Date().toISOString().slice(0, 10),
-    declaredListFound: !!label || !!opted,
+    declaredListFound: !!label || !!opted || numberedHeading !== "",
     pricedLines,
     arithmetic,
     reconciliation,

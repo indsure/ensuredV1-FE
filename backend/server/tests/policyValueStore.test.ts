@@ -102,6 +102,34 @@ describe("values", () => {
   });
 });
 
+describe("motor, years and the words we could not read", () => {
+  test("a motor amount is read, not stripped, and a bad one is refused", () => {
+    assert.deepEqual(validatePatch("motor", {}, { idv: "Rs. 5,00,000", ncb_percent: "20%" }), { clean: { idv: 500000, ncb_percent: 20 }, errors: [] });
+    assert.deepEqual(validatePatch("motor", {}, { idv: "about 5 lakh" }).errors.map((e) => e.field), ["idv"]);
+    assert.deepEqual(validatePatch("motor", {}, { policy_expiry_date: "12/03/2026" }).errors.map((e) => e.field), ["policy_expiry_date"]);
+  });
+
+  test("an old motor row with a slash date can still be saved by someone who did not touch it", () => {
+    const stored = { policy_expiry_date: "12/03/2026", premium: 100 };
+    assert.deepEqual(validatePatch("motor", stored, { policy_expiry_date: "12/03/2026", premium: 200 }), { clean: { policy_expiry_date: "12/03/2026", premium: 200 }, errors: [] });
+  });
+
+  test("an amount in a years field is refused", () => {
+    assert.deepEqual(validatePatch("life", {}, { policy_term_years: "20 years" }).clean, { policy_term_years: 20 });
+    assert.deepEqual(validatePatch("life", {}, { policy_term_years: "5 lakh" }).errors, [{ field: "policy_term_years", reason: "out_of_range" }]);
+  });
+
+  test("the original words go once the field is filled, and stay while it is blank", async () => {
+    const rows = seed();
+    rows[0].extracted_data = { premium: null, sum_assured: null, _unparsed: { premium: "approx 50k", sum_assured: "see page 4" } };
+    const db = fakeDb(rows);
+    await saveExtractedData(db, "agent-A", "a1", { extracted_data: { premium: "50,000", sum_assured: null } }, deps);
+    assert.deepEqual(db.rows[0].extracted_data._unparsed, { sum_assured: "see page 4" });
+    await saveExtractedData(db, "agent-A", "a1", { extracted_data: { sum_assured: "5 lakh" } }, deps);
+    assert.equal("_unparsed" in db.rows[0].extracted_data, false);
+  });
+});
+
 describe("evidence is never lost", () => {
   const rec = (id: string) => ({ id, enteredOn: "2026-09-30", kind: "payment", amount: 50000, dueDate: "2025-03-15", paidOn: "2025-03-10" });
 

@@ -17,7 +17,11 @@ import {
 } from "./extractionFields";
 import { detectMotorAddOns, ADD_ON_FINDINGS_KEY } from "../../../shared/motorAddOns";
 import { valuationDateIso } from "../../../shared/policyNumbers";
-import { checkFieldSources, coerceLegacy, coerceStrict, fillNextPremiumDate } from "./extractionEvidence";
+import { EDITED_KEY } from "./policyValueStore";
+import { NO_DETAILS_MESSAGE, parseReply, readField, readsWithCare } from "../../../shared/readValues";
+import { labelsNotInText, NOT_PRINTED_KEY } from "../../../shared/readFlags";
+import { DOUBTS_KEY, doubtsFromText } from "../../../shared/textCheck";
+import { checkFieldSources, coerceLegacy, fillNextPremiumDate } from "./extractionEvidence";
 
 export interface ExtractionResult {
   status: "completed" | "failed";
@@ -57,27 +61,46 @@ export async function extractStructuredData(
     return { status: "failed", error: err?.message || "AI extraction failed" };
   }
 
-  const cleaned = rawText.replace(/```json|```/g, "").trim();
+  // Motor, term and life read values through shared/readValues. The other lines
+  // keep their previous reading until they are changed on their own.
+  const careful = readsWithCare(type);
+
   let parsed: any;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    return { status: "failed", error: "Invalid AI response format — JSON parse failed" };
-  }
-  if (!parsed || typeof parsed !== "object") {
-    return { status: "failed", error: "AI response was not a JSON object" };
+  if (careful) {
+    parsed = parseReply(rawText);
+    if (!parsed) return { status: "failed", error: "Invalid AI response format — JSON parse failed" };
+  } else {
+    const cleaned = rawText.replace(/```json|```/g, "").trim();
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      return { status: "failed", error: "Invalid AI response format — JSON parse failed" };
+    }
+    if (!parsed || typeof parsed !== "object") {
+      return { status: "failed", error: "AI response was not a JSON object" };
+    }
   }
 
   // Keep only known keys, coerce to the declared type, default missing to null.
-  // A value outside the strict grammar is null, with what was read kept under
-  // `_unparsed` for a person to correct (see extractionEvidence.ts).
+  // A value we cannot read is null, with the document's own words kept under
+  // `_unparsed` for the advisor to correct on the form.
   const data: Record<string, any> = {};
   const unparsed: Record<string, string> = {};
   for (const f of fields) {
-    const strict = type === "life" || type === "term";
-    const c = (strict ? coerceStrict : coerceLegacy)(parsed[f.key], f.type as FieldType);
+    const c = careful
+      ? readField(f.key, f.type as FieldType, parsed[f.key])
+      : coerceLegacy(parsed[f.key], f.type as FieldType);
     data[f.key] = c.value;
     if (c.unparsed !== null) unparsed[f.key] = c.unparsed;
+  }
+  if (careful) {
+    // Not one detail found is a failed read, so every caller gives the check back.
+    if (fields.every((f) => f.type === "json" || data[f.key] === null)) {
+      return { status: "failed", error: NO_DETAILS_MESSAGE };
+    }
+    // From here on the save endpoint notes each field the advisor changes, so a
+    // later re-read can keep it (policyValueStore.mergeReread).
+    data[EDITED_KEY] = [];
   }
   if (Object.keys(unparsed).length) data._unparsed = unparsed;
 
@@ -103,6 +126,15 @@ export async function extractStructuredData(
     } catch (err: any) {
       console.warn("[add-ons] detection failed, continuing without it:", err?.message);
     }
+  }
+
+  // Required, blank, and its label is nowhere in the text: "Not printed in document".
+  if (careful) {
+    const absent = labelsNotInText(type, data, policyText);
+    if (absent.length) data[NOT_PRINTED_KEY] = absent;
+    // The second look: which values the document's own text does not bear out.
+    const doubts = doubtsFromText(type, data, policyText);
+    if (Object.keys(doubts).length) data[DOUBTS_KEY] = doubts;
   }
 
   if (opts?.fromScan) data.read_from_scan = true;
