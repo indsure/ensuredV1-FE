@@ -231,12 +231,11 @@ export function originalWords(key: string, kind: ReadKind, data: Record<string, 
 }
 
 /**
- * Does reading a document again keep the advisor's corrections? The server half
- * of this change does that. Beta and the live site share one server, so until
- * it is released there, the pages must not promise it. Turn this on in the same
- * release as the server.
+ * Does reading a document again keep the advisor's corrections? The server does
+ * that (policyValueStore.mergeReread), and the pages say so. If the server is
+ * ever put back to before 28 December 2026, turn this off with it.
  */
-export const REREAD_KEEPS_EDITS = false;
+export const REREAD_KEEPS_EDITS = true;
 
 /* ── The reader's reply ──────────────────────────────────────────────────── */
 
