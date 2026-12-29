@@ -57,7 +57,7 @@ export function LicSheetPDF({ sheet, brand }: { sheet: LicSheet; brand: PdfBrand
   const row = dense ? [s.tr, { paddingVertical: packed ? 0.5 : 1.5 }] : [s.tr];
   const gap = packed ? 6 : dense ? 8 : 12;
   const tone = (n: number) => (n < 0 ? C.red : C.tealDeep);
-  const heads = [t(sheet.bar.by === "age" ? "lic_sheet.t_age" : "lic_sheet.t_year"), ...(w.showPaid ? [t("lic_sheet.t_paid")] : []), t("lic_sheet.t_received"), t("lic_sheet.t_death"), t("lic_sheet.t_net")];
+  const heads = [t(sheet.bar.by === "age" ? "lic_sheet.t_age" : "lic_sheet.t_year"), ...(w.showPaid ? [t("lic_sheet.t_paid")] : []), t("lic_sheet.t_received"), w.deathHead, w.netHead];
   return (
     <Document title={`${sheet.name}: ${t("lic_sheet.kicker")}`} author={brand?.name ?? "IndSure"}>
       <Page size="A4" style={packed ? [s.page, { paddingTop: 26, paddingBottom: 48 }] : s.page}>

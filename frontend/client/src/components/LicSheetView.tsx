@@ -84,8 +84,8 @@ export default function LicSheetView({ sheet: s, t, locale, advisor, slider }: P
           {slider}
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div><dt className="text-base text-slate-700">{t("lic_sheet.t_received")}</dt><dd className="text-2xl font-bold tabular-nums text-slate-900">{w.money(last.received)}</dd></div>
-            <div><dt className="text-base text-slate-700">{t("lic_sheet.t_death")}</dt><dd className="text-2xl font-bold tabular-nums text-slate-900">{w.money(last.death)}</dd></div>
-            <div><dt className="text-base text-slate-700">{t("lic_sheet.t_net")}</dt><dd className={`text-2xl font-bold tabular-nums ${tone(last.net)}`}>{w.signed(last.net)}</dd></div>
+            <div><dt className="text-base text-slate-700">{w.deathHead}</dt><dd className="text-2xl font-bold tabular-nums text-slate-900">{w.money(last.death)}</dd></div>
+            <div><dt className="text-base text-slate-700">{w.netHead}</dt><dd className={`text-2xl font-bold tabular-nums ${tone(last.net)}`}>{w.signed(last.net)}</dd></div>
           </dl>
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t("lic_sheet.t_title")}>
             <table className="w-full text-left text-base tabular-nums">
@@ -96,8 +96,8 @@ export default function LicSheetView({ sheet: s, t, locale, advisor, slider }: P
                   {w.showPaid && <th scope="col" className="px-2 py-2 text-right font-semibold">{t("lic_sheet.t_paid")}</th>}
                   <th scope="col" className="px-2 py-2 text-right font-semibold">{t("lic_sheet.t_received")}</th>
                   {/* The same in every row and shown just above, so a phone leaves it out to fit the last column. */}
-                  <th scope="col" className="hidden px-2 py-2 text-right font-semibold sm:table-cell">{t("lic_sheet.t_death")}</th>
-                  <th scope="col" className="py-2 pl-2 text-right font-semibold">{t("lic_sheet.t_net")}</th>
+                  <th scope="col" className="hidden px-2 py-2 text-right font-semibold sm:table-cell">{w.deathHead}</th>
+                  <th scope="col" className="py-2 pl-2 text-right font-semibold">{w.netHead}</th>
                 </tr>
               </thead>
               <tbody>

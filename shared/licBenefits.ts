@@ -8,6 +8,8 @@
 //
 // Dates are "YYYY-MM-DD" text. `today` is always India's date, passed in by the caller.
 
+import { licAutoPlan, type LicAutoPlan } from "./licAuto";
+
 export type LicPremiumMode = "Y" | "H" | "Q" | "M" | "S";
 
 export const BENEFIT_KINDS = ["pension", "income", "money_back", "lump_sum", "cover_only"] as const;
@@ -29,6 +31,8 @@ export type BenefitField = (typeof BENEFIT_FIELDS)[number];
 
 /** A saved policy's details. Every field may be missing: an older server does not send 054's. */
 export interface LicFacts {
+  /** Only to know a plan whose income follows from the sum assured (licAuto.ts). */
+  planNo?: number | null;
   mode?: LicPremiumMode | null;
   premium?: number | null;
   term?: number | null;
@@ -124,6 +128,34 @@ const earliest = (...ds: (string | null)[]): string | null =>
   ds.reduce<string | null>((a, b) => (b && (!a || b < a) ? b : a), null);
 /** Monthly for a hundred years is 1,200 dates: a stop for bad data, never reached by real data. */
 const MAX_DATES = 2000;
+
+/* ── plans whose income follows from the sum assured ───────────────────── */
+
+/** The plan's rules, when this policy is one they fit: yearly income, premiums over a term it was sold with. */
+export function autoRules(raw: LicFacts): LicAutoPlan | null {
+  const plan = licAutoPlan(raw.planNo);
+  if (!plan || raw.benefitKind !== "income" || !raw.mode || raw.mode === "S") return null;
+  return raw.payingTerm != null && plan.payingTerms.includes(raw.payingTerm) && raw.term != null && raw.term > raw.payingTerm ? plan : null;
+}
+
+/**
+ * Fills the EMPTY boxes that follow from the sum assured. What the agent typed always wins, and what
+ * is filled is never saved, so changing the sum assured later cannot leave an old income behind.
+ */
+export function fillAuto<T extends LicFacts>(raw: T): T {
+  const plan = autoRules(raw);
+  if (!plan || !raw.sumAssured || !raw.commencement) return raw;
+  const out: T = { ...raw };
+  if (out.payoutAmount == null) out.payoutAmount = Math.round(raw.sumAssured * plan.ratePct) / 100;
+  if (out.payoutEveryMonths == null) out.payoutEveryMonths = 12;
+  if (out.payoutStart == null) out.payoutStart = addMonths(raw.commencement, raw.payingTerm! * 12 + plan.firstAfterMonths);
+  if (out.payoutUntil == null) out.payoutUntil = "life";
+  if (out.maturity == null) out.maturity = addMonths(raw.commencement, raw.term! * 12);
+  // Bonuses come on top, so the sum assured is the least that is paid.
+  if (out.deathKind == null) { out.deathKind = "at_least"; out.deathAmount = raw.sumAssured; }
+  if (out.maturityKind == null && out.maturityAmount == null) { out.maturityKind = "at_least"; out.maturityAmount = raw.sumAssured; }
+  return out;
+}
 
 /* ── premiums ─────────────────────────────────────────────────────────── */
 
@@ -234,7 +266,8 @@ export interface LicStatement {
   missing: LicFactKey[];
 }
 
-export function licStatement(raw: LicFacts, today: string): LicStatement | null {
+export function licStatement(typed: LicFacts, today: string): LicStatement | null {
+  const raw = fillAuto(typed);
   const b = relevant(raw);
   if (!b.benefitKind) return null;
   const kind = b.benefitKind;
@@ -338,7 +371,8 @@ export interface LicIncoming {
 }
 
 /** What a policy will still pay. Null when nothing more is coming, or not enough is typed. */
-export function licIncoming(raw: LicFacts, today: string): LicIncoming | null {
+export function licIncoming(typed: LicFacts, today: string): LicIncoming | null {
+  const raw = fillAuto(typed);
   const s = licStatement(raw, today);
   if (!s || s.view.closed || s.askLic) return null;
   const b = relevant(raw);

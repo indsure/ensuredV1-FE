@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "wouter";
 import { Copy, Download, ExternalLink, Loader2, MessageCircle, Minus, Plus } from "lucide-react";
 
@@ -7,11 +7,14 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { getTranslator, loadLocale, type Locale } from "@/i18n";
 import { BackLink } from "@/components/agent/BackLink";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
+import LicAutoPanel from "@/components/agent/LicAutoPanel";
 import LicSheetView from "@/components/LicSheetView";
 import { toast } from "@/hooks/use-toast";
 import { dayText, fetchLicPolicy, niceName, type LicPolicyDetail } from "@/lib/lic";
-import { LicAddError } from "@/lib/licBonds";
+import { autoInput, autoStart, autoValues, type AutoTyped } from "@shared/licAutoStart";
+import { AlreadySavedError, LicAddError, LicDemoError, licErrorText, patchBond, saveBond, startTypedBond } from "@/lib/licBonds";
 import { fetchShareLink, saveShareLink, shareUrl, stopShareLink, type LicShareLink } from "@/lib/licSheet";
+import { isPlaygroundMode } from "@/lib/playground/mode";
 import { buildPdfBrand, fileStem, myAdvisorIdentity } from "@/lib/pdfBrand";
 import { firstNameGuess, licSheet } from "@shared/licIllustration";
 
@@ -36,7 +39,8 @@ export default function LicPolicySheet() {
   const [langReady, setLangReady] = useState<Locale>(locale);
   const [link, setLink] = useState<LicShareLink | null>(null);
   const [ready, setReady] = useState(true);
-  const [busy, setBusy] = useState<"save" | "stop" | "pdf" | null>(null);
+  const [busy, setBusy] = useState<"save" | "stop" | "pdf" | "details" | null>(null);
+  const [typed, setTyped] = useState<AutoTyped | null>(null);
   const [asking, setAsking] = useState(false);
   const [advisor, setAdvisor] = useState<string | null>(null);
 
@@ -45,10 +49,11 @@ export default function LicPolicySheet() {
     try {
       const d = await fetchLicPolicy(policyNo);
       // The link's own choices win, so the page opens showing what the client was sent.
-      const s = d.bond ? await fetchShareLink(d.bond.id).catch(() => ({ link: null, ready: false })) : { link: null, ready: false };
+      const s = d.bond ? await fetchShareLink(d.bond.id).catch(() => ({ link: null, ready: false })) : { link: null, ready: true };
       setLink(s.link);
       setReady(s.ready);
-      setName(s.link?.showName ?? niceName(firstNameGuess(d.bond?.holderName ?? "")));
+      setName(s.link?.showName ?? niceName(firstNameGuess(d.bond?.holderName ?? autoStart(d)?.holderName ?? "")));
+      setTyped(autoStart(d)?.typed ?? null);
       setTill(s.link?.livesTill ?? null);
       if (s.link) setLang(s.link.lang);
       setData(d);
@@ -65,21 +70,65 @@ export default function LicPolicySheet() {
     return () => { live = false; };
   }, [agent?.agentId]);
 
+  const auto = useMemo(() => (data ? autoStart(data) : null), [data]);
+
   const back = <BackLink to={`/agent/lic/policy/${policyNo}`} label={t("lic_sheet.back")} />;
   if (error) return <div className="space-y-6">{back}<InlineErrorState message={error} onRetry={load} /></div>;
   if (!data) return <div className="space-y-6">{back}<div className="h-64 animate-pulse rounded-2xl bg-slate-100" /></div>;
 
   const bond = data.bond ?? null;
-  const shown = name.trim() || niceName(firstNameGuess(bond?.holderName ?? ""));
-  const made = bond ? licSheet(bond, data.today, { name: shown, till }) : null;
-  if (!bond || !made?.sheet) {
+  const shown = name.trim() || niceName(firstNameGuess(bond?.holderName ?? auto?.holderName ?? ""));
+  const from = auto && typed ? autoInput(auto, typed) : bond;
+  const made = from ? licSheet(from, data.today, { name: shown, till }) : null;
+  const dirty = !!auto && !!typed && (!bond || bond.benefitKind !== "income" || JSON.stringify(typed) !== JSON.stringify(auto.typed));
+
+  const fail = (e: unknown) => {
+    const code = e instanceof LicAddError ? e.code : "";
+    toast({ variant: "destructive", title: t(KNOWN.includes(code) ? `lic_sheet.err_${code}` : "lic_sheet.err_other") });
+  };
+  /** Saves what was typed and gives the saved policy's id: the client's link is drawn from it. */
+  async function saveDetails(): Promise<string> {
+    if (!auto || !typed || !dirty) return bond!.id;
+    if (isPlaygroundMode()) throw new LicDemoError();
+    const values = autoValues(auto, typed);
+    let id = bond?.id;
+    if (id) await patchBond(id, values);
+    else {
+      const draft = await startTypedBond(policyNo);
+      await patchBond(draft.id, values);
+      id = (await saveBond(draft.id)).id;
+    }
+    // Read back, so the page now shows exactly what was saved.
+    const d = await fetchLicPolicy(policyNo);
+    setData(d);
+    setTyped(autoStart(d)?.typed ?? null);
+    return id;
+  }
+  async function saveTyped() {
+    setBusy("details");
+    try {
+      await saveDetails();
+      toast({ title: t("lic_sheet.auto_saved") });
+    } catch (e) {
+      // Saved from another tab meanwhile: show that, never write over it.
+      if (e instanceof AlreadySavedError) { toast({ variant: "destructive", title: t("lic_sheet.auto_already") }); void load(); }
+      else toast({ variant: "destructive", title: licErrorText(t, e, "lic_sheet.err_other") });
+    } finally { setBusy(null); }
+  }
+  const panel = auto && typed
+    ? <LicAutoPanel start={auto} value={typed} onChange={setTyped} dirty={dirty} canSave={!!made?.sheet} saving={busy === "details"} onSave={() => void saveTyped()} />
+    : null;
+  if (!made?.sheet && panel && made?.reason === "missing") {
+    return <div className="space-y-6 pb-10">{back}{panel}<p className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-lg text-slate-700">{t("lic_sheet.auto_wait")}</p></div>;
+  }
+  if (!made?.sheet) {
     return (
       <div className="space-y-6">
         {back}
         <section className="rounded-2xl border border-slate-200 bg-white p-7">
           <h1 className="text-2xl font-bold text-slate-900">{t("lic_sheet.no_title")}</h1>
           <p className="mt-2 text-lg text-slate-700">{t(made && !made.sheet ? `lic_sheet.no_${made.reason}` : "lic_sheet.no_bond")}</p>
-          <Link href={made && !made.sheet && made.reason === "missing" ? `/agent/lic/check/${bond!.id}` : `/agent/lic/policy/${policyNo}`} className={`mt-5 ${MAIN}`}>
+          <Link href={made && !made.sheet && made.reason === "missing" && bond ? `/agent/lic/check/${bond.id}` : `/agent/lic/policy/${policyNo}`} className={`mt-5 ${MAIN}`}>
             {t(made && !made.sheet && made.reason === "missing" ? "lic_add.add_details_button" : "lic_sheet.no_button")}
           </Link>
         </section>
@@ -88,17 +137,13 @@ export default function LicPolicySheet() {
   }
   const sheet = made.sheet;
   const value = sheet.till?.value ?? null;
-  const changed = !!link && (link.showName !== name.trim() || link.lang !== lang || link.livesTill !== value);
+  const changed = !!link && (dirty || link.showName !== name.trim() || link.lang !== lang || link.livesTill !== value);
 
-  const fail = (e: unknown) => {
-    const code = e instanceof LicAddError ? e.code : "";
-    toast({ variant: "destructive", title: t(KNOWN.includes(code) ? `lic_sheet.err_${code}` : "lic_sheet.err_other") });
-  };
   async function save() {
     setBusy("save");
     try {
       const had = !!link;
-      const l = await saveShareLink(bond!.id, { name: name.trim(), livesTill: value, lang });
+      const l = await saveShareLink(await saveDetails(), { name: name.trim(), livesTill: value, lang });
       setLink(l);
       setName(l.showName);
       toast({ title: t(had ? "lic_sheet.link_updated" : "lic_sheet.link_made") });
@@ -162,6 +207,8 @@ export default function LicPolicySheet() {
           {t(busy === "pdf" ? "lic_sheet.downloading" : "lic_sheet.download")}
         </button>
       </div>
+
+      {panel}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
         <div lang={langReady} className="min-w-0"><LicSheetView sheet={sheet} t={tr} locale={langReady} advisor={advisor} slider={slider} /></div>
