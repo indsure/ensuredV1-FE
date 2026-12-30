@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { getApiBase } from "@/lib/queryClient";
 import { PolicyAuditReport } from "@/components/PolicyAuditReport";
 import { ConnectAgentDialog } from "@/components/app/ConnectAgentDialog";
-import { AdvisorPromptSheet, saveAdvisorPromptAnswer } from "@/components/app/AdvisorPromptSheet";
+import { AdvisorPromptSheet, advisorPromptAnsweredHere, saveAdvisorPromptAnswer } from "@/components/app/AdvisorPromptSheet";
 import PolicyFactsheet from "@/components/app/PolicyFactsheet";
 import ScanNotice, { isReadFromScan } from "@/components/ScanNotice";
 import { isDataEntryType } from "@/lib/insuranceTypes";
@@ -126,7 +126,7 @@ export default function PolicyDetail({ id }: { id: string }) {
   // Ask once the report is on screen and the person has had a moment with it.
   const reportShown = state === "ready" && (!!hasValidReport || factsheet);
   useEffect(() => {
-    if (!reportShown || !prompt?.show) return;
+    if (!reportShown || !prompt?.show || advisorPromptAnsweredHere()) return;
     const timer = window.setTimeout(() => setSheetOpen(true), 4000);
     return () => window.clearTimeout(timer);
   }, [reportShown, prompt?.show]);
