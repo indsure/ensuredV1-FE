@@ -9,7 +9,7 @@ It was easy to miss.
 
 ## Flow
 1. Empty portfolio: welcome popup, then step 1 (policy type) and step 2 (upload box). Can be skipped.
-2. Upload accepted: centred popup with the same three answers. X means "later".
+2. Upload accepted: centred popup with "Yes, call me" and "No thanks", and a large cross that means "later".
 3. The report opens when the popup, and the request form if used, is closed.
 
 Unchanged: the server's ask-once rule, the consent tick box, and the strip on the report for people
