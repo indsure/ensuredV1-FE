@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { useSEO } from "@/hooks/use-seo";
 import { seoFor } from "@/data/seo-pages";
 
-const LAST_UPDATED = "22 December 2026";
+const LAST_UPDATED = "30 December 2026";
 const EFFECTIVE_DATE = "27 October 2026";
 
 const sections = [
@@ -92,7 +92,7 @@ We do not request or collect precise GPS location on these pages. IndSure remain
       },
       {
         title: "2.8 Asking for an advisor from your account",
-        body: `If you have an IndSure account, we may ask you once, after you check a policy, whether you would like a free call from a licensed advisor who uses IndSure. You can say yes, tell us you already have an advisor, or say no thanks. If you close the question without answering, we may ask once more, two weeks later, and then not again. IndSure does not sell your details, and advisors do not pay us for introductions.
+        body: `If you have an IndSure account, we may ask you once, after you check a policy, whether you would like a free call from a licensed advisor who uses IndSure. You can say yes, or say no thanks. If you close the question without answering, we may ask once more, two weeks later, and then not again. IndSure does not sell your details, and advisors do not pay us for introductions.
 
 If you ask for an advisor, you tick a consent box first. We then share your name, phone number, city (if your policy shows it), what you need help with and any message you write, with one advisor we choose. If you also tick "Also tell the advisor what my report found", we add the names of the topics your report flagged (for example "room rent limit"), never the report itself or your policy document.
 
