@@ -4090,12 +4090,12 @@
     "choose": "Choose file"
   },
   "advupload": {
-    "up_h": "Get a premium account for free",
-    "up_d": "Just talk to a licensed advisor about your policy and understand it better. After the call, we upgrade your free account to premium.",
+    "up_h": "Get a premium account free for 1 year",
+    "up_d": "Just talk to a licensed advisor about your policy and understand it better. After the call, we upgrade your free account to premium for 1 year.",
     "up_1": "4 health policy checks a year",
     "up_2": "Room for 12 more term, life and vehicle policies",
-    "up_free": "The call is free, and you do not have to buy anything to get the upgrade.",
-    "up_done": "We will upgrade your account to premium after the call.",
+    "up_free": "The call is free, and you do not have to buy anything. After 1 year your account goes back to the free plan, with no charge.",
+    "up_done": "After the call, we will upgrade your account to premium for 1 year.",
     "reading": "We are reading your policy now",
     "ready": "Your report is ready. It opens when you close this.",
     "failed": "We could not finish reading this file. Close this to try again.",

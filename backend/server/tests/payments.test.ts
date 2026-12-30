@@ -356,6 +356,18 @@ test("housekeeping: 3-day grace, hand-set plans untouched, yearly checks refill 
   assert.equal((await agent(YEARLY)).checks_period, pay.istMonth(new Date()));
 });
 
+test("housekeeping: a consumer's free premium year ends by itself, an open plan stays", async () => {
+  const ENDED = "77777777-7777-7777-7777-777777777777", RUNNING = "88888888-8888-8888-8888-888888888888", OPEN = "99999999-9999-9999-9999-999999999999";
+  await q("INSERT INTO individual_profiles (id, email, plan, paid_until) VALUES ($1, 'e@x.in', 'paid', now() - interval '4 days')", [ENDED]);
+  await q("INSERT INTO individual_profiles (id, email, plan, paid_until) VALUES ($1, 'r@x.in', 'paid', now() + interval '1 year')", [RUNNING]);
+  await q("INSERT INTO individual_profiles (id, email, plan) VALUES ($1, 'o@x.in', 'paid')", [OPEN]);
+  await pay.planHousekeeping();
+  const planOf = async (id: string) => (await q("SELECT plan FROM individual_profiles WHERE id = $1", [id]))[0].plan;
+  assert.equal(await planOf(ENDED), "free");
+  assert.equal(await planOf(RUNNING), "paid");
+  assert.equal(await planOf(OPEN), "paid");
+});
+
 test("a yearly plan refills on its own schedule: 12 times, never 13, and a monthly renewal does not stop it", async () => {
   await q("UPDATE payment_orders SET status = 'expired' WHERE status IN ('created','pending')");
   const r = await call("POST", "/api/pay/order", "n", { sku: "agent_yearly" });
