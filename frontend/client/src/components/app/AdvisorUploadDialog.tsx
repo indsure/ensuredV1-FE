@@ -12,7 +12,7 @@ import { saveAdvisorPromptAnswer } from "@/components/app/AdvisorPromptSheet";
  * this is closed.
  *
  * On the free plan it offers a premium upgrade after the call (founder, 2026-12-30).
- * The upgrade is given by hand: admin app, Consumers, set the person to Paid. It
+ * The upgrade is given by hand: admin app, Consumers, "Premium free for 1 year". It
  * depends on the call only, never on buying a policy, and the popup says so.
  *
  * A tap outside does nothing: a stray tap must not count as "ask me later".
