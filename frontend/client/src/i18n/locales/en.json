@@ -4128,8 +4128,7 @@
     "ready": "Your report is ready. It opens when you close this.",
     "failed": "We could not finish reading this file. Close this to try again.",
     "h": "Want a free call with an advisor?",
-    "d": "A licensed advisor who uses IndSure can call you and explain your policy in plain words. Free for you, and no obligation to buy anything.",
-    "has_d": "Show them your report when it opens. You can save it as a PDF with \"Download Report\" at the top of the page."
+    "d": "A licensed advisor who uses IndSure can call you and explain your policy in plain words. Free for you, and no obligation to buy anything."
   },
   "advquestions": {
     "title": "Questions to ask your advisor",
