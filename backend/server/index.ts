@@ -23,6 +23,7 @@ import { checkSettings, reportSettings } from "./lib/requiredEnv";
 import { containsPersonalData } from "./lib/pii";
 import { parseIntent, answerFromData } from "./services/sachRetrieval";
 import { sendMail } from "./lib/mailer";
+import { startLeadAlertEmails } from "./services/leadAlerts";
 import { isWaBotRequest } from "./whatsapp"; // WHATSAPP-PLUGIN
 import { cashfreeWebhookHandler, checkPaymentsConfig, istMonth, startPaymentJobs } from "./services/payments";
 import { CHECKS_PER_SEAT } from "./teamRoutes";
@@ -226,6 +227,8 @@ async function sendRenewalReminders() {
 
 // Daily run + a run shortly after boot (the interval alone waits 24h).
 setInterval(sendRenewalReminders, 24 * 60 * 60 * 1000);
+
+startLeadAlertEmails(pool); // "you have a new lead", to the advisor
 
 /* ---------------- AGENT OCR ALLOWANCE REFILL ---------------- */
 

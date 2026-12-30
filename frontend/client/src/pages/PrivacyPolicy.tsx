@@ -131,7 +131,7 @@ You can cancel the request at any time from your account. If the advisor has not
       },
       {
         title: "4.3 Amazon Web Services (servers and email)",
-        body: `Our application servers run on Amazon Web Services, which processes your documents while a report is being made. We send account and renewal-reminder emails through Amazon Simple Email Service, which receives your email address and the message.`,
+        body: `Our application servers run on Amazon Web Services, which processes your documents while a report is being made. We send account and renewal-reminder emails, and emails telling an advisor they have a new lead, through Amazon Simple Email Service, which receives your email address and the message.`,
       },
       {
         title: "4.4 Cloudflare R2 (encrypted backups)",

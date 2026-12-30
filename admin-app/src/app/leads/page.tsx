@@ -11,9 +11,8 @@ export const dynamic = "force-dynamic";
 async function getLeads() {
   const { data } = await supabaseAdmin
     .from("agent_connect_requests")
-    .select(
-      "id, name, phone, email, topic, message, consent, status, created_at, assigned_agent_id, assigned_at"
-    )
+    // Every column: naming the alert ones (migration 057) would empty this page until it has been run.
+    .select("*")
     .order("created_at", { ascending: false });
   return data ?? [];
 }

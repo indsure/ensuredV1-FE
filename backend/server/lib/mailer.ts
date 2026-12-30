@@ -38,6 +38,10 @@ function getTransport(): nodemailer.Transporter | null {
     port,
     secure: port === 465, // 465 = implicit TLS; 587 = STARTTLS
     auth: { user, pass },
+    // The defaults are minutes long: a mail service that hangs would hold up everything behind it.
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
   });
   cachedKey = key;
   return cachedTransport;
@@ -62,7 +66,7 @@ export async function sendMail(input: MailInput): Promise<boolean> {
   const from = process.env.MAIL_FROM || process.env.MAIL_SMTP_USER;
 
   if (!transport || !from) {
-    console.warn("[mailer] SMTP not configured — skipping email to", input.to);
+    console.warn("[mailer] SMTP not configured: email skipped");
     return false;
   }
 
@@ -77,7 +81,8 @@ export async function sendMail(input: MailInput): Promise<boolean> {
     });
     return true;
   } catch (err: any) {
-    console.error("[mailer] send failed:", err?.message ?? err);
+    // Codes only: the mail service repeats the address in its message.
+    console.error("[mailer] send failed:", err?.code ?? "unknown", err?.responseCode ?? "");
     return false;
   }
 }

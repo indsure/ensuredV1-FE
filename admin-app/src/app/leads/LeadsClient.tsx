@@ -3,10 +3,11 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Card, CardContent } from "@/components/ui";
 import { Phone, MessageCircle, Mail, UserCheck } from "lucide-react";
+import { leadAlertLines, type LeadAlertFields } from "@/lib/leadAlert";
 
 type Agent = { id: string; full_name: string | null; email: string; city: string | null };
 
-type Lead = {
+type Lead = LeadAlertFields & {
   id: string;
   name: string;
   phone: string;
@@ -89,7 +90,7 @@ export default function LeadsClient({ leads, agents }: { leads: Lead[]; agents: 
         <h1 className="text-2xl font-bold text-slate-900">Advisor Leads</h1>
         <p className="text-sm text-slate-500 mt-1">
           Consumers who asked to talk to an advisor. Assigning one to an agent puts it straight into that agent&apos;s
-          leads at <span className="font-mono text-slate-600">/agent/leads</span>. Un-assign to pull it back.
+          leads at <span className="font-mono text-slate-600">/agent/leads</span> and tells them about two minutes later. Un-assign to pull it back.
         </p>
       </div>
 
@@ -187,6 +188,9 @@ export default function LeadsClient({ leads, agents }: { leads: Lead[]; agents: 
                             {l.assigned_agent_email}
                           </a>
                         )}
+                        {leadAlertLines(l).map((line) => (
+                          <span key={line} className="block text-slate-600 mt-0.5" suppressHydrationWarning>{line}</span>
+                        ))}
                       </div>
                     )}
 

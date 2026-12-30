@@ -38,6 +38,7 @@ import { loadPolicyValueRows } from "../services/policyValueStore";
 import { cleanInterests, cleanLeadSet, freshUntouchedLeadDelete, registerWaEdits } from "./edits";
 import { registerWaMore } from "./more";
 import { registerWaNudges } from "./nudges";
+import { registerWaLeadAlerts } from "./leadAlerts";
 
 type VerifyJwt = (req: any, res: any) => Promise<string | null>;
 
@@ -1559,6 +1560,7 @@ FACTS: ${JSON.stringify(facts)}`,
 
   /* ── 2026-12-03: the bot talks first (whatsapp/nudges.ts, read-only) ── */
   registerWaNudges(app, { pool, log, scopedAgent });
+  registerWaLeadAlerts(app, { pool, log, scopedAgent });
 
   /* ── Understanding a free-form message (model fills a fixed form; code does the rest) ──
      Model: WA_UNDERSTAND_MODEL (default gemini-3.1-flash-lite, the bake-off winner of

@@ -72,6 +72,11 @@ if (process.env.WA_MORNING_BRIEF !== "off") {
 if (process.env.WA_NUDGES !== "off") {
   setInterval(() => { bot.nudgeTick().catch((e) => log.error("nudge tick failed", { error: e?.message })); }, 10 * 60_000);
 }
+// "You have a new lead from IndSure": checked every 2 minutes, same hours, advisors and MORNING OFF
+// switch. WA_LEAD_ALERTS=off stops it (then change the MORNING ON / OFF replies, which mention it).
+if (process.env.WA_LEAD_ALERTS !== "off") {
+  setInterval(() => { bot.leadTick().catch((e) => log.error("lead tick failed", { error: e?.message })); }, 2 * 60_000);
+}
 // Written by the deploy script, so the log says exactly which commit is running.
 let version = "dev";
 try { version = fs.readFileSync(new URL("../DEPLOYED_VERSION", import.meta.url), "utf8").trim(); } catch {}

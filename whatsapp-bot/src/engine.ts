@@ -61,6 +61,9 @@ export type BriefExtras = {
 };
 export type ViewNudge = { agentId: string; waNumber: string; clientId: string; name: string | null; insurer: string | null };
 
+/** An advisor with leads from IndSure they have not been told about. Nothing about the person. */
+export type LeadAlert = { agentId: string; waNumber: string; leads: { requestId: string; assignedAt: string }[] };
+
 export type RenewalRow = {
   id: string;
   name: string | null;
@@ -148,6 +151,9 @@ export interface Engine {
   briefExtras(agentId: string): Promise<BriefExtras>;
   /** Advisors due a "report was just opened" nudge, one each. */
   nudgeViews(): Promise<ViewNudge[]>;
+  /** Advisors to tell about a new lead now (2026-12-30), and "told them". */
+  leadAlerts(): Promise<LeadAlert[]>;
+  leadAlertsSent(agentId: string, leads: LeadAlert["leads"]): Promise<void>;
   leadsList(agentId: string): Promise<{ total: number; leads: LeadRow[] }>;
   /** `expect` (the values the bot saved): restore only if nobody changed them since. */
   leadRestore(agentId: string, id: string, before: { status: string | null; next_follow_up: string | null; notes: string | null }, expect?: { status: string | null; next_follow_up: string | null; notes: string | null }): Promise<LeadRow | null>;
@@ -348,6 +354,8 @@ export class HttpEngine implements Engine {
   async morningOn(agentId: string) { return !!(await this.call("/api/internal/wa/morning/pref", { agentId })).on; }
   async briefExtras(agentId: string) { return (await this.call("/api/internal/wa/brief-extras", { agentId })) as BriefExtras; }
   async nudgeViews() { return (await this.call("/api/internal/wa/nudge/views")).nudges as ViewNudge[]; }
+  async leadAlerts() { return (await this.call("/api/internal/wa/lead-alerts")).alerts as LeadAlert[]; }
+  async leadAlertsSent(agentId: string, leads: LeadAlert["leads"]) { await this.call("/api/internal/wa/lead-alerts/sent", { method: "POST", agentId, body: { leads } }); }
   async understand(agentId: string, text: string, ctx: unknown) {
     return this.call("/api/internal/wa/understand", { method: "POST", agentId, body: { text, ctx } });
   }

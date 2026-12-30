@@ -58,8 +58,8 @@ import {
   type CalcState,
 } from "./calcflow.js";
 import type { Action, Context as ModelContext, Understanding } from "./understand.js";
-import { MORNING, composeBrief, daysSinceBrief, endOfIstDay, inMorningWindow, inNudgeWindow, istClock, sincePreviousWorkday, viewNudge, type Brief } from "./morning.js";
-import type { BriefExtras, CatalogPlan, SachStatus } from "../engine.js";
+import { MORNING, composeBrief, daysSinceBrief, endOfIstDay, inMorningWindow, inNudgeWindow, istClock, leadAlertText, sincePreviousWorkday, viewNudge, type Brief } from "./morning.js";
+import type { BriefExtras, CatalogPlan, LeadAlert, SachStatus } from "../engine.js";
 import { LANG_SET, detectLang, devanagariToLatin, hasDevanagari, langCommand, localise, type ReplyLang } from "./i18n.js";
 import { outsideCustomer, polish, stripMarkers } from "./style.js";
 
@@ -1431,7 +1431,7 @@ export class Bot {
    * nudge is logged with wa_message_id nudge:<client>:<date>, which is what that check reads.
    */
   async nudgeTick(): Promise<number> {
-    if (!inNudgeWindow(this.now()) || this.nudgeRunning || this.morningRunning) return 0;
+    if (!inNudgeWindow(this.now()) || this.nudgeRunning || this.morningRunning || this.leadRunning) return 0;
     this.nudgeRunning = true;
     let sent = 0;
     try {
@@ -1458,6 +1458,66 @@ export class Bot {
       log.error("nudge run failed", { error: e?.message });
     } finally {
       this.nudgeRunning = false;
+    }
+    return sent;
+  }
+
+  private leadRunning = false;
+  private leadRouteMissing = false;
+  /** When each advisor was last sent a lead message, or last failed to get one. */
+  private readonly leadTried = new Map<string, number>();
+  /** Told on WhatsApp, but the backend could not be told. Only that is tried again. */
+  private readonly leadUnmarked = new Map<string, LeadAlert["leads"]>();
+
+  /** Tell the backend. A failure is kept and tried on the next run; it never stops other advisors. */
+  private async markLeads(agentId: string): Promise<void> {
+    try {
+      await this.d.engine.leadAlertsSent(agentId, this.leadUnmarked.get(agentId) ?? []);
+      this.leadUnmarked.delete(agentId);
+    } catch (e: any) {
+      log.error("lead alert not marked", { error: e?.message });
+      if (e?.status === 403) this.leadUnmarked.delete(agentId); // unlinked since: never listed again either
+    }
+  }
+
+  /**
+   * Called every 2 minutes by index.ts, in the nudge hours: "You have a new lead from IndSure", one
+   * message per advisor however many leads are waiting. The backend decides who and which (the morning
+   * brief's advisors, 2 minutes after the lead was given, not started on, 30 minutes since the last one).
+   * Plain say(), not offer(): the brief's numbers and an open question stay as they are.
+   */
+  async leadTick(): Promise<number> {
+    const free = () => inNudgeWindow(this.now()) && !this.morningRunning;
+    if (!free() || this.leadRunning || this.nudgeRunning) return 0;
+    this.leadRunning = true;
+    let sent = 0;
+    try {
+      for (const agentId of [...this.leadUnmarked.keys()]) await this.markLeads(agentId);
+      for (const { agentId } of await this.d.engine.leadAlerts()) {
+        if (this.now() - (this.leadTried.get(agentId) ?? -Infinity) < 30 * 60_000) continue;
+        if (sent > 0) await this.sleep(20_000 + Math.floor(Math.random() * 20_000));
+        // Asked again just before sending: the person may have cancelled, or the brief may have started.
+        if (!free()) break;
+        const a = (await this.d.engine.leadAlerts()).find((x) => x.agentId === agentId);
+        const told = this.leadUnmarked.get(agentId) ?? [];
+        const leads = (a?.leads ?? []).filter((l) => !told.some((x) => x.requestId === l.requestId && x.assignedAt === l.assignedAt));
+        if (!a || !leads.length) continue;
+        await this.langOf(agentId);
+        this.leadTried.set(agentId, this.now());
+        const ok = await this.withLock(agentId, () =>
+          this.say(`${a.waNumber}@s.whatsapp.net`, agentId, leadAlertText(leads.length, this.d.links.origin), "lead_alert"));
+        if (!ok) break; // WhatsApp is not taking messages: still unmarked, so it is listed again
+        sent++;
+        this.leadUnmarked.set(agentId, [...told, ...leads]);
+        await this.markLeads(agentId);
+      }
+      this.leadRouteMissing = false;
+    } catch (e: any) {
+      // A backend from before this feature: say so once, not every 2 minutes.
+      if (e?.status !== 404 || !this.leadRouteMissing) log.error("lead alerts failed", { error: e?.message });
+      if (e?.status === 404) this.leadRouteMissing = true;
+    } finally {
+      this.leadRunning = false;
     }
     return sent;
   }
