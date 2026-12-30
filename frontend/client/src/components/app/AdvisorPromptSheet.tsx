@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { X, PhoneCall, CheckCircle2 } from "lucide-react";
+import { useEffect } from "react";
+import { X, PhoneCall } from "lucide-react";
 import { apiFetch, apiOk } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 
@@ -7,7 +7,8 @@ import { useLanguage } from "@/i18n/LanguageContext";
  * The one-time "talk to an advisor?" question on a consumer's report.
  *
  * A sheet at the bottom of the page, not a blocking dialog: the report stays
- * readable behind it. Three plain answers of equal weight, and X for "later".
+ * readable behind it. "Yes, call me", "No thanks", and X for "later". No "I already
+ * have an advisor" (founder, 2026-12-30): people come for a second opinion.
  * No "are you sure?" on any of them. Whether to show it at all is the server's
  * call (GET /api/me/advisor-prompt, rule in shared/advisorPrompt.ts).
  * Plan: docs/plans/2026-12-14-consumer-advisor-connect.md
@@ -19,7 +20,7 @@ export function advisorPromptAnsweredHere(): boolean {
   try { return window.sessionStorage.getItem(ANSWERED_KEY) === "1"; } catch { return false; }
 }
 
-export function saveAdvisorPromptAnswer(answer: "has_advisor" | "no" | "later") {
+export function saveAdvisorPromptAnswer(answer: "no" | "later") {
   // Kept for this tab too: the question can be answered on the portfolio a moment
   // before the report opens and asks the server, which may not have saved it yet.
   try { window.sessionStorage.setItem(ANSWERED_KEY, "1"); } catch { /* storage blocked */ }
@@ -47,9 +48,6 @@ export function AdvisorPromptSheet({
   onDone: () => void;
 }) {
   const { t } = useLanguage();
-  const [stage, setStage] = useState<"ask" | "has_advisor">("ask");
-
-  useEffect(() => { if (open) setStage("ask"); }, [open]);
 
   // Escape closes it like X does.
   useEffect(() => {
@@ -64,7 +62,7 @@ export function AdvisorPromptSheet({
   if (!open) return null;
 
   function close() {
-    if (stage === "ask") saveAdvisorPromptAnswer("later");
+    saveAdvisorPromptAnswer("later");
     onDone();
   }
 
@@ -81,60 +79,33 @@ export function AdvisorPromptSheet({
           type="button"
           onClick={close}
           aria-label={t("advprompt.close")}
-          className="absolute top-3 right-3 p-2 rounded-full hover:bg-[var(--color-cream-main)] transition-colors"
+          className="absolute top-2 right-2 flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--color-cream-main)] transition-colors"
         >
-          <X className="w-5 h-5 text-[var(--color-text-secondary)]" />
+          <X className="w-6 h-6 text-[var(--color-navy-900)]" aria-hidden="true" />
         </button>
 
-        {stage === "ask" ? (
-          <>
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-[var(--color-navy-900)] pr-10">
-              {findings === 1 ? t("advprompt.h_gaps_1") : findings > 1 ? t("advprompt.h_gaps", { n: findings }) : t("advprompt.h_plain")}
-            </h2>
-            <p className="mt-2 text-base text-[var(--color-text-secondary)] leading-relaxed">
-              {t("advprompt.d")}
-            </p>
-            <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
-              <button
-                type="button"
-                onClick={() => { onYes(); }}
-                className={`${btn} bg-[var(--color-cta)] text-white hover:bg-[var(--color-cta-hover)]`}
-              >
-                <PhoneCall className="w-4 h-4" aria-hidden="true" /> {t("advprompt.yes")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { saveAdvisorPromptAnswer("has_advisor"); setStage("has_advisor"); }}
-                className={`${btn} border-2 border-[var(--color-border-medium)] text-[var(--color-navy-900)] hover:border-[var(--color-teal-600)]`}
-              >
-                {t("advprompt.has")}
-              </button>
-              <button
-                type="button"
-                onClick={() => { saveAdvisorPromptAnswer("no"); onDone(); }}
-                className={`${btn} border-2 border-[var(--color-border-medium)] text-[var(--color-navy-900)] hover:border-[var(--color-teal-600)]`}
-              >
-                {t("advprompt.no")}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-[var(--color-navy-900)] pr-10 flex items-center gap-2">
-              <CheckCircle2 className="w-6 h-6 text-[var(--color-teal-600)]" aria-hidden="true" /> {t("advprompt.has_h")}
-            </h2>
-            <p className="mt-2 text-base text-[var(--color-text-secondary)] leading-relaxed">{t("advprompt.has_d")}</p>
-            <div className="mt-5">
-              <button
-                type="button"
-                onClick={onDone}
-                className={`${btn} sm:flex-none sm:px-8 bg-[var(--color-navy-900)] text-white hover:opacity-90`}
-              >
-                {t("advprompt.ok")}
-              </button>
-            </div>
-          </>
-        )}
+        <h2 className="font-serif text-xl sm:text-2xl font-bold text-[var(--color-navy-900)] pr-10">
+          {findings === 1 ? t("advprompt.h_gaps_1") : findings > 1 ? t("advprompt.h_gaps", { n: findings }) : t("advprompt.h_plain")}
+        </h2>
+        <p className="mt-2 text-base text-[var(--color-text-secondary)] leading-relaxed">
+          {t("advprompt.d")}
+        </p>
+        <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+          <button
+            type="button"
+            onClick={() => { onYes(); }}
+            className={`${btn} bg-[var(--color-cta)] text-white hover:bg-[var(--color-cta-hover)]`}
+          >
+            <PhoneCall className="w-4 h-4" aria-hidden="true" /> {t("advprompt.yes")}
+          </button>
+          <button
+            type="button"
+            onClick={() => { saveAdvisorPromptAnswer("no"); onDone(); }}
+            className={`${btn} border-2 border-[var(--color-border-medium)] text-[var(--color-navy-900)] hover:border-[var(--color-teal-600)]`}
+          >
+            {t("advprompt.no")}
+          </button>
+        </div>
       </div>
     </div>
   );

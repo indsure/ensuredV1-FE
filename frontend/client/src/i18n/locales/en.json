@@ -4067,11 +4067,7 @@
     "h_plain": "Want an advisor to go through this policy with you?",
     "d": "A licensed advisor who uses IndSure can call you and explain it in plain words. Free for you, and no obligation to buy anything.",
     "yes": "Yes, call me",
-    "has": "I already have an advisor",
-    "no": "No thanks",
-    "has_h": "Good",
-    "has_d": "Show them this report. You can save it as a PDF with \"Download Report\" at the top of the page.",
-    "ok": "Close"
+    "no": "No thanks"
   },
   "upguide": {
     "welcome": "Welcome. Let's check your first policy",
