@@ -94,9 +94,9 @@ We do not request or collect precise GPS location on these pages. IndSure remain
         title: "2.8 Asking for an advisor from your account",
         body: `If you have an IndSure account, we may ask you once, after you check a policy, whether you would like a free call from a licensed advisor who uses IndSure. You can say yes, or say no thanks. If you close the question without answering, we may ask once more, two weeks later, and then not again. IndSure does not sell your details, and advisors do not pay us for introductions.
 
-If you ask for an advisor, you tick a consent box first. We then share your name, phone number, city (if your policy shows it), what you need help with and any message you write, with one advisor we choose. If you also tick "Also tell the advisor what my report found", we add the names of the topics your report flagged (for example "room rent limit"), never the report itself or your policy document.
+If you ask for an advisor, the form tells you what will be shared, and pressing its button is your consent. We then share your name, phone number, account email, city (if your policy shows it), what you need help with and any message you write, with one advisor at a time, chosen by us. If we change your advisor, the new one can see them too. The report for the policy you asked about is shared as well, unless you choose "Don't send my report". If you ask while your policy is still being read, the report is shared as soon as it is ready, which may be before you have read it. A health report can include the names and ages of the people insured and health conditions the policy mentions. For other policies the advisor sees a summary, without the policy number, vehicle numbers or nominee. We do not share your original document or your other policies. Requests made with the earlier form, which had a tick box, did not share a report.
 
-You can cancel the request at any time from your account. If the advisor has not started on it yet, we take it off their list. If they have already contacted you, they keep your number, and you can tell them, or our Grievance Officer, that you no longer want to be contacted. Closing your account does the same. Your request is included when you download your data.`,
+You can cancel the request at any time from your account. If the advisor has not started on it yet, we take it off their list. Cancelling also stops the advisor opening your report, as does deleting the policy. An advisor who has already read it may remember or have noted what it said. If they have already contacted you, they keep your number, and you can tell them, or our Grievance Officer, that you no longer want to be contacted. Closing your account does the same. Your request is included when you download your data.`,
       },
     ],
   },
@@ -110,6 +110,7 @@ You can cancel the request at any time from your account. If the advisor has not
       { purpose: "Power Sach AI chat responses", data: "Chat messages, current report", basis: "Performance of service" },
       { purpose: "Create and manage your agent account", data: "Name, email, phone, city, firm, empanelments", basis: "Performance of contract (agent agreement)" },
       { purpose: "File a policy under the right customer and remind the advisor of birthdays", data: "Date of birth, mobile number and email read from the policy; family members' names and dates of birth", basis: "Performance of service (the advisor uploaded the policy to manage it)" },
+      { purpose: "Connect you with an advisor when you ask for one", data: "Name, phone, account email, city, what you need help with, your message, and the report for the policy you asked about unless you choose not to send it", basis: "Consent (you press the button on the request form)" },
       { purpose: "Improve our analysis accuracy", data: "Anonymised, aggregated report data", basis: "Legitimate interest: data is de-identified before use" },
       { purpose: "Take payment for a paid plan and keep billing records", data: "Name, email, mobile number, plan, amount, payment reference", basis: "Performance of contract, and legal obligation to keep accounts" },
       { purpose: "Run the WhatsApp assistant for advisors who connect it", data: "WhatsApp number, messages and files the advisor sends it", basis: "Performance of service (the advisor turned it on)" },
@@ -119,7 +120,7 @@ You can cancel the request at any time from your account. If the advisor has not
   {
     id: "third-parties",
     title: "4. Third parties who process your data",
-    content: `We share your data only as described below. We do not sell your personal data.`,
+    content: `We share your data only as described below. We do not sell your personal data. If you ask us for an advisor, we also share the details in Section 2.8 with the advisor we choose for you.`,
     subsections: [
       {
         title: "4.1 Google Gemini AI (data processor)",
@@ -162,6 +163,7 @@ You can cancel the request at any time from your account. If the advisor has not
       { type: "LIC policy details typed in or imported (advisors)", period: "Until the advisor removes them", notes: "An entry the advisor starts but does not save is deleted after 7 days. All of it is deleted with the advisor's account." },
       { type: "Links to a customer's LIC page", period: "90 days", notes: "The link stops working after 90 days, or earlier if the advisor stops sharing or removes the policy. The name typed for the page is deleted when the link ends or soon after." },
       { type: "Policy reports", period: "Until the policy is deleted", notes: "A report from a check that was never saved to an account is deleted after 90 days. Share links stop working when the policy is deleted." },
+      { type: "A report you shared with an advisor", period: "The advisor can open it for 90 days", notes: "It stops earlier if you cancel the request, delete the policy or close your account, or when the request is closed. The report itself stays in your account. We keep a record of what you agreed to share until your account is deleted." },
       { type: "Cover calculations made by an advisor", period: "While the client they belong to exists", notes: "A calculation not linked to a client, or whose client has been deleted, is deleted after 90 days." },
       { type: "Cover calculations you make yourself", period: "90 days", notes: "While you are filling it in, your answers are saved only in your own browser. When you finish, the report is saved with us so you can open or share its link, and it is deleted after 90 days." },
       { type: "Encrypted backups", period: "90 days", notes: "Anything you delete is gone from our backups within 90 days of deletion." },

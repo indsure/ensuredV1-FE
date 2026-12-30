@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { Bell, Loader2, MessageCircle, Phone, Plus, RefreshCw, Target, X } from "lucide-react";
+import { Bell, FileText, Loader2, MessageCircle, Phone, Plus, RefreshCw, Target, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { useAgent } from "@/context/AgentContext";
@@ -29,6 +29,7 @@ import {
 import { format } from "date-fns";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { dateLocale } from "@/i18n";
+import { fetchLeadRequests, type LeadRequest } from "@/lib/leadRequests";
 import { statusLabel, sourceLabel, interestLabel } from "@/lib/leadLabels";
 import { InterestPicker } from "@/components/agent/InterestPicker";
 import { EASE } from "@/components/motion";
@@ -58,6 +59,8 @@ export default function LeadsNew() {
   const { agent } = useAgent();
   const { t } = useLanguage();
   const [leads, setLeads] = useState<Lead[]>([]);
+  /** What people who asked through IndSure said, by lead id. */
+  const [requests, setRequests] = useState<Map<string, LeadRequest>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -79,6 +82,8 @@ export default function LeadsNew() {
     if (!agent?.agentId) return;
     setLoading(true);
     setError(null);
+    // Only adds to the cards, so it can never stop the list opening.
+    fetchLeadRequests().then(setRequests).catch(() => {});
     try {
       setLeads(await fetchLeads(agent.agentId));
     } catch (e: unknown) {
@@ -165,6 +170,7 @@ export default function LeadsNew() {
     <LeadCard
       key={l.id}
       lead={l}
+      request={requests.get(l.id)}
       busy={busyId === l.id}
       onOpen={() => setLocation(`/agent/leads/${l.id}`)}
       onStatus={(s) => quickStatus(l, s)}
@@ -412,7 +418,7 @@ function ContactButtons({ phone, name, compact = false }: { phone: string | null
   );
 }
 
-function LeadCard({ lead, busy, onOpen, onStatus, onDraft }: { lead: Lead; busy: boolean; onOpen: () => void; onStatus: (s: LeadStatus) => void; onDraft: () => void }) {
+function LeadCard({ lead, request, busy, onOpen, onStatus, onDraft }: { lead: Lead; request?: LeadRequest; busy: boolean; onOpen: () => void; onStatus: (s: LeadStatus) => void; onDraft: () => void }) {
   const meta = LEAD_STATUS_META[lead.status];
   const due = isFollowUpDue(lead);
   const { t, locale } = useLanguage();
@@ -430,9 +436,23 @@ function LeadCard({ lead, busy, onOpen, onStatus, onDraft }: { lead: Lead; busy:
             <span className={`h-2 w-2 rounded-full ${meta.dot}`} /> {statusLabel(t, lead.status)}
           </span>
         </div>
+        {request && (
+          <div className="mt-3 space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <span className="inline-flex items-center rounded-full bg-[#0D9488] px-2.5 py-1 text-sm font-bold text-white">{t("lead_req.from")}</span>
+              {request.report === "shared" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0D9488]/30 bg-[#0D9488]/5 px-2.5 py-1 text-sm font-bold text-[#0f766e]">
+                  <FileText className="h-4 w-4" aria-hidden="true" /> {t("lead_req.badge")}
+                </span>
+              )}
+            </div>
+            {request.message && <p className="line-clamp-2 break-words text-sm text-slate-700">“{request.message}”</p>}
+            <p className="text-sm text-slate-500">{t("lead_req.asked", { when: format(new Date(request.asked_at), "d MMM, h:mm a", { locale: dateLocale(locale) }) })}</p>
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
           {lead.expected_value != null && <span className="font-semibold text-slate-500">≈ {formatAmount(lead.expected_value)}</span>}
-          {lead.source && <span>{t("leads.via", { source: sourceLabel(t, lead.source) })}</span>}
+          {lead.source && !request && <span>{t("leads.via", { source: sourceLabel(t, lead.source) })}</span>}
           {sourceContext(lead) && <span className="text-slate-500">{sourceContext(lead)}</span>}
           {lead.utm_campaign && <span className="text-slate-500">“{lead.utm_campaign}”</span>}
           {lead.next_follow_up && (

@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { useAgent } from "@/context/AgentContext";
 import { InlineErrorState } from "@/components/agent/InlineErrorState";
 import { BackLink } from "@/components/agent/BackLink";
+import { LeadRequestCard } from "@/components/agent/LeadRequestCard";
 import { LeadPoliciesSection } from "@/components/agent/LeadPoliciesSection";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,6 +19,7 @@ import { InterestPicker } from "@/components/agent/InterestPicker";
 import { carryLeadPolicies } from "@/lib/bookApi";
 import { fetchCustomers, findDuplicate, formatAmount, type Customer } from "@/lib/customers";
 import { fetchLeadPolicies } from "@/lib/leadPolicies";
+import { fetchLeadRequests, type LeadRequest } from "@/lib/leadRequests";
 import {
   convertLeadToCustomer,
   deleteLead,
@@ -56,6 +58,7 @@ export default function LeadDetail() {
   const [match, setMatch] = useState<Customer | null>(null);
   /** Policies still on a lead that is already a customer. */
   const [left, setLeft] = useState(0);
+  const [request, setRequest] = useState<LeadRequest | null>(null);
 
   const load = useCallback(async () => {
     if (!id || !agent?.agentId) return;
@@ -65,7 +68,8 @@ export default function LeadDetail() {
       const l = await fetchLead(agent.agentId, id);
       if (!l) throw new Error(t("lead_detail.not_found"));
       setLead(l);
-      // Both only add an offer to the page, so neither can stop it opening.
+      // These only add to the page, so none of them can stop it opening.
+      fetchLeadRequests().then((m) => setRequest(m.get(l.id) ?? null)).catch(() => {});
       if (!l.customer_id) fetchCustomers(agent.agentId).then((c) => setMatch(findDuplicate(c, l)?.customer ?? null)).catch(() => {});
       else fetchLeadPolicies(l.id).then((p) => setLeft(p.length)).catch(() => {});
       setDraft({
@@ -289,6 +293,8 @@ export default function LeadDetail() {
             </CardContent>
           </Card>
 
+          {request && <LeadRequestCard lead={lead} request={request} />}
+
           {/* EDIT DETAILS */}
           <Card className="border-slate-100 shadow-sm">
             <CardContent className="p-6">
@@ -302,6 +308,8 @@ export default function LeadDetail() {
                 <Field label={t("leads.f_source")}>
                   <select value={draft.source} onChange={(e) => setDraft({ ...draft, source: e.target.value })} className={inputCls}>
                     <option value="">{t("leads.select")}</option>
+                    {/* A source the app itself set, like "IndSure" or "My page", is not in the list. */}
+                    {draft.source && !(LEAD_SOURCES as readonly string[]).includes(draft.source) && <option value={draft.source}>{sourceLabel(t, draft.source)}</option>}
                     {LEAD_SOURCES.map((o) => <option key={o} value={o}>{sourceLabel(t, o)}</option>)}
                   </select>
                 </Field>

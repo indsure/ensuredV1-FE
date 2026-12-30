@@ -98,6 +98,25 @@ function safe<T>(fn: () => T): T | undefined {
  */
 const isPrivatePage = () => typeof window !== "undefined" && window.location.pathname.startsWith("/shared/lic/");
 
+/**
+ * A lead's page and the report a person shared with the advisor: never recorded, masked or not.
+ * Page views still count (no ids: see pageTagFor).
+ */
+const isUnrecordedPage = () => typeof window !== "undefined" && /^\/agent\/leads\/[^/]+/.test(window.location.pathname);
+let recordingPaused = false;
+
+/** Stops the recording on those pages and picks it up again after, only if it was running. */
+function syncRecording(): void {
+  if (isUnrecordedPage()) {
+    if (recordingPaused || Object.keys(mixpanel.get_session_recording_properties() ?? {}).length === 0) return;
+    mixpanel.stop_session_recording();
+    recordingPaused = true;
+  } else if (recordingPaused) {
+    recordingPaused = false;
+    mixpanel.start_session_recording();
+  }
+}
+
 export function initMixpanel(): void {
   if (isPrivatePage()) return;
   if (started || loading || !ENABLED) return;
@@ -137,7 +156,8 @@ function startMixpanel(): void {
       autocapture: false,
 
       // --- Session Replay -------------------------------------------------
-      record_sessions_percent: RECORD_PERCENT,
+      // Opened straight on a page we do not record: no recording for this visit.
+      record_sessions_percent: isUnrecordedPage() ? 0 : RECORD_PERCENT,
 
       // Strictest masking. Both are Mixpanel defaults; they are spelled out
       // here so nobody has to guess what the recorder is allowed to see.
@@ -337,14 +357,15 @@ export function pageTagFor(pathname: string): string {
 
 export function trackPageView(pathname: string): void {
   if (pathname.startsWith("/shared/lic/")) return;
-  safe(() =>
-    mixpanel.track(MpEvent.PageView, {
+  safe(() => {
+    syncRecording();
+    return mixpanel.track(MpEvent.PageView, {
       page: pageTagFor(pathname),
       // Full path is safe for our routes (ids are opaque UUIDs), and it is what
       // Mixpanel's URL-based replay sampling rules match on.
       path: pathname,
-    }),
-  );
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -94,6 +94,7 @@ export const AGENT_TABLES: OwnedTable[] = [
 export const INDIVIDUAL_TABLES: OwnedTable[] = [
   { table: "calculator_reports",      key: "user_id", exportable: true,  label: "Cover calculations" },
   { table: "individual_check_log",    key: "user_id", exportable: false, label: "Check history" },
+  { table: "advisor_report_shares",   key: "user_id", exportable: true,  label: "Reports shared with an advisor" },
   { table: "individual_policies",     key: "user_id", exportable: true,  label: "Policies" },
   { table: "agent_connect_requests",  key: "user_id", exportable: true,  label: "Advisor requests" },
 ];

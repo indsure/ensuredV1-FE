@@ -675,6 +675,16 @@ function playgroundBookApi(url: string, init?: any): Response | null {
     st.customers = st.customers.filter((c: any) => c !== drop);
     return json({ ok: true });
   }
+  // The lead who asked through IndSure and sent their report along (seed.ts, lead-8 and pol-1).
+  if (/\/api\/agent\/lead-requests/.test(url)) {
+    return json({ requests: [{ lead_id: "lead-8", topic: "review", message: "My policy renews this month. Is the room rent limit a problem?", asked_at: find(st.agent_leads, "lead-8")?.created_at ?? new Date().toISOString(), report: "shared" }] });
+  }
+  const sharedReport = at(/\/api\/agent\/leads\/([^/]+)\/shared-report/);
+  if (sharedReport) {
+    const p = sharedReport === "lead-8" ? find(st.clients, "pol-1") : null;
+    if (!p?.report_data) return json({ error: "REPORT_NOT_AVAILABLE" }, 404);
+    return json({ kind: "audit", insurance_type: "health", insurer: p.insurer, policy_name: p.policy_name, policyholder_name: p.policyholder_name, score: p.score, sum_insured: p.sum_insured, renewal_date: p.expiry_date, created_at: p.created_at, from_scan: false, report_data: p.report_data });
+  }
   const carry = at(/\/api\/agent\/leads\/([^/]+)\/carry-policies/);
   if (carry) {
     const lead = find(st.agent_leads, carry);

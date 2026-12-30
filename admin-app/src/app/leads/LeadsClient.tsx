@@ -198,7 +198,10 @@ export default function LeadsClient({ leads, agents }: { leads: Lead[]; agents: 
                       {(["new", "contacted", "closed"] as const).map((s) => (
                         <button
                           key={s}
-                          onClick={() => patch(l.id, { status: s })}
+                          onClick={() => {
+                            if (s === "closed" && !confirm("Close this request? The advisor will no longer be able to open the report.")) return;
+                            patch(l.id, { status: s });
+                          }}
                           disabled={busyId === l.id || l.status === s}
                           className={`flex-1 rounded-md px-2 py-1.5 text-xs font-semibold capitalize transition-colors disabled:pointer-events-none ${
                             l.status === s
