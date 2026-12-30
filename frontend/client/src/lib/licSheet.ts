@@ -19,8 +19,18 @@ export function licSheetWords(t: T, locale: string, s: LicSheet, advisor: string
   const death = s.death.kind === "none" ? t("lic_pays.nothing_on_death") : atLeast(p.money(s.death.amount));
   const count = (key: string, n: number) => t(n === 1 ? `${key}_one` : key, { count: n });
 
+  const auto = s.auto ?? null;
+  /** Every row is the least it can be: the column heads say so. */
+  const floor = least && s.rows.length > 0;
+  const month = (iso: string) => monthText(iso, locale, true);
+
   const vars = { name: s.name, month: monthText(s.bought, locale, true), amount: p.money(s.paidIn), line: p.line(s.pays) };
   const notes = [
+    auto ? auto.bonus
+      ? t(auto.bonus.paid ? "lic_sheet.note_bonus_lump" : "lic_sheet.note_bonus_kept", { amount: p.money(auto.bonus.amount), month: auto.bonus.paid ? month(auto.bonus.paid) : "" })
+      : least ? t("lic_sheet.note_bonus_none") : null : null,
+    auto?.premiumsLeft ? t("lic_sheet.note_on_time") : null,
+    auto?.ageFromSheet ? t("lic_sheet.note_age") : null,
     t("lic_sheet.note_net"),
     s.afterBoth ? [t("lic_sheet.note_joint"), s.secondShare ? t("lic_sheet.note_joint_share", { pct: s.secondShare }) : ""].filter(Boolean).join(" ") : null,
     s.guaranteedTill ? t("lic_sheet.note_guarantee", { date: p.day(s.guaranteedTill) }) : null,
@@ -35,7 +45,7 @@ export function licSheetWords(t: T, locale: string, s: LicSheet, advisor: string
 
   return {
     money: p.money, day: p.day, signed,
-    headline: t(s.single ? "lic_sheet.head_single" : "lic_sheet.head_premiums", vars),
+    headline: auto?.from ? t("lic_sheet.head_later", { ...vars, from: month(auto.from) }) : t(s.single ? "lic_sheet.head_single" : "lic_sheet.head_premiums", vars),
     rises: s.risesPct ? t("lic_sheet.rises", { pct: s.risesPct }) : null,
     next: s.next ? t("lic_sheet.next", { amount: p.money(s.next.amount), date: p.day(s.next.date) }) : null,
     figures: [
@@ -45,12 +55,14 @@ export function licSheetWords(t: T, locale: string, s: LicSheet, advisor: string
     ],
     net: { label: t("lic_sheet.n_net"), value: atLeast(signed(s.net)), sum: `${p.money(s.received)} + ${p.money(s.death.amount)} − ${p.money(s.paidIn)} = ${signed(s.net)}` },
     till: s.till ? t(s.till.by === "age" ? "lic_sheet.till_age" : "lic_sheet.till_year", { name: s.name, v: s.till.value }) : null,
-    noFuture: least ? t("lic_sheet.no_future", { amount: p.money(s.death.amount) }) : null,
+    noFuture: least && !floor ? t("lic_sheet.no_future", { amount: p.money(s.death.amount) }) : null,
     /** Premiums still being paid: the amount paid in changes from row to row. */
     showPaid: s.rows.some((r) => r.paidIn !== s.paidIn),
+    deathHead: t(floor ? "lic_sheet.t_death_least" : "lic_sheet.t_death"),
+    netHead: t(floor ? "lic_sheet.t_net_least" : "lic_sheet.t_net"),
     unit: (v: number) => (s.bar.by === "age" ? t("lic_sheet.bar_age", { v }) : String(v)),
     notes,
-    by: advisor ? t("lic_sheet.by", { advisor }) : t("lic_sheet.by_plain"),
+    by: auto ? (advisor ? t("lic_sheet.by_auto", { advisor }) : t("lic_sheet.by_auto_plain")) : advisor ? t("lic_sheet.by", { advisor }) : t("lic_sheet.by_plain"),
   };
 }
 

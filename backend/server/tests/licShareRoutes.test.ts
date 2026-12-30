@@ -16,6 +16,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { pool } from "../lib/db"; // its query and connect are replaced below: it never connects
 import { registerLicBondRoutes } from "../licBondRoutes";
 import { registerLicRoutes } from "../licRoutes";
+import { autoInput, autoStart, autoValues, type AutoSource } from "../../../shared/licAutoStart";
+import { licSheet } from "../../../shared/licIllustration";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sql = (f: string) => fs.readFileSync(path.join(here, "../../../migrations", f), "utf8");
@@ -185,6 +187,28 @@ describe("sharing", () => {
     await call("PATCH", `/api/lic/bonds/${id}`, { values: { benefitKind: "cover_only" } });
     assert.equal((await call("POST", share(id), { name: "Ramesh" })).body.reason, "kind");
   });
+});
+
+test("a Jeevan Tarang page opened from LIC's sheet: saved as the page saves it, the client sees the same figures", async () => {
+  const call = await serve();
+  const start = (bond: AutoSource["bond"]) => autoStart({
+    policy: { holderName: "ASHA RAO", doc: "2013-09-09", planNo: 178, licTerm: 57, mode: "Y", instPrem: 202028, flag: null, status: "due", dueDate: "2026-09-09", chosenTerm: null },
+    payments: [], bond,
+  })!;
+  const typed = { sumAssured: 3000000, payingTerm: 15, entryAge: null, bonus: 500000 };
+  const id = (await call("POST", "/api/lic/bonds", { policyNo: "900000178" })).body.bond.id as string;
+  assert.equal((await call("PATCH", `/api/lic/bonds/${id}`, { values: autoValues(start(null), typed) })).status, 200);
+  assert.equal((await call("POST", `/api/lic/bonds/${id}/save`, {})).status, 200);
+  const made = await call("POST", share(id), { name: "Asha", livesTill: 90, lang: "en" });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const seen = (await call("GET", page(made.body.link.id))).body.sheet;
+  const mine = licSheet(autoInput(start(null), typed), seen.asOf, { name: "Asha", till: 90 }).sheet;
+  assert.deepEqual(seen, JSON.parse(JSON.stringify(mine)));
+  // A later change of the sum assured moves the income with it: no old income was saved.
+  const bond = (await call("GET", "/api/lic/policies/900000178")).body.bond;
+  assert.equal(bond.payoutAmount, null);
+  assert.deepEqual(start(bond).typed, typed);
+  assert.equal((await call("DELETE", `/api/lic/bonds/${id}`)).status, 200);
 });
 
 test("055 undone under a running server: the link is gone and the policy is not", async () => {

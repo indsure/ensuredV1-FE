@@ -7,7 +7,8 @@
 // an age but no date: a row falls on a birthday, so its date would give the date of birth away.
 //
 // Figures come from licStatement() asked about today or a future day: no second set of rules.
-import { addMonths, licStatement, relevant, type LicFactKey, type LicFacts, type Payout } from "./licBenefits";
+import { AUTO_END_AGE } from "./licAuto";
+import { addMonths, autoRules, fillAuto, licStatement, relevant, type LicFactKey, type LicFacts, type Payout } from "./licBenefits";
 
 export const TILL_AGE_MIN = 75;
 export const TILL_AGE_MAX = 100;
@@ -17,7 +18,7 @@ const TILL_YEARS_MAX = 40;
 const TILL_YEARS_START = 15;
 
 /** Why a policy has no page. `missing` comes with the boxes to fill. */
-export type NoSheetReason = "kind" | "closed" | "paid_up" | "not_started" | "missing";
+export type NoSheetReason = "kind" | "closed" | "paid_up" | "not_started" | "young" | "missing";
 
 export interface LicSheetRow {
   age: number | null;
@@ -52,7 +53,17 @@ export interface LicSheet {
   secondShare: number | null;
   guaranteedTill: string | null;
   maturity: { date: string; kind: "exact" | "at_least" | null; amount: number | null } | null;
-  /** Null when the amount on death is "at least": then nothing is shown for the future. */
+  /** For a plan whose income follows from the sum assured (licAuto.ts); absent for every other policy. */
+  auto?: {
+    /** Year and month the income begins, while it has not. */
+    from: string | null;
+    /** Ages worked out from LIC's sheet, not a date of birth: they can be out by a year. */
+    ageFromSheet: boolean;
+    premiumsLeft: boolean;
+    /** Bonuses typed so far. `paid`: the month they are paid in one sum, or null when they stay till death. */
+    bonus: { amount: number; paid: string | null } | null;
+  };
+  /** Null when the amount on death is "at least" and not known to be a floor: then nothing is shown for the future. */
   till: { by: "age" | "year"; value: number; min: number; max: number } | null;
   rows: LicSheetRow[];
   /** Ages (or calendar years without a date of birth), whole numbers. */
@@ -73,8 +84,10 @@ export function ageOn(dob: string, on: string): number {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export function licSheet(raw: LicSheetInput, today: string, opts: { name: string; till?: number | null }): LicSheetResult {
+export function licSheet(typed: LicSheetInput, today: string, opts: { name: string; till?: number | null }): LicSheetResult {
   const no = (reason: NoSheetReason, missing: LicFactKey[] = []): LicSheetResult => ({ sheet: null, reason, missing });
+  const raw = fillAuto(typed);
+  const auto = autoRules(raw);
   const b = relevant(raw);
   const kind = b.benefitKind;
   if (kind !== "pension" && kind !== "income") return no("kind");
@@ -88,27 +101,37 @@ export function licSheet(raw: LicSheetInput, today: string, opts: { name: string
   if (missing.length || !s.paidIn || !s.received || !s.death) return no("missing", missing);
   const start = b.commencement!.slice(0, 10);
   // A waiting pension or income: what is paid on death before it starts follows other rules.
-  if (s.received.count === 0 && (kind !== "pension" || (b.defermentYears ?? 0) > 0 || start > today)) return no("not_started");
+  if (!auto && s.received.count === 0 && (kind !== "pension" || (b.defermentYears ?? 0) > 0 || start > today)) return no("not_started");
 
   // An unlikely date (in the future, or 120 years ago) is treated as not typed.
-  const dobText = raw.dob ? raw.dob.slice(0, 10) : null;
+  const sheetDob = auto && !raw.dob && raw.term! <= AUTO_END_AGE ? addMonths(start, -12 * (AUTO_END_AGE - raw.term!)) : null;
+  const dobText = sheetDob ?? (raw.dob ? raw.dob.slice(0, 10) : null);
   const dob = dobText && dobText <= start && ageOn(dobText, today) < TILL_AGE_MAX ? dobText : null;
   const by = dob ? "age" as const : "year" as const;
   const thisYear = Number(today.slice(0, 4));
   const ageNow = dob ? ageOn(dob, today) : null;
+  // A child's cover may not have begun, so the sum assured is not yet the least that is paid.
+  if (auto && ageNow != null && ageNow < 8) return no("young");
   const unit = (iso: string) => (dob ? ageOn(dob, iso) : Number(iso.slice(0, 4)));
   /** The day the person turns that age, or this day in that year. */
   const dayAt = (v: number) => (dob ? addMonths(dob, v * 12) : addMonths(today, (v - thisYear) * 12));
 
-  const deathAmount = s.death.kind === "none" ? 0 : s.death.amount ?? 0;
-  const net = (received: number, paid: number) => round2(received + deathAmount - paid);
+  const premiumsEnd = b.mode === "S" ? start : addMonths(start, b.payingTerm! * 12);
+  // A typed exact amount on death is the whole amount: a bonus is never added to it a second time.
+  const bonus = auto && s.death.kind === "at_least" && b.accruedKind === "bonus" && b.accruedAmount ? b.accruedAmount : 0;
+  const lump = !!auto?.bonusPaidWhenPremiumsEnd;
+  const deathOn = (on: string) => (s.death!.kind === "none" ? 0 : s.death!.amount ?? 0) + (lump && on >= premiumsEnd ? 0 : bonus);
+  const receivedOn = (amount: number, on: string) => round2(amount + (lump && on >= premiumsEnd ? bonus : 0));
+  const deathAmount = deathOn(today);
+  const received = receivedOn(s.received.amount, today);
+  const net = (got: number, death: number, paid: number) => round2(got + death - paid);
 
   // The policy itself may end first: the last payout date, or an income plan's maturity.
-  const ends = [b.payoutEnd, kind === "income" ? b.maturity : null].filter((d): d is string => !!d).map((d) => d.slice(0, 10)).sort()[0] ?? null;
+  const ends = [b.payoutEnd, kind === "income" && b.maturity ? (auto ? addMonths(b.maturity, -12) : b.maturity) : null].filter((d): d is string => !!d).map((d) => d.slice(0, 10)).sort()[0] ?? null;
 
   let till: LicSheet["till"] = null;
   const rows: LicSheetRow[] = [];
-  if (s.death.kind !== "at_least") {
+  if (s.death.kind !== "at_least" || auto) {
     const now = dob ? ageNow! : thisYear;
     let max = dob ? TILL_AGE_MAX : thisYear + TILL_YEARS_MAX;
     // The last birthday (or this day of the year) the policy is still in force.
@@ -120,7 +143,9 @@ export function licSheet(raw: LicSheetInput, today: string, opts: { name: string
       const value = Math.min(Math.max(wanted, min), max);
       till = { by, value, min, max };
       const points: number[] = [];
-      if (dob) for (let v = (Math.floor(now / 5) + 1) * 5; v < value; v += 5) points.push(v);
+      // A long life ahead: every ten years, so the PDF stays on one page.
+      const step = auto && value - now > 50 ? 10 : 5;
+      if (dob) for (let v = (Math.floor(now / step) + 1) * step; v < value; v += step) points.push(v);
       else for (let v = now + 5; v < value; v += 5) points.push(v);
       points.push(value);
       for (const v of points) {
@@ -128,27 +153,31 @@ export function licSheet(raw: LicSheetInput, today: string, opts: { name: string
         const f = licStatement(raw, on)!;
         rows.push({
           age: dob ? v : null, year: Number(on.slice(0, 4)),
-          paidIn: f.paidIn!.amount, received: f.received!.amount, death: deathAmount, net: net(f.received!.amount, f.paidIn!.amount),
+          paidIn: f.paidIn!.amount, received: receivedOn(f.received!.amount, on), death: deathOn(on), net: net(receivedOn(f.received!.amount, on), deathOn(on), f.paidIn!.amount),
         });
       }
     }
   }
 
-  const paidTill = b.mode === "S" ? start : addMonths(start, b.payingTerm! * 12);
+  const paidTill = premiumsEnd;
   const now = unit(today);
   return {
     sheet: {
       name: opts.name, planNo: raw.planNo ?? null, kind, bought: start.slice(0, 7), asOf: today, age: ageNow,
       single: s.paidIn.single, paidIn: s.paidIn.amount, paidCount: s.paidIn.count,
-      received: s.received.amount, receivedCount: s.received.count, next: s.next,
+      received, receivedCount: s.received.count, next: s.next,
       pays: {
         amount: s.next?.amount ?? b.payoutAmount!, everyMonths: b.payoutEveryMonths!,
         forLife: b.payoutUntil === "life", until: b.payoutEnd ? b.payoutEnd.slice(0, 10) : null,
       },
       risesPct: kind === "pension" && b.yearlyIncreasePct ? b.yearlyIncreasePct : null,
-      death: { kind: s.death.kind, amount: deathAmount }, net: net(s.received.amount, s.paidIn.amount),
+      death: { kind: s.death.kind, amount: deathAmount }, net: net(received, deathAmount, s.paidIn.amount),
       afterBoth: s.afterBoth, secondShare: s.afterBoth ? b.secondShare ?? null : null, guaranteedTill: s.guaranteedTill && s.guaranteedTill > today ? s.guaranteedTill : null,
       maturity: s.maturity?.date ? { date: s.maturity.date, kind: s.maturity.kind, amount: s.maturity.amount } : null,
+      ...(auto ? { auto: {
+        from: s.received.count === 0 ? b.payoutStart!.slice(0, 7) : null, ageFromSheet: !!sheetDob, premiumsLeft: premiumsEnd > today,
+        bonus: bonus ? { amount: bonus, paid: lump ? premiumsEnd.slice(0, 7) : null } : null,
+      } } : {}),
       till, rows,
       bar: { by, from: unit(start), paidTill: unit(paidTill), paysFrom: unit(b.payoutStart!), now, to: till?.value ?? now },
     },

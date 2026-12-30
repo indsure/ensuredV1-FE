@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { LicSavedBond } from "@/lib/lic";
 import { licPaysWords } from "@/lib/licPays";
-import { licStatement, relevant, type LicFactKey } from "@shared/licBenefits";
+import { fillAuto, licStatement, relevant, type LicFactKey } from "@shared/licBenefits";
 import { licSheet } from "@shared/licIllustration";
 
 // "What this policy pays" on one LIC policy's page: paid in, received so far, next payment, on
@@ -38,7 +38,7 @@ export default function LicPaysCard({ bond, today }: { bond: LicSavedBond; today
   }
 
   const w = licPaysWords(t, locale);
-  const b = relevant(bond);
+  const b = relevant(fillAuto(bond));
   const kind = b.benefitKind!;
   const unknown = t("lic_pays.not_known");
   const note = w.stateNote(s.view);

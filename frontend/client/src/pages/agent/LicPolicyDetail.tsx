@@ -17,6 +17,7 @@ import {
   type LicPolicyDetail as Detail,
 } from "@/lib/lic";
 import { fieldApplies, relevant } from "@shared/licBenefits";
+import { autoStart } from "@shared/licAutoStart";
 import { getLicPlan } from "@shared/licPlans";
 
 // One LIC policy, opened from My Policies or Policies > LIC (founder, 2026-11-28). Laid out like
@@ -136,6 +137,14 @@ export default function LicPolicyDetail() {
               link={(id) => setLicPolicyCustomer(policyNo, id)}
               onChanged={() => void load()}
             />
+          )}
+
+          {/* A plan whose income follows from the sum assured: the client's page opens without a form first. */}
+          {!bond?.benefitKind && autoStart(data) && (
+            <section className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-teal-200 bg-teal-50 p-5">
+              <Link href={`/agent/lic/policy/${policyNo}/statement`} className="inline-flex min-h-12 items-center rounded-xl bg-[#0F766E] px-5 text-base font-bold text-white hover:bg-[#0B5F59]">{t("lic_sheet.open")}</Link>
+              <p className="min-w-[14rem] flex-1 text-base text-slate-800">{t("lic_sheet.auto_open_sub")}</p>
+            </section>
           )}
 
           {bond && <LicPaysCard bond={bond} today={data.today} />}
