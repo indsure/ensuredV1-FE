@@ -1264,6 +1264,7 @@ export default function PortfolioPage() {
       <AdvisorUploadDialog
         open={askOpen}
         reading={reading}
+        offerUpgrade={data?.plan !== "paid"}
         onYes={() => {
           setAskOpen(false);
           setConnectTopic("review");
@@ -1281,6 +1282,7 @@ export default function PortfolioPage() {
         defaultPhone={data?.phone ?? null}
         defaultTopic={connectTopic}
         source={connectSource}
+        upgradeOffered={connectSource === "report_prompt" && data?.plan !== "paid"}
         onSubmitted={() => { setMayAsk(false); load(); }}
         onClosedWithoutSend={() => { if (connectSource === "report_prompt") saveAdvisorPromptAnswer("later"); }}
       />
