@@ -33,6 +33,7 @@ export function ConnectAgentDialog({
   city,
   gapTopics,
   onClosedWithoutSend,
+  upgradeOffered = false,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -48,6 +49,8 @@ export function ConnectAgentDialog({
   gapTopics?: string[];
   /** Fired when the dialog closes without a request having been sent. */
   onClosedWithoutSend?: () => void;
+  /** Opened from the upgrade offer: repeat what happens after the call. */
+  upgradeOffered?: boolean;
 }) {
   const { t } = useLanguage();
   const [name, setName] = useState("");
@@ -134,6 +137,9 @@ export function ConnectAgentDialog({
                   ? t("connect.done_named", { name: name.trim().split(/\s+/)[0] })
                   : t("connect.done_plain")}
               </p>
+              {upgradeOffered && (
+                <p className="text-sm font-semibold text-[var(--color-navy-900)] leading-relaxed">{t("advupload.up_done")}</p>
+              )}
             </div>
             <Button
               onClick={() => onOpenChange(false)}

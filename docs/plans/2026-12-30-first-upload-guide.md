@@ -29,3 +29,10 @@ already answered, upload made before sign-up, report finishing while the form is
 
 ## Undo
 Revert the commit. Nothing is stored except the existing answer.
+
+## Added 2026-12-30: premium upgrade offer
+Founder: offer free-plan users a premium account for talking to an advisor about their policy.
+- Given by hand: admin app, Consumers, set the person to Paid (no end date). No code grants it.
+- "4 health policy checks a year", "Room for 12 more" come from the paid limits in routes.ts.
+- Tied to the call, never to buying a policy, and the popup says so.
+- Open for the founder before production: how long the upgrade lasts.
