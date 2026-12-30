@@ -5,8 +5,8 @@ import { useLanguage } from "@/i18n/LanguageContext";
 export interface AdvisorConnect {
   /** Open the request form. */
   onAsk: () => void;
-  /** The report's serious findings: how many, and their topic keys. */
-  onFindings?: (count: number, topics: string[]) => void;
+  /** How many serious findings the report has. */
+  onFindings?: (count: number) => void;
   /** A request is already with us: no button, just say so. */
   hasOpenRequest?: boolean;
 }

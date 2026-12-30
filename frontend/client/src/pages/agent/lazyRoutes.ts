@@ -33,6 +33,7 @@ export const CustomerDetail = lazyWithPreload(() => import("@/pages/agent/Custom
 export const CustomerReport = lazyWithPreload(() => import("@/pages/agent/CustomerReport"));
 export const LeadsNew = lazyWithPreload(() => import("@/pages/agent/LeadsNew"));
 export const LeadDetail = lazyWithPreload(() => import("@/pages/agent/LeadDetail"));
+export const LeadReport = lazyWithPreload(() => import("@/pages/agent/LeadReport"));
 export const Claims = lazyWithPreload(() => import("@/pages/agent/Claims"));
 export const ClaimDetail = lazyWithPreload(() => import("@/pages/agent/ClaimDetail"));
 export const MyQueue = lazyWithPreload(() => import("@/pages/agent/MyQueue"));

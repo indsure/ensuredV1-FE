@@ -21,7 +21,7 @@ not asked at upload. Website only: no SQL, no server change.
 | Free, licensed advisor, no obligation | existing `advprompt.d` |
 | Reading usually takes about a minute | existing `pf.usually_minute` |
 | A clear photo also works | the upload box accepts images |
-| "No calls unless you ask" (was "No calls, no spam") | consent box in ConnectAgentDialog |
+| "No calls unless you ask" (was "No calls, no spam") | the button in ConnectAgentDialog, which is the consent (2026-12-30-advisor-gets-report.md) |
 
 ## Unhappy paths checked (browser run against a fake server, 1280 and 375 px)
 Skip then refresh, outside tap, close, failed reading while the popup is open, plan limit reached,

@@ -31,8 +31,7 @@ import { auditShareBody, publicReportBody, shareSafeAddOns } from "./services/sh
 import { scoreFromExtractedData } from "../../shared/motorScore";
 import { readsWithCare } from "../../shared/readValues";
 import { ADD_ON_FINDINGS_KEY } from "../../shared/motorAddOns";
-import { unworkedPushedLeadIds, deleteLeads } from "./services/connectRequests";
-import { shouldShowAdvisorPrompt, isAdvisorPromptAnswer, cleanConnectSource } from "../../shared/advisorPrompt";
+import { shouldShowAdvisorPrompt, isAdvisorPromptAnswer } from "../../shared/advisorPrompt";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import { pool } from "./lib/db";
@@ -46,6 +45,7 @@ import { sendMail } from "./lib/mailer";
 import { registerTeamRoutes } from "./teamRoutes";
 import { registerLicRoutes } from "./licRoutes";
 import { registerLicBondRoutes } from "./licBondRoutes";
+import { registerAdvisorRequestRoutes } from "./advisorRequestRoutes";
 import { mountWhatsapp, whatsappBotAuth } from "./whatsapp"; // WHATSAPP-PLUGIN
 import { registerAccountDeletionRoutes } from "./services/accountDeletion";
 import { registerPlanRecommendRoutes } from "./services/planRecommend";
@@ -5268,97 +5268,8 @@ export async function registerRoutes(
     }
   });
 
-  /* ── Consumer: connect me to an agent (consented lead) ───────────────────
-     The ONLY place a signed-in consumer is lead-captured, and only with an
-     explicit consent checkbox they tick. Stores the request, then best-effort
-     notifies the team; the request survives even if email isn't configured. */
-  app.post("/api/me/connect-agent", async (req, res) => {
-    try {
-      const userId = await requireIndividual(req, res);
-      if (!userId) return;
-
-      const clean = (v: unknown, max: number) =>
-        (typeof v === "string" ? v.replace(/[\p{Cc}]/gu, "").trim().slice(0, max) : "");
-
-      const name = clean(req.body?.name, 80);
-      const phone = clean(req.body?.phone, 20);
-      const topic = clean(req.body?.topic, 40) || null;
-      const message = clean(req.body?.message, 1000) || null;
-      const consent = req.body?.consent === true;
-
-      if (!name) return res.status(400).json({ error: "Please share your name." });
-      if (!/\d{7,}/.test(phone.replace(/\D/g, ""))) {
-        return res.status(400).json({ error: "Please share a valid phone number." });
-      }
-      if (!consent) return res.status(400).json({ error: "Please tick the consent box to be contacted." });
-
-      const source = cleanConnectSource(req.body?.source);
-      const city = clean(req.body?.city, 80) || null;
-
-      // One open request per person. The header button, the report prompt and the
-      // questions card all lead here; a second tap, or a retry after a slow
-      // response, returns the request already on file instead of a duplicate.
-      const open = await pool.query(
-        "SELECT id FROM agent_connect_requests WHERE user_id = $1 AND status <> 'closed' ORDER BY created_at DESC LIMIT 1",
-        [userId]
-      );
-      if (open.rows[0]) return res.json({ ok: true, id: open.rows[0].id, existing: true });
-
-      // Account email for the record (best-effort).
-      const prof = await pool.query("SELECT email FROM individual_profiles WHERE id = $1", [userId]);
-      const email = prof.rows[0]?.email ?? null;
-
-      const ins = await pool.query(
-        `INSERT INTO agent_connect_requests (user_id, name, phone, email, topic, message, consent, source, city)
-         VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8) RETURNING id`,
-        [userId, name, phone, email, topic, message, source, city]
-      );
-      const id = ins.rows[0].id;
-
-      // Remember the answer so the report never asks again. Its own try: the
-      // request is already saved, and a missing column (migration 048 not run)
-      // must not turn a saved request into an error the person retries.
-      try {
-        await pool.query(
-          `UPDATE individual_profiles
-              SET advisor_prompt = 'yes', advisor_prompt_at = now(), advisor_prompt_count = advisor_prompt_count + 1
-            WHERE id = $1`,
-          [userId]
-        );
-      } catch (e: any) {
-        if (e?.code !== "42703") console.error("Advisor prompt answer (yes) not saved:", e?.message);
-      }
-
-      // Best-effort team notification, never blocks the response. Name and phone
-      // only: the message can describe the person's cover, and email is not the
-      // place for it. The admin app shows the full request.
-      const notifyTo = process.env.AGENT_CONNECT_NOTIFY_EMAIL;
-      if (notifyTo) {
-        void sendMail({
-          to: notifyTo,
-          subject: `New advisor request: ${name}${topic ? ` (${topic})` : ""}`,
-          replyTo: email ?? undefined,
-          text: [
-            "A consumer asked to be connected with an advisor.",
-            "",
-            `Request ID: ${id}`,
-            `Name: ${name}`,
-            `Phone: ${phone}`,
-            `City: ${city ?? "-"}`,
-            `Topic: ${topic ?? "-"}`,
-            `From: ${source ?? "-"}`,
-            "",
-            "Open the admin app to assign an advisor.",
-          ].join("\n"),
-        });
-      }
-
-      return res.json({ ok: true, id });
-    } catch (err: any) {
-      console.error("Consumer connect-agent error:", err);
-      return res.status(500).json({ error: "Internal server error" });
-    }
-  });
+  /* Consumer: ask for an advisor, cancel it, and the report the advisor may open: advisorRequestRoutes.ts. */
+  registerAdvisorRequestRoutes(app, { requireIndividual, verifyJwt, recordAccess });
 
   /* ── Consumer: the one-time "talk to an advisor" prompt ─────────────────
      GET says whether the report should ask; POST stores the answer. The rule
@@ -5413,7 +5324,7 @@ export async function registerRoutes(
       const userId = await requireIndividual(req, res);
       if (!userId) return;
       const answer = req.body?.answer;
-      // "yes" is stored only by a request actually sent (connect-agent above).
+      // "yes" is stored only by a request actually sent (connect-agent, advisorRequestRoutes.ts).
       if (!isAdvisorPromptAnswer(answer) || answer === "yes") {
         return res.status(400).json({ error: "Invalid answer" });
       }
@@ -5431,38 +5342,6 @@ export async function registerRoutes(
       return res.json({ ok: true });
     } catch (err: any) {
       console.error("Advisor prompt save error:", err);
-      return res.status(500).json({ error: "Internal server error" });
-    }
-  });
-
-  /* ── Consumer: withdraw an advisor request ───────────────────────────────
-     Withdrawing is as easy as asking. Closes the open request and takes the
-     lead back out of the advisor's list if they have not started on it yet
-     (still "new", no follow-up date). A lead the advisor has already worked
-     stays with them; the response says so, and the page tells the person. */
-  app.post("/api/me/connect-agent/cancel", async (req, res) => {
-    try {
-      const userId = await requireIndividual(req, res);
-      if (!userId) return;
-      const open = await pool.query(
-        "SELECT id FROM agent_connect_requests WHERE user_id = $1 AND status <> 'closed'",
-        [userId]
-      );
-      if (open.rows.length === 0) return res.json({ ok: true, closed: 0, advisorKept: false });
-      const { unworked, pushed } = await unworkedPushedLeadIds(pool, userId, { openOnly: true });
-      const removed = await deleteLeads(pool, unworked);
-      // A removed lead is no longer anyone's: clear the pointer so the admin app
-      // does not try to move or delete a row that is gone.
-      await pool.query(
-        `UPDATE agent_connect_requests
-            SET status = 'closed',
-                pushed_lead_id = CASE WHEN pushed_lead_id = ANY($2::uuid[]) THEN NULL ELSE pushed_lead_id END
-          WHERE user_id = $1 AND status <> 'closed'`,
-        [userId, unworked]
-      );
-      return res.json({ ok: true, closed: open.rows.length, advisorKept: removed < pushed });
-    } catch (err: any) {
-      console.error("Connect-agent cancel error:", err);
       return res.status(500).json({ error: "Internal server error" });
     }
   });

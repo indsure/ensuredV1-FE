@@ -1074,7 +1074,8 @@
     "call_on": "⏰ Call {{date}}",
     "next_on": "Next: {{date}}",
     "draft_message": "Draft message",
-    "move_to": "Move to {{status}}"
+    "move_to": "Move to {{status}}",
+    "source_indsure": "IndSure"
   },
   "renewals": {
     "b_overdue": "Overdue",
@@ -3976,7 +3977,7 @@
     "second_opinion": "Get a second opinion from an advisor",
     "first_h": "Let's check your first policy",
     "first_d": "Pick a type, drop the PDF, and get an unbiased check in about a minute. One free policy each for Health, Term, Life & Vehicle.",
-    "first_private": "No calls unless you ask. Your policies stay private to you.",
+    "first_private": "No calls unless you ask. Your policies stay private unless you choose to share.",
     "add_a_policy": "Add a policy",
     "add_a_policy_d": "Drop a PDF and we'll read it and check it for you.",
     "working": "Working on it…",
@@ -3999,7 +4000,7 @@
     "plan_free": "Free plan",
     "plan_paid_d": "4 health checks a year, 16 policies stored.",
     "plan_free_d": "One free policy per type. Does not expire.",
-    "private_footer": "Private to your account. We only contact you if you ask us to.",
+    "private_footer": "Private unless you choose to share. We only contact you if you ask us to.",
     "score_aria": "Cover score {{n}} out of 100",
     "c_policy": "Policy",
     "c_score": "score",
@@ -4057,7 +4058,8 @@
     "need_calc_on": "Worked out on {{date}}",
     "need_view": "See the calculation",
     "need_saved": "Your calculation is saved to your account",
-    "need_unknown": "Not known yet"
+    "need_unknown": "Not known yet",
+    "pd_shared": "You chose to share this with an advisor"
   },
   "connect": {
     "t_renew": "Renew a policy",
@@ -4067,7 +4069,6 @@
     "t_other": "Something else",
     "err_name": "Please share your name.",
     "err_phone": "Please share a valid phone number.",
-    "err_consent": "Please tick the box so we can have an advisor contact you.",
     "err_submit": "Could not submit. Please try again.",
     "done_h": "An advisor will reach out soon",
     "done_named": "Thanks, {{name}}. A licensed advisor will call you on the number you shared. No obligation, they're here to help.",
@@ -4083,9 +4084,17 @@
     "specific": "Anything specific?",
     "optional": "(optional)",
     "msg_ph": "e.g. My health policy renews next month and I want to check if it's still right for my family.",
-    "consent": "I agree IndSure may share these details with a licensed advisor who will contact me, and may record this request. I can opt out any time.",
     "sending": "Sending…",
-    "request": "Request a callback"
+    "err_policy": "Please choose a policy, or \"None of these\".",
+    "btn_share": "Share and get a call",
+    "btn_call": "Get a call",
+    "dont_send": "Don't send my report",
+    "send_too": "Send my report too",
+    "which_policy": "Which policy is this about?",
+    "none_of_these": "None of these",
+    "done_shared": "Your report goes to the advisor with your request.",
+    "done_shared_later": "Your report goes to the advisor as soon as it is ready.",
+    "done_not_shared": "Your report was not sent. You can talk about it on the call."
   },
   "advprompt": {
     "aria": "Talk to an advisor",
@@ -4143,8 +4152,6 @@
     "cta": "Talk to a free advisor",
     "free_note": "Free for you. No obligation to buy.",
     "request_open": "Your request is with us. An advisor will call you.",
-    "share_topics": "Also tell the advisor what my report found",
-    "topics_prefix": "My IndSure report found: {{topics}}.",
     "topic_room": "room rent limit",
     "topic_copay": "co-pay",
     "topic_deductible": "deductible",
@@ -4165,7 +4172,8 @@
     "cancelled": "Request cancelled",
     "cancelled_d": "Your request is closed. No advisor will call you about it.",
     "cancelled_kept": "Your request is closed. The advisor had already started on it, so they still have your number. You can tell them directly that you no longer need help.",
-    "cancel_failed": "Could not cancel. Please try again."
+    "cancel_failed": "Could not cancel. Please try again.",
+    "report_ended": "They can no longer open your report."
   },
   "sach": {
     "q1": "Am I covered for robotic surgery?",
@@ -4850,7 +4858,7 @@
     "q3": "What format should my policy be in?",
     "a3": "A PDF of your policy, or a clear photo of the printed document. A digital PDF from your insurer gives the best result.",
     "q4": "Will I receive sales calls?",
-    "a4": "Only if you ask for one. Creating a free account needs your name, mobile number and email, and we use them to run your account and send renewal reminders. We do not sell insurance products, and we do not pass your details to an advisor unless you ask for one yourself and tick the box that lets us share them. After you check a policy, we ask you once whether you would like a free call from an advisor, and you can say no.",
+    "a4": "Only if you ask for one. Creating a free account needs your name, mobile number and email, and we use them to run your account and send renewal reminders. We do not sell insurance products, and we do not pass your details to an advisor unless you ask for one yourself and press the button that lets us share them. The form shows what is shared. After you check a policy, we ask you once whether you would like a free call from an advisor, and you can say no.",
     "q5": "How accurate is the analysis?",
     "a5": "We read the details from your document, then score them with fixed rules and common hospital costs. A detail can be missed or misread, so please confirm anything important with your insurer.",
     "q6": "Can I compare multiple policies?",
@@ -6984,5 +6992,31 @@
     "x_usual": "Usual share %",
     "x_code": "Code",
     "x_archived": "Archived"
+  },
+  "lead_req": {
+    "from": "From IndSure",
+    "badge": "Report shared",
+    "asked": "Asked for a call on {{when}}",
+    "what_h": "What they asked",
+    "no_message": "They did not leave a message.",
+    "report_h": "Their policy report",
+    "summary_h": "Their policy summary",
+    "policy": "Policy",
+    "cover": "Cover",
+    "score": "Score",
+    "renews": "Renews on",
+    "score_of": "{{n}} out of 100",
+    "topics": "Worth talking about",
+    "view_report": "View report",
+    "view_summary": "View summary",
+    "loading": "Loading their report...",
+    "reading": "Their report is being prepared. Refresh in a minute.",
+    "failed": "We could not read the policy they uploaded. Ask them about it on the call.",
+    "declined": "{{name}} chose not to send their report. You can ask about it on the call.",
+    "ended": "This report is no longer available.",
+    "load_failed": "Could not load the report. Please try again.",
+    "care": "{{name}} shared this with you for this request only. Please do not pass it on.",
+    "back": "Back to the lead",
+    "page_title": "{{name}}'s policy report"
   }
 }

@@ -9,7 +9,7 @@ import { claimPendingUpload } from "@/lib/pendingUpload";
 import { claimPendingCalculation, fetchLatestCalculation, type LatestCalculation } from "@/lib/pendingCalculation";
 import { getApiBase } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { ConnectAgentDialog } from "@/components/app/ConnectAgentDialog";
+import { ConnectAgentDialog, type ConnectPolicy } from "@/components/app/ConnectAgentDialog";
 import { AdvisorUploadDialog, type ReadingState } from "@/components/app/AdvisorUploadDialog";
 import { advisorPromptAnsweredHere, saveAdvisorPromptAnswer } from "@/components/app/AdvisorPromptSheet";
 import { UploadGuide, markUploadGuideDone, uploadGuideDone } from "@/components/app/UploadGuide";
@@ -60,6 +60,10 @@ export default function PortfolioPage() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectTopic, setConnectTopic] = useState<string>("review");
   const [connectSource, setConnectSource] = useState<string>("portfolio");
+  /** The policy the form was opened from, when it was opened from one. */
+  const [connectPolicyId, setConnectPolicyId] = useState<string | null>(null);
+  /** The policy uploaded in this visit: the one the advisor question after an upload is about. */
+  const [uploadedId, setUploadedId] = useState<string | null>(null);
 
   // First sign-in guide. It waits for the parked-upload check below: someone who
   // uploaded before signing up already has a check running and needs no guide.
@@ -295,8 +299,9 @@ export default function PortfolioPage() {
     }
   }, [toast, t]);
 
-  const openConnect = useCallback((topic: string) => {
+  const openConnect = useCallback((topic: string, policyId: string | null = null) => {
     setConnectTopic(topic);
+    setConnectPolicyId(policyId);
     setConnectSource("portfolio");
     setConnectOpen(true);
   }, []);
@@ -313,7 +318,10 @@ export default function PortfolioPage() {
       const body = await res.json().catch(() => ({}));
       toast({
         title: t("advcancel.cancelled"),
-        description: body.advisorKept ? t("advcancel.cancelled_kept") : t("advcancel.cancelled_d"),
+        description: [
+          body.advisorKept ? t("advcancel.cancelled_kept") : t("advcancel.cancelled_d"),
+          body.reportEnded ? t("advcancel.report_ended") : null,
+        ].filter(Boolean).join(" "),
       });
       setConfirmCancel(false);
       await load();
@@ -381,6 +389,7 @@ export default function PortfolioPage() {
       try {
         const res = await apiFetch(`/api/me/analyze/status/${jobId}`);
         const s = await res.json();
+        if (s.policyId) setUploadedId(s.policyId);
         if (s.status === "completed") {
           if (pollRef.current) clearInterval(pollRef.current);
           setUploading(false);
@@ -484,7 +493,8 @@ export default function PortfolioPage() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || t("pf.upload_failed_status", { status: res.status }));
       }
-      const { jobId } = await res.json();
+      const { jobId, policyId } = await res.json();
+      setUploadedId(policyId ?? null);
       load(); // show the pending row immediately
       follow(jobId);
     } catch (e: any) {
@@ -560,6 +570,14 @@ export default function PortfolioPage() {
   }, [d.policies, filter, sort]);
 
   const isEmpty = !!data && data.policies.length === 0;
+
+  // The list is not reloaded while a check runs, so the new policy's state comes from the check itself.
+  const connectPolicies: ConnectPolicy[] = (data?.policies ?? []).map((p) => ({
+    id: p.id,
+    insurance_type: p.insurance_type,
+    status: p.id !== uploadedId || !justUploaded ? p.status : reading === "ready" ? "done" : reading === "failed" ? "error" : "processing",
+    label: p.nickname || [p.insurer, p.policy_name].filter(Boolean).join(", ") || p.filename || lobLabel(t, p.insurance_type),
+  }));
   const firstName = data?.fullName?.trim().split(/\s+/)[0] ?? null;
 
   // One primary action for the hero, chosen by what's most urgent right now.
@@ -866,7 +884,7 @@ export default function PortfolioPage() {
                   onDownload={downloadPolicy}
                   onDelete={deletePolicy}
                   onOpenReport={(id) => setLocation(`/app/policy/${id}`)}
-                  onAskAdvisor={openConnect}
+                  onAskAdvisor={(topic) => openConnect(topic, p.id)}
                   downloading={downloadingId === p.id}
                   deleting={deletingId === p.id}
                 />
@@ -1268,6 +1286,7 @@ export default function PortfolioPage() {
         onYes={() => {
           setAskOpen(false);
           setConnectTopic("review");
+          setConnectPolicyId(uploadedId);
           // Same source as the report's question: the live server stores only the names it knows.
           setConnectSource("report_prompt");
           setConnectOpen(true);
@@ -1282,6 +1301,8 @@ export default function PortfolioPage() {
         defaultPhone={data?.phone ?? null}
         defaultTopic={connectTopic}
         source={connectSource}
+        policyId={connectPolicyId}
+        policies={connectPolicies}
         upgradeOffered={connectSource === "report_prompt" && data?.plan !== "paid"}
         onSubmitted={() => { setMayAsk(false); load(); }}
         onClosedWithoutSend={() => { if (connectSource === "report_prompt") saveAdvisorPromptAnswer("later"); }}

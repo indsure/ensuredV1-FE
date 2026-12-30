@@ -38,8 +38,8 @@ type PolicyRow = {
 // (no marketing chrome inside the app) and hideLeadCTA (the anonymous lead form
 // is not for signed-in consumers). A signed-in consumer is asked once, plainly,
 // whether they want a free call from an advisor who uses IndSure; nothing is
-// shared unless they say yes and tick the consent box.
-// Plan: docs/plans/2026-12-14-consumer-advisor-connect.md
+// shared unless they send the request, and the form says what goes with it.
+// Plans: docs/plans/2026-12-14-consumer-advisor-connect.md, 2026-12-30-advisor-gets-report.md
 type PromptState = { show: boolean; hasOpenRequest: boolean; fullName: string | null; phone: string | null };
 export default function PolicyDetail({ id }: { id: string }) {
   const { t } = useLanguage();
@@ -51,7 +51,8 @@ export default function PolicyDetail({ id }: { id: string }) {
   const [connectSource, setConnectSource] = useState<string>("report_header");
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [findings, setFindings] = useState<{ n: number; topics: string[] }>({ n: 0, topics: [] });
+  const [findings, setFindings] = useState(0);
+  const [shared, setShared] = useState(false);
 
   const loadPrompt = useCallback(() => {
     apiFetch("/api/me/advisor-prompt")
@@ -60,6 +61,17 @@ export default function PolicyDetail({ id }: { id: string }) {
       .catch(() => {});
   }, []);
   useEffect(() => { loadPrompt(); }, [loadPrompt]);
+
+  // Can an advisor open this policy right now? "Private to your account" would be untrue then.
+  useEffect(() => {
+    let cancelled = false;
+    setShared(false);
+    apiFetch("/api/me/shared-policies")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled && d?.policyIds?.includes(id)) setShared(true); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [id]);
 
   function openConnectFrom(source: string) {
     setConnectSource(source);
@@ -131,12 +143,11 @@ export default function PolicyDetail({ id }: { id: string }) {
     return () => window.clearTimeout(timer);
   }, [reportShown, prompt?.show]);
 
-  const onFindings = useCallback((n: number, topics: string[]) => setFindings({ n, topics }), []);
   const advisorConnect = useMemo(() => ({
     onAsk: () => openConnectFrom("report_questions"),
-    onFindings,
+    onFindings: setFindings,
     hasOpenRequest: !!prompt?.hasOpenRequest,
-  }), [onFindings, prompt?.hasOpenRequest]);
+  }), [prompt?.hasOpenRequest]);
 
   return (
     <div className="min-h-screen bg-[var(--color-cream-main)]">
@@ -166,7 +177,7 @@ export default function PolicyDetail({ id }: { id: string }) {
               <PhoneCall className="w-4 h-4" /> <span className="hidden sm:inline">{t("pf.talk_advisor")}</span>
             </button>
             <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-text-muted)]">
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-teal-600)]" /> {t("pf.pd_private")}
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-teal-600)]" /> {t(shared ? "pf.pd_shared" : "pf.pd_private")}
             </span>
           </div>
         </div>
@@ -180,8 +191,12 @@ export default function PolicyDetail({ id }: { id: string }) {
         defaultPhone={prompt?.phone ?? null}
         source={connectSource}
         city={(report as any)?.identity?.city ?? null}
-        gapTopics={findings.topics}
-        onSubmitted={() => { setPrompt((p) => (p ? { ...p, show: false, hasOpenRequest: true } : p)); }}
+        policyId={id}
+        policies={row && (reportShown || row.status === "pending" || row.status === "processing") ? [row] : []}
+        onSubmitted={(sharedId) => {
+          if (sharedId === id) setShared(true);
+          setPrompt((p) => (p ? { ...p, show: false, hasOpenRequest: true } : p));
+        }}
         onClosedWithoutSend={() => {
           // Only the sheet's "Yes" counts a closed form as "later"; the header
           // button and the card are the person's own idea, not an answer.
@@ -191,7 +206,7 @@ export default function PolicyDetail({ id }: { id: string }) {
 
       <AdvisorPromptSheet
         open={sheetOpen}
-        findings={findings.n}
+        findings={findings}
         onYes={() => { setSheetOpen(false); setPrompt((p) => (p ? { ...p, show: false } : p)); openConnectFrom("report_prompt"); }}
         onDone={() => { setSheetOpen(false); setPrompt((p) => (p ? { ...p, show: false } : p)); }}
       />
