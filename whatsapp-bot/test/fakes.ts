@@ -192,6 +192,15 @@ export class FakeEngine implements Engine {
   async briefExtras() { return this.extrasData; }
   nudgeList: { agentId: string; waNumber: string; clientId: string; name: string | null; insurer: string | null }[] = [];
   async nudgeViews() { return this.nudgeList; }
+  leadAlertList: { agentId: string; waNumber: string; leads: { requestId: string; assignedAt: string }[] }[] = [];
+  leadAlertsMarked: any[] = [];
+  async leadAlerts() { return structuredClone(this.leadAlertList); }
+  async leadAlertsSent(agentId: string, leads: any[]) {
+    this.leadAlertsMarked.push({ agentId, leads });
+    const done = new Set(leads.map((l) => l.requestId + l.assignedAt));
+    for (const a of this.leadAlertList) if (a.agentId === agentId) a.leads = a.leads.filter((l) => !done.has(l.requestId + l.assignedAt));
+    this.leadAlertList = this.leadAlertList.filter((a) => a.leads.length);
+  }
   async understand(_a: string, text: string, ctx: any) {
     this.understandCalls.push({ text, ctx });
     if (this.sachReason) return { enabled: false, understanding: null, reason: this.sachReason, usage: { ...this.sachData } };

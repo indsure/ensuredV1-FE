@@ -29,6 +29,7 @@ Delete these (all WhatsApp-only):
 | `whatsapp-bot/` | the bot process |
 | `backend/server/whatsapp/` | bot auth, portal link routes, internal routes, number guard |
 | `backend/server/tests/whatsapp.test.ts` | its tests |
+| `backend/server/tests/leadAlerts.test.ts` | only the part that uses `whatsapp/leadAlerts`; the email tests stay |
 | `frontend/client/src/features/whatsapp/` | Settings card + its own EN/HI strings |
 | `docs/plans/2026-09-25-whatsapp-bot-beta.md` | optional: keep as history |
 

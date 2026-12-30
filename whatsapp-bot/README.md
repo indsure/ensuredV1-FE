@@ -96,6 +96,7 @@ so each one waits for Deep's go-ahead.
 | `WA_OPEN_ORIGINS` | backend | Sites where ANY advisor may connect. `_wa-deploy/OPEN TO ALL ADVISORS` sets indsure.in, www and beta; `OPEN BETA OFF` clears it. Sach + morning brief stay paid-only either way. |
 | `WA_MORNING_BRIEF=off` | bot | Stops the 9 AM brief (Mon-Fri, paid plans; quiet-day version only for advisors who wrote in the last 14 days). |
 | `WA_NUDGES=off` | bot | Stops "someone just opened the report for X" notes (Mon-Sat 9:30 AM-8 PM IST, max one per advisor per 2 hours, same MORNING OFF switch). Plan: `docs/plans/2026-12-03-wa-nudges.md`. |
+| `WA_LEAD_ALERTS=off` | bot | Stops "you have a new lead from IndSure" (same hours, advisors and MORNING OFF switch as the notes above; one message per advisor per 30 minutes). If you turn it off for good, also change the MORNING ON / OFF replies, which mention it. The email version is `LEAD_ALERT_EMAILS=on` on the backend. Plan: `docs/plans/2026-12-30-advisor-lead-alert.md`. |
 | `WA_SEND_GAP_MS` / `WA_SEND_JITTER_MS` | bot | Pace of outgoing messages (default 700 ms + up to 500 ms random). All sends share one queue. |
 | `WA_RESTART_AFTER_MS` | bot | Down this long (default 5 min): the bot exits and pm2 starts a clean process. |
 

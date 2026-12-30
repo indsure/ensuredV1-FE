@@ -199,9 +199,30 @@ export function viewNudge(name: string | null, insurer: string | null): { text: 
   };
 }
 
+/** "You have a new lead" (2026-12-30). Never who: it cannot be taken back if they cancel, so it is a
+ *  link to the portal and not a numbered choice (the leads list prints names and numbers). */
+export function leadAlertText(count: number, origin: string): string {
+  const url = `${origin}/agent/leads`;
+  return count === 1
+    ? [
+        "🔔 You have a new lead from IndSure. Someone asked to talk to an advisor. Please call them soon.",
+        "",
+        `See their number and what they need: ${url}`,
+        "",
+        "If you don't see the lead, the person has cancelled or we have given it to someone else.",
+      ].join("\n")
+    : [
+        `🔔 You have ${count} new leads from IndSure. Please call them soon.`,
+        "",
+        `See their numbers and what they need: ${url}`,
+        "",
+        "If a lead is missing, the person has cancelled or we have given it to someone else.",
+      ].join("\n");
+}
+
 export const MORNING = {
   empty: () => "☀️ Nothing on your list right now: no follow-ups, renewals this week or open claims.",
-  off: () => "Okay, no more morning briefs or report alerts. Send MORNING ON to start them again.",
-  on: () => "Done. You'll get your to-do at 9 AM, Monday to Friday, and a note when a report you shared is opened. Send MORNING OFF to stop.",
+  off: () => "Okay, no more morning briefs, report alerts or lead alerts here. New leads from IndSure still come by email. Send MORNING ON to start them again.",
+  on: () => "Done. You'll get your to-do at 9 AM, Monday to Friday, and a note when a report you shared is opened or IndSure gives you a new lead. Send MORNING OFF to stop.",
   paidOnly: (url: string) => `The 9 AM morning brief is part of Sach Assistant, which comes with the paid plan: ${url}`,
 };

@@ -271,7 +271,7 @@ export const DOC_SECTIONS: DocSection[] = [
               "Lower down, add the policies they already hold with other insurers. Those policies feed the **Leads** tab of [Renewals](/docs/renewals), so you know when to reach out.",
             ],
           },
-          { t: "note", tone: "tip", text: "People who message you from [My Website](/docs/my-website) arrive in Leads by themselves, marked with where they came from." },
+          { t: "note", tone: "tip", text: "People who message you from [My Website](/docs/my-website) arrive in Leads by themselves, marked with where they came from. When IndSure gives you a lead, we email you, and send a WhatsApp message too if you are on a paid plan and have connected WhatsApp." },
           { t: "cards", slugs: ["renewals", "whatsapp-messages"] },
         ],
       },

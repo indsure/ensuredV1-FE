@@ -238,6 +238,8 @@ export class DemoEngine implements Engine {
   // demo's own renewals, as before) and no nudges.
   async briefExtras(): Promise<never> { throw new Error("not in the demo"); }
   async nudgeViews() { return []; }
+  async leadAlerts() { return []; }
+  async leadAlertsSent() {}
   async saveCalculator() { return uid("demo-calc"); }
 
   /* ── Leads ── */
