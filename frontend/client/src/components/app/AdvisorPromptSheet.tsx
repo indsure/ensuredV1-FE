@@ -12,7 +12,17 @@ import { useLanguage } from "@/i18n/LanguageContext";
  * call (GET /api/me/advisor-prompt, rule in shared/advisorPrompt.ts).
  * Plan: docs/plans/2026-12-14-consumer-advisor-connect.md
  */
+const ANSWERED_KEY = "indsure_advisor_prompt_answered";
+
+/** Answered in this tab. Cleared on sign-out with the other indsure_ keys. */
+export function advisorPromptAnsweredHere(): boolean {
+  try { return window.sessionStorage.getItem(ANSWERED_KEY) === "1"; } catch { return false; }
+}
+
 export function saveAdvisorPromptAnswer(answer: "has_advisor" | "no" | "later") {
+  // Kept for this tab too: the question can be answered on the portfolio a moment
+  // before the report opens and asks the server, which may not have saved it yet.
+  try { window.sessionStorage.setItem(ANSWERED_KEY, "1"); } catch { /* storage blocked */ }
   // Best effort: a failed save only means the question may be asked again,
   // which is why a failure is swallowed rather than shown.
   void apiOk(apiFetch("/api/me/advisor-prompt", {

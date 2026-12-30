@@ -3976,7 +3976,7 @@
     "second_opinion": "Get a second opinion from an advisor",
     "first_h": "Let's check your first policy",
     "first_d": "Pick a type, drop the PDF, and get an unbiased check in about a minute. One free policy each for Health, Term, Life & Vehicle.",
-    "first_private": "No calls, no spam. Your policies stay private to you.",
+    "first_private": "No calls unless you ask. Your policies stay private to you.",
     "add_a_policy": "Add a policy",
     "add_a_policy_d": "Drop a PDF and we'll read it and check it for you.",
     "working": "Working on it…",
@@ -4100,6 +4100,30 @@
     "has_h": "Good",
     "has_d": "Show them this report. You can save it as a PDF with \"Download Report\" at the top of the page.",
     "ok": "Close"
+  },
+  "upguide": {
+    "welcome": "Welcome. Let's check your first policy",
+    "welcome_named": "Welcome, {{name}}. Let's check your first policy",
+    "welcome_d": "Two short steps: choose the kind of policy, then upload its PDF. We read it and show you what it covers, in plain words.",
+    "start": "Show me how",
+    "skip": "I'll do it myself",
+    "close": "Close the guide",
+    "step_of": "Step {{n}} of {{total}}",
+    "type_t": "Choose the kind of policy",
+    "type_d": "Tap the one that matches your policy. Health is already chosen.",
+    "upload_t": "Upload your policy PDF",
+    "upload_d": "Pick the PDF your insurer sent you. A clear photo also works. Reading it usually takes about a minute.",
+    "back": "Back",
+    "next": "Next",
+    "choose": "Choose file"
+  },
+  "advupload": {
+    "reading": "We are reading your policy now",
+    "ready": "Your report is ready. It opens when you close this.",
+    "failed": "We could not finish reading this file. Close this to try again.",
+    "h": "Want a free call with an advisor?",
+    "d": "A licensed advisor who uses IndSure can call you and explain your policy in plain words. Free for you, and no obligation to buy anything.",
+    "has_d": "Show them your report when it opens. You can save it as a PDF with \"Download Report\" at the top of the page."
   },
   "advquestions": {
     "title": "Questions to ask your advisor",

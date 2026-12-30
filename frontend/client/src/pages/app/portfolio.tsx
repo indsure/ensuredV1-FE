@@ -10,6 +10,9 @@ import { claimPendingCalculation, fetchLatestCalculation, type LatestCalculation
 import { getApiBase } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ConnectAgentDialog } from "@/components/app/ConnectAgentDialog";
+import { AdvisorUploadDialog, type ReadingState } from "@/components/app/AdvisorUploadDialog";
+import { advisorPromptAnsweredHere, saveAdvisorPromptAnswer } from "@/components/app/AdvisorPromptSheet";
+import { UploadGuide, markUploadGuideDone, uploadGuideDone } from "@/components/app/UploadGuide";
 import { ScoreRing, Meter } from "@/components/app/ScoreRing";
 import { PolicyCard } from "@/components/app/PolicyCard";
 import type { Policy, Portfolio } from "@/components/app/portfolio-types";
@@ -40,6 +43,7 @@ export default function PortfolioPage() {
   const [uploadStage, setUploadStage] = useState<string | null>(null);
   const [paywall, setPaywall] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const followRef = useRef<(jobId: string) => void>(() => {});
 
   // View state — this is what turns the page from a document into an app.
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -55,6 +59,23 @@ export default function PortfolioPage() {
 
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectTopic, setConnectTopic] = useState<string>("review");
+  const [connectSource, setConnectSource] = useState<string>("portfolio");
+
+  // First sign-in guide. It waits for the parked-upload check below: someone who
+  // uploaded before signing up already has a check running and needs no guide.
+  const [guideClosed, setGuideClosed] = useState(uploadGuideDone);
+  const [parkedChecked, setParkedChecked] = useState(false);
+  const closeGuide = useCallback(() => { markUploadGuideDone(); setGuideClosed(true); }, []);
+
+  // The one-time advisor question, asked as soon as a policy is uploaded. Whether
+  // to ask at all is the server's call (shared/advisorPrompt.ts).
+  const [mayAsk, setMayAsk] = useState(false);
+  const [justUploaded, setJustUploaded] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  const [reading, setReading] = useState<ReadingState>("reading");
+  // A finished report waits here while the question or the request form is open,
+  // so nobody is moved to another page halfway through typing.
+  const [readyPolicyId, setReadyPolicyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -73,6 +94,29 @@ export default function PortfolioPage() {
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [load]);
 
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded || advisorPromptAnsweredHere()) return;
+    let cancelled = false;
+    apiFetch("/api/me/advisor-prompt")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p) => { if (!cancelled && p?.show === true) setMayAsk(true); })
+      .catch(() => { /* the report page asks instead */ });
+    return () => { cancelled = true; };
+  }, [loaded]);
+
+  const hasAdvisor = !!data?.advisor;
+  useEffect(() => {
+    if (!justUploaded || !mayAsk || hasAdvisor || connectOpen) return;
+    setMayAsk(false);
+    setAskOpen(true);
+  }, [justUploaded, mayAsk, hasAdvisor, connectOpen]);
+
+  useEffect(() => {
+    if (!readyPolicyId || askOpen || connectOpen) return;
+    setLocation(`/app/policy/${readyPolicyId}`);
+  }, [readyPolicyId, askOpen, connectOpen, setLocation]);
+
   // Redeem an upload that was parked before signup and never claimed.
   //
   // /signup and /login already do this, but neither runs when the confirmation
@@ -85,22 +129,26 @@ export default function PortfolioPage() {
   // policies already has nothing to redeem and should not pay for the request.
   useEffect(() => {
     if (!data || data.policies.length > 0) return;
-    if (sessionStorage.getItem("indsure_claim_attempted")) return;
+    if (sessionStorage.getItem("indsure_claim_attempted")) { setParkedChecked(true); return; }
     try { sessionStorage.setItem("indsure_claim_attempted", "1"); } catch { /* private mode */ }
 
     let cancelled = false;
     void (async () => {
       const claimed = await claimPendingUpload();
-      if (cancelled || claimed.status !== "started") return;
+      if (cancelled) return;
+      setParkedChecked(true);
+      if (claimed.status !== "started") return;
+      closeGuide();
       toast({
         variant: "success",
         title: t("pf.found_upload"),
         description: t("pf.found_upload_d"),
       });
       load();
+      followRef.current(claimed.jobId);
     })();
     return () => { cancelled = true; };
-  }, [data, load, toast]);
+  }, [data, load, toast, closeGuide]);
 
   // Ideal cover from the calculator. A calculation held by "Check My Existing
   // Policy" on a calculator report is saved to the account first, whichever way
@@ -249,6 +297,7 @@ export default function PortfolioPage() {
 
   const openConnect = useCallback((topic: string) => {
     setConnectTopic(topic);
+    setConnectSource("portfolio");
     setConnectOpen(true);
   }, []);
 
@@ -325,6 +374,7 @@ export default function PortfolioPage() {
         if (pollRef.current) clearInterval(pollRef.current);
         setUploading(false);
         setUploadStage(null);
+        setReading("failed");
         toast({ title: t("pf.timed_out"), description: t("pf.timed_out_d"), variant: "destructive" });
         return;
       }
@@ -339,12 +389,14 @@ export default function PortfolioPage() {
           toast({ title: t("pf.decoded"), description: t("pf.decoded_d"), variant: "success" });
           // Straight to the new report: it is what they came for, and the
           // report page is where the one-time advisor question is asked.
-          if (s.policyId) setLocation(`/app/policy/${s.policyId}`);
+          setReading("ready");
+          if (s.policyId) setReadyPolicyId(s.policyId);
           else load();
         } else if (s.status === "error") {
           if (pollRef.current) clearInterval(pollRef.current);
           setUploading(false);
           setUploadStage(null);
+          setReading("failed");
           toast({ title: t("pf.cant_read"), description: s.error || t("pf.cant_read_d"), variant: "destructive" });
           load();
         } else {
@@ -353,7 +405,17 @@ export default function PortfolioPage() {
         }
       } catch { /* transient; keep polling */ }
     }, 3000);
-  }, [load, toast, t, setLocation]);
+  }, [load, toast, t]);
+
+  /** A check has started: show its progress, and ask the advisor question. */
+  const follow = useCallback((jobId: string) => {
+    setUploading(true);
+    setUploadStage(t("pf.stage_queue"));
+    setReading("reading");
+    setJustUploaded(true);
+    pollStatus(jobId);
+  }, [pollStatus, t]);
+  followRef.current = follow;
 
   // Arriving from signup or login having just claimed a pre-signup upload. The
   // analysis is already running, so attach to it immediately — otherwise the
@@ -366,10 +428,10 @@ export default function PortfolioPage() {
     const jobId = new URLSearchParams(window.location.search).get("job");
     if (!jobId) return;
     window.history.replaceState({}, "", window.location.pathname);
-    setUploading(true);
-    setUploadStage(t("pf.stage_queue"));
-    pollStatus(jobId);
-  }, [pollStatus]);
+    closeGuide();
+    follow(jobId);
+    // Once, on arrival. The param is gone after the first run anyway.
+  }, [follow, closeGuide]);
 
   const [locked, setLocked] = useState<{ file: File; done: (f: File | null) => void } | null>(null);
   const onDrop = useCallback(async (files: File[]) => {
@@ -388,6 +450,8 @@ export default function PortfolioPage() {
     setUploading(true);
     setUploadStage(t("pf.stage_uploading"));
     setPaywall(null);
+    setJustUploaded(false);
+    closeGuide();
     try {
       const form = new FormData();
       form.append("file", file);
@@ -421,17 +485,16 @@ export default function PortfolioPage() {
         throw new Error(body.error || t("pf.upload_failed_status", { status: res.status }));
       }
       const { jobId } = await res.json();
-      setUploadStage(t("pf.stage_queue"));
       load(); // show the pending row immediately
-      pollStatus(jobId);
+      follow(jobId);
     } catch (e: any) {
       setUploading(false);
       setUploadStage(null);
       toast({ title: t("pf.upload_failed"), description: e.message || t("pf.try_again"), variant: "destructive" });
     }
-  }, [selectedType, load, pollStatus, toast, t]);
+  }, [selectedType, load, follow, closeGuide, toast, t]);
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+  const { getRootProps, getInputProps, isDragActive, open: chooseFile } = useDropzone({
     onDrop,
     // The same types the server has always read for advisors.
     accept: { "application/pdf": [".pdf"], "image/*": [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"] },
@@ -984,7 +1047,7 @@ export default function PortfolioPage() {
             {addOpen && (
               <div className={`px-5 sm:px-6 pb-6 space-y-4 ${isEmpty ? "pt-6" : ""}`}>
                 {/* Type picker with slot state */}
-                <div className="flex flex-wrap gap-2">
+                <div id="guide-policy-type" className="flex flex-wrap gap-2">
                   {LOBS.map((l) => {
                     const used = data?.slotsUsedByType?.[l.type] ?? 0;
                     const full = data?.plan !== "paid" && used >= (data?.freeSlotsPerType ?? 1);
@@ -1014,6 +1077,7 @@ export default function PortfolioPage() {
 
                 <div
                   {...getRootProps()}
+                  id="guide-upload-box"
                   className={`rounded-2xl border-2 border-dashed p-8 sm:p-10 text-center cursor-pointer transition-all ${
                     isDragActive
                       ? "border-[var(--color-teal-600)] bg-[var(--color-teal-600)]/5 scale-[1.01]"
@@ -1193,14 +1257,32 @@ export default function PortfolioPage() {
         </p>
       </main>
 
+      {isEmpty && addOpen && parkedChecked && !guideClosed && !uploading && !locked && !connectOpen && (
+        <UploadGuide name={firstName} onChooseFile={chooseFile} onClose={closeGuide} />
+      )}
+
+      <AdvisorUploadDialog
+        open={askOpen}
+        reading={reading}
+        onYes={() => {
+          setAskOpen(false);
+          setConnectTopic("review");
+          // Same source as the report's question: the live server stores only the names it knows.
+          setConnectSource("report_prompt");
+          setConnectOpen(true);
+        }}
+        onDone={() => setAskOpen(false)}
+      />
+
       <ConnectAgentDialog
         open={connectOpen}
         onOpenChange={setConnectOpen}
         defaultName={data?.fullName ?? null}
         defaultPhone={data?.phone ?? null}
         defaultTopic={connectTopic}
-        source="portfolio"
-        onSubmitted={load}
+        source={connectSource}
+        onSubmitted={() => { setMayAsk(false); load(); }}
+        onClosedWithoutSend={() => { if (connectSource === "report_prompt") saveAdvisorPromptAnswer("later"); }}
       />
     </div>
   );
